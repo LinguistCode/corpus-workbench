@@ -54,6 +54,8 @@ def parse_args(argv=None):
                                          "comma-separated (e.g. president,year)")
     p.add_argument("--unescape", action="store_true",
                    help="decode XML entities (&amp; &lt; ...) in tokens; Sketch Engine exports do not need it")
+    p.add_argument("--no-inverted-index", action="store_true",
+                   help="do not write the inverted index (see build_corpus.py --help)")
     return p.parse_args(argv)
 
 
@@ -107,7 +109,7 @@ def main(argv=None):
         "source_files": [p.name for p in paths],
         "columns": columns,
         "hyphenated_words": "kept",
-    })
+    }, inverted_index=not a.no_inverted_index)
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences "
           f"in {time.time() - t0:.0f}s -> {a.output}")

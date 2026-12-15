@@ -284,7 +284,7 @@ uv pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests build small corpora directly in the index format (no spaCy needed): a hand-tagged one whose CQL results are counted by hand, and a random one on which CQL sequences are checked against a brute-force matcher and every API endpoint is exercised. The statistics are checked against SciPy, closed forms and published values (e.g. Krippendorff's α for the binary example in Krippendorff 2011). They run on GitHub Actions for every push to `main` and every pull request.
+The tests build small corpora directly in the index format (no spaCy needed): a hand-tagged one whose CQL results are counted by hand, and a random one on which CQL sequences are checked against a brute-force matcher and every API endpoint is exercised. The statistics are checked against SciPy, closed forms and published values (e.g. Krippendorff's α for the binary example in Krippendorff 2011). The query planner and the inverted index are checked by comparing, on several hundred fixed and random queries (gaps, optional tokens, alternations, labels, global conditions, `within`), the matches with those of a scan of every start position, with and without the index. They run on GitHub Actions for every push to `main` and every pull request.
 
 - Krippendorff, K. (2011). Computing Krippendorff's alpha-reliability. *Departmental Papers (ASC)* 43. Philadelphia: Annenberg School for Communication, University of Pennsylvania.
 

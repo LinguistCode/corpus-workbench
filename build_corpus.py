@@ -264,7 +264,7 @@ def main():
 def build_treetagger(a, files, docs_meta):
     from annotation.treetagger import build
     b, extra = build([read_paragraphs(p) for p in files], docs_meta, a.language, a.treetagger, a.unitok)
-    meta = b.write(a.output, {"name": a.name, **extra})
+    meta = b.write(a.output, {"name": a.name, **extra}, inverted_index=not a.no_inverted_index)
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences -> {a.output}")
     return meta

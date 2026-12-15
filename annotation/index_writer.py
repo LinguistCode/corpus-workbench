@@ -57,7 +57,9 @@ class IndexBuilder:
         self.doc_starts.append(len(self.ws))
         self.docs_meta.append(meta)
 
-    def write(self, out: Path, meta: dict):
+    def write(self, out: Path, meta: dict, inverted_index: bool = True):
+        """Write the index files to `out` (the index/ folder), then, unless
+        inverted_index is False, the inverted index (app/invindex.py)."""
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
         for k in ATTRS:
@@ -80,4 +82,7 @@ class IndexBuilder:
             **meta,
         }
         (out / "meta.json").write_text(json.dumps(full, indent=2, ensure_ascii=False), encoding="utf-8")
+        if inverted_index:
+            from app.invindex import build as build_inverted_index
+            build_inverted_index(out)
         return full

@@ -178,11 +178,14 @@ def _random_query(rng):
     toks = ['[]', '"the"', '"of"', '[lemma="fear"]', '[tag="NN.*"]', '[pos="ADJ"]', '[lc!="the"]',
             '[lemma="hope|peace"]', '"Fear"%c', '[pos="NOUN" & lemma!="fear"]', '[word="[A-Z].*"]']
     reps = ['', '', '', '?', '*', '+', '{2}', '{0,3}', '{1,4}', '{3,6}']
+    group_reps = ['', '', '?', '{2}', '{1,2}']
 
     def item(depth):
         if depth < 2 and rng.random() < 0.2:
             branches = [seq(depth + 1) for _ in range(int(rng.integers(2, 4)))]
-            return "(" + " | ".join(branches) + ")" + reps[int(rng.integers(len(reps)))]
+            # groups get bounded repetitions only: a group repeated up to MAX_REPEAT times
+            # inside another one makes the full-scan reference itself take minutes
+            return "(" + " | ".join(branches) + ")" + group_reps[int(rng.integers(len(group_reps)))]
         return toks[int(rng.integers(len(toks)))] + reps[int(rng.integers(len(reps)))]
 
     def seq(depth):
@@ -290,3 +293,21 @@ def test_literal_fast_path_equals_regex(corpora, value):
     c.matcher._tables.clear()
     assert np.array_equal(c.matcher._table("word", "=", value, False), want)
     assert np.array_equal(c.matcher._table("word", "!=", value, False), ~want)
+
+
+# --------------------------------------------------------------------------- writers
+@pytest.mark.parametrize("with_index", [True, False])
+def test_index_builder_writes_inverted_index(tmp_path, with_index):
+    """IndexBuilder (vertical import, TreeTagger pipeline) writes the index unless told not to."""
+    from annotation.index_writer import IndexBuilder
+    b = IndexBuilder()
+    for doc in HAND_DOCS:
+        for s in doc["sents"]:
+            w, l, t, p = zip(*s)
+            b.add_sentence(list(w), list(l), list(t), list(p), [1] * len(w))
+        b.end_doc({"file": doc["file"]})
+    out = tmp_path / "c" / "index"
+    b.write(out, {"name": "t"}, inverted_index=with_index)
+    c = Corpus(tmp_path / "c")
+    assert c.inv.attrs == (c.attrs if with_index else [])
+    assert c.hits('[lemma="fear"]')[0].tolist() == [1, 3, 5, 14, 28, 30, 34]
