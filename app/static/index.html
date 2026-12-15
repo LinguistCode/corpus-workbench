@@ -24,14 +24,19 @@
     <i data-icon="subc"></i><span class="dim">Subcorpus</span>
     <select id="subc" aria-label="Subcorpus"></select>
   </label>
-  <label class="subc-chip" title="What “per million” is calculated on (frequencies, keywords sizes, tests, dispersion)">
-    <span class="dim">per million</span>
-    <select id="unit" aria-label="Per-million basis">
+  <div class="subc-chip" title="Relative frequencies: the base (per million, per 100,000 or per 10,000) and what they are counted on (frequencies, keyword sizes, tests, dispersion). The base only rescales the figures shown and exported: tests, p-values and scores do not change.">
+    <span class="dim">per</span>
+    <select id="rf-base" aria-label="Relative-frequency base">
+      <option value="1000000">million</option>
+      <option value="100000">100,000</option>
+      <option value="10000">10,000</option>
+    </select>
+    <select id="unit" aria-label="Relative frequencies counted on">
       <option value="tokens">tokens</option>
       <option value="words">words (no punctuation)</option>
       <option value="alpha">letters only (is_alpha)</option>
     </select>
-  </label>
+  </div>
 </header>
 
 <nav class="sidebar" id="sidebar">
@@ -341,7 +346,7 @@
       <details class="fold inline-fold">
         <summary>More options</summary>
         <div class="fold-body">
-          <label>Simple maths N <input id="kw-smn" type="number" min="0.001" step="any" value="1"></label>
+          <label title="Constant N of Simple maths (Kilgarriff 2009), added to frequencies per million whatever the base chosen in the top bar">Simple maths N (per million) <input id="kw-smn" type="number" min="0.001" step="any" value="1"></label>
           <label>Item filter <input id="kw-regex" placeholder="regex, e.g. [a-z]+" spellcheck="false"></label>
 
         </div>
@@ -361,7 +366,7 @@
     <div class="card opts-card">
       <label>Groups <select id="cmp-by"></select></label>
       <div id="cmp-subcs" class="vchips" hidden></div>
-      <label title="Documents shorter than this (in the per-million unit) are left out of the text-level tests">Min. document size <input id="cmp-min" type="number" min="0" value="0"></label>
+      <label title="Documents shorter than this (counted in the unit chosen in the top bar: tokens, words…) are left out of the text-level tests">Min. document size <input id="cmp-min" type="number" min="0" value="0"></label>
       <label title="Unit of observation of the text-level tests. Documents by default; when the corpus declares a hierarchy (Corpus info → Metadata, e.g. author › work for chapters), the outermost level nested in the groups, so that documents of the same work are not counted as independent observations.">Units <select id="cmp-units"><option value="auto">automatic</option></select></label>
       <label title="Number of bootstrap replicates of each group, and of random relabellings for the permutation test (all relabellings are enumerated when there are no more than this)">Bootstrap / permutations <select id="cmp-boot"><option value="0">off</option><option value="1000">1,000 samples</option><option value="2000" selected>2,000 samples</option><option value="5000">5,000 samples</option></select></label>
       <button type="button" id="cmp-run" class="btn primary">Go</button>
@@ -373,7 +378,7 @@
     <div class="card pad" id="cmp-plot-card" hidden>
       <h2 id="cmp-plot-title">Relative frequency per document</h2>
       <div id="cmp-plot"></div>
-      <p class="hint">Boxes: quartiles of the frequency (per million) per unit of observation (document, or the level chosen under Units); line: median; ◆: mean; whiskers: 1.5 × IQR; ▲: corpus-level frequency of the group (all its documents pooled).</p>
+      <p class="hint">Boxes: quartiles of the relative frequency (<span class="rf-long">per million</span>, the base chosen in the top bar) per unit of observation (document, or the level chosen under Units); line: median; ◆: mean; whiskers: 1.5 × IQR; ▲: corpus-level frequency of the group (all its documents pooled).</p>
     </div>
     <div class="card table-card" style="margin-top:12px"><table class="data" id="cmp-groups"></table></div>
     <h2 class="section-title">Pairwise comparisons</h2>
@@ -403,7 +408,7 @@
       <div class="card opts-card">
         <label>Noun lemmas <input id="ps-nouns" type="text" value="fear, terror" size="34" placeholder="comma-separated, e.g. fear, terror, threat"></label>
         <label>Compare by <select id="ps-by"></select></label>
-        <label id="ps-show-l">Per group <select id="ps-show"><option value="pct">% of the noun's uses</option><option value="pm">per million tokens</option><option value="n">frequency</option></select></label>
+        <label id="ps-show-l">Per group <select id="ps-show"><option value="pct">% of the noun's uses</option><option value="pm" id="ps-show-pm">per million tokens</option><option value="n">frequency</option></select></label>
         <button type="button" class="btn primary" id="ps-run">Go</button>
         <span class="grow"></span>
         <button type="button" class="btn" id="ps-csv" disabled><i data-icon="download"></i> CSV</button>

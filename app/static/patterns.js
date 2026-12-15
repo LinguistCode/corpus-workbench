@@ -47,7 +47,7 @@ function renderComp() {
   }
   const t = $("#pt-table");
   const head = el("tr", {}, el("th", {}, "Pattern"), el("th", { class: "num" }, "Freq."), el("th", { class: "num", title: "Share of the uses of the lemma with this part of speech" }, "% of POS"),
-    el("th", { class: "num" }, "per million"), ...G.map(g => el("th", { class: "num", title: `${fmtInt(g.n)} uses` }, g.label)), el("th", {}, ""));
+    el("th", { class: "num" }, `${rfLong()} tokens`), ...G.map(g => el("th", { class: "num", title: `${fmtInt(g.n)} uses` }, g.label)), el("th", {}, ""));
   const body = [];
   let cur = null;
   for (const r of res.rows) {
@@ -59,10 +59,10 @@ function renderComp() {
       el("td", {}, el("b", {}, r.pattern)),
       el("td", { class: "num" }, fmtInt(r.n)),
       el("td", { class: "num" }, el("span", { class: "bar", style: `width:${Math.round(70 * r.pct_pos)}px` }), " ", fmtNum(100 * r.pct_pos, 1) + "%"),
-      el("td", { class: "num" }, fmtNum(r.pm, 1)),
+      el("td", { class: "num" }, fmtRf(r.pm, 1)),
       ...(r.groups || []).map(g => {
         const cls = g.res === null || g.res === undefined ? "" : g.res > 1.96 ? "res-pos" : g.res < -1.96 ? "res-neg" : "";
-        return el("td", { class: "num " + cls, title: `${fmtInt(g.n)} uses · ${fmtNum(g.pm, 1)} pm · adjusted residual ${fmtNum(g.res, 2)}` }, g.pct === null ? "–" : fmtNum(100 * g.pct, 1) + "%");
+        return el("td", { class: "num " + cls, title: `${fmtInt(g.n)} uses · ${fmtRf(g.pm, 1)} ${rfShort()} · adjusted residual ${fmtNum(g.res, 2)}` }, g.pct === null ? "–" : fmtNum(100 * g.pct, 1) + "%");
       }),
       el("td", { class: "pn nowrap" }, r.cql ? el("span", {}, pnButtons(() => concordanceFor(r.cql, $("#subc").value || null)),
         el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => codingNewFrom(r.cql, `${res.lemma}: ${r.pattern}`) }, "Code")) : "")));
@@ -74,9 +74,9 @@ function exportComp() {
   const r = PT.comp;
   if (!r) return;
   const G = r.groups || [];
-  const head = ["pattern", "node_pos", "freq", "pct_of_pos", "per_million", ...G.flatMap(g => [`${g.label}_freq`, `${g.label}_pct`, `${g.label}_adj_residual`]), "cql"];
+  const head = ["pattern", "node_pos", "freq", "pct_of_pos", rfTag() === "pm" ? "per_million" : rfTag(), ...G.flatMap(g => [`${g.label}_freq`, `${g.label}_pct`, `${g.label}_adj_residual`]), "cql"];
   const q = v => /[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "");
-  const lines = r.rows.map(x => [x.pattern, x.node_pos, x.n, x.pct_pos, x.pm, ...(x.groups || []).flatMap(g => [g.n, g.pct, g.res]), x.cql].map(q).join(","));
+  const lines = r.rows.map(x => [x.pattern, x.node_pos, x.n, x.pct_pos, rf(x.pm), ...(x.groups || []).flatMap(g => [g.n, g.pct, g.res]), x.cql].map(q).join(","));
   download(new Blob([`# lemma: ${r.lemma}; ${r.total} uses\n` + [head.join(","), ...lines].join("\n")], { type: "text/csv" }), `patterns_${r.lemma}.csv`);
 }
 
@@ -96,7 +96,7 @@ function renderShell() {
   $("#ps-show-l").hidden = !G.length;
   $("#ps-summary").replaceChildren(`${res.nouns.length} noun${res.nouns.length > 1 ? "s" : ""} · ${subcName()} (${fmtInt(res.size)} tokens) · ${res.ms} ms`);
   const head = el("tr", {}, el("th", {}, "Noun"), el("th", {}, "Pattern"), el("th", { class: "num" }, "Freq."),
-    el("th", { class: "num", title: "Share of all the uses of the lemma as a noun" }, "% of the noun"), el("th", { class: "num" }, "per million"), el("th", { class: "num" }, "Docs"),
+    el("th", { class: "num", title: "Share of all the uses of the lemma as a noun" }, "% of the noun"), el("th", { class: "num" }, `${rfLong()} tokens`), el("th", { class: "num" }, "Docs"),
     ...G.map(g => el("th", { class: "num" }, g.label)), el("th", {}, ""));
   const body = [];
   let cur = null;
@@ -105,12 +105,12 @@ function renderShell() {
       cur = r.noun;
       body.push(el("tr", { class: "grp-row" }, el("td", { colspan: 7 + G.length }, `${r.noun} · ${fmtInt(r.noun_total)} uses as a noun`)));
     }
-    const gv = g => show === "pct" ? (g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "%") : show === "pm" ? fmtNum(g.pm, 1) : fmtInt(g.n);
+    const gv = g => show === "pct" ? (g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "%") : show === "pm" ? fmtRf(g.pm, 1) : fmtInt(g.n);
     body.push(el("tr", { class: r.n ? "" : "zero" },
       el("td", {}, r.noun), el("td", { title: r.example }, el("b", {}, r.pattern), el("span", { class: "ex" }, " " + r.example)),
       el("td", { class: "num" }, fmtInt(r.n)), el("td", { class: "num" }, r.pct_noun === null ? "–" : fmtNum(100 * r.pct_noun, 1) + "%"),
-      el("td", { class: "num" }, fmtNum(r.pm, 2)), el("td", { class: "num" }, fmtInt(r.docs)),
-      ...(r.groups || []).map(g => el("td", { class: "num", title: `${fmtInt(g.n)} · ${fmtNum(g.pm, 2)} pm · ${g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "% of the noun's uses"}` }, gv(g))),
+      el("td", { class: "num" }, fmtRf(r.pm, 2)), el("td", { class: "num" }, fmtInt(r.docs)),
+      ...(r.groups || []).map(g => el("td", { class: "num", title: `${fmtInt(g.n)} · ${fmtRf(g.pm, 2)} ${rfShort()} · ${g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "% of the noun's uses"}` }, gv(g))),
       el("td", { class: "pn nowrap" }, r.n ? el("span", {}, pnButtons(() => concordanceFor(r.cql, $("#subc").value || null)),
         el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => codingNewFrom(r.cql, `${r.noun}: ${r.pattern}`) }, "Code")) : "")));
   }
@@ -121,9 +121,9 @@ function exportShell() {
   const r = PT.shell;
   if (!r) return;
   const G = r.groups || [];
-  const head = ["noun", "pattern", "family", "freq", "noun_total", "pct_of_noun", "per_million", "docs", ...G.flatMap(g => [`${g.label}_freq`, `${g.label}_pm`, `${g.label}_pct_of_noun`]), "cql"];
+  const head = ["noun", "pattern", "family", "freq", "noun_total", "pct_of_noun", rfTag() === "pm" ? "per_million" : rfTag(), "docs", ...G.flatMap(g => [`${g.label}_freq`, `${g.label}_${rfTag()}`, `${g.label}_pct_of_noun`]), "cql"];
   const q = v => /[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "");
-  const lines = r.rows.map(x => [x.noun, x.pattern, x.family, x.n, x.noun_total, x.pct_noun, x.pm, x.docs, ...(x.groups || []).flatMap(g => [g.n, g.pm, g.pct_noun]), x.cql].map(q).join(","));
+  const lines = r.rows.map(x => [x.noun, x.pattern, x.family, x.n, x.noun_total, x.pct_noun, rf(x.pm), x.docs, ...(x.groups || []).flatMap(g => [g.n, rf(g.pm), g.pct_noun]), x.cql].map(q).join(","));
   download(new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" }), "shell_noun_patterns.csv");
 }
 
