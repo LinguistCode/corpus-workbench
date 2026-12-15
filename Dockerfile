@@ -4,6 +4,8 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
-ENV CORPUS_DATA=/data PYTHONUNBUFFERED=1
+# Fixed malloc mmap threshold: large freed numpy arrays go back to the OS instead of
+# staying in the heap (glibc's adaptive threshold otherwise keeps hundreds of MB).
+ENV CORPUS_DATA=/data PYTHONUNBUFFERED=1 MALLOC_MMAP_THRESHOLD_=131072
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

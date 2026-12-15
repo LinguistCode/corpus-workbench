@@ -102,7 +102,7 @@ CORPUS_DATA=./data uvicorn app.main:app --port 8765
 
 **Updating a corpus**: rebuild it on the laptop with the same name, copy its `data/corpora/<id>/index` folder over the old one, restart the container. Saved subcorpora are kept (they are defined by metadata, not by document numbers).
 
-Memory use on the NAS: about 0.5–1 GB for a 10-million-token corpus.
+Memory use on the NAS: about 0.3 GB for a 10-million-token corpus once loaded, about 0.4 GB after heavy analyses (similar words, duplicates), with short peaks of about 0.9 GB while they run. The compose files set `MALLOC_MMAP_THRESHOLD_` so that memory freed after an analysis goes back to the system; without it, the process keeps a few hundred MB more.
 
 ## 4. Using it
 

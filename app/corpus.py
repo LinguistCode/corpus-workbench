@@ -35,6 +35,14 @@ class LRU(OrderedDict):
             self.popitem(last=False)
 
 
+def _narrow(col: np.ndarray, n_types: int) -> np.ndarray:
+    """Smallest unsigned integer type for ids 0..n_types-1."""
+    for dt in (np.uint8, np.uint16):
+        if n_types <= np.iinfo(dt).max + 1:
+            return col.astype(dt) if col.dtype != dt else col
+    return col
+
+
 def _num(v):
     try:
         return float(v)
@@ -52,8 +60,10 @@ class Corpus:
             raise FileNotFoundError(f"No index found in {idx}. Run build_corpus.py first.")
         self.meta = json.loads((idx / "meta.json").read_text())
         self.attrs = list(self.meta["attrs"])
-        self._cols = {a: np.load(idx / f"{a}.npy") for a in self.attrs}
         self._lex = {a: json.loads((idx / f"{a}.lex.json").read_text(encoding="utf-8")) for a in self.attrs}
+        # Columns are stored as int32; in memory each one gets the narrowest unsigned type
+        # that holds its lexicon ids (uint8 for pos/tag, uint16 for word/lemma up to 65,536 types).
+        self._cols = {a: _narrow(np.load(idx / f"{a}.npy"), len(self._lex[a])) for a in self.attrs}
         self._lex_index: dict[str, dict] = {}
         self._rank: dict[str, np.ndarray] = {}
         self.ws = np.load(idx / "ws.npy")
@@ -79,7 +89,7 @@ class Corpus:
             if len(parts) > 1 and all(parts):
                 return sum(p.isalpha() for p in parts)
             return 0
-        parts_tab = np.array([alpha_parts(w) for w in self._lex["word"]], dtype=np.int64)
+        parts_tab = np.array([alpha_parts(w) for w in self._lex["word"]], dtype=np.uint8)
         alpha_w = parts_tab[self._cols["word"]]
         self.is_alpha = alpha_w > 0
         # counting units: token masks (None = every token) and per-token weights
@@ -91,9 +101,8 @@ class Corpus:
             if m is None:
                 self.unit_doc[u] = self.doc_len.copy()
             else:
-                w = weights.get(u, m)
-                cs = np.concatenate([[0], np.cumsum(w, dtype=np.int64)])
-                self.unit_doc[u] = cs[self.doc_starts[1:]] - cs[self.doc_starts[:-1]]
+                self.unit_doc[u] = self._per_doc_sum(weights.get(u, m))
+        del alpha_w, weights
         self.matcher = Matcher(self)
         self.lock = threading.RLock()
         self._hits_cache = LRU(24)
@@ -108,6 +117,14 @@ class Corpus:
         self.exclusions = self._load_exclusions()
         self._dup_cache = LRU(4)
         self._dist_cache = LRU(6)
+
+    def _per_doc_sum(self, w):
+        """Sum of a per-token array over each document (int64), without a corpus-length cumsum."""
+        out = np.zeros(self.n_docs, np.int64)
+        nonempty = self.doc_len > 0
+        if nonempty.any():
+            out[nonempty] = np.add.reduceat(w, self.doc_starts[:-1][nonempty], dtype=np.int64)
+        return out
 
     # ------------------------------------------------------------------ basics
     def attr(self, name):
@@ -342,7 +359,7 @@ class Corpus:
             low = [x.lower() for x in lex]
             names, inv = np.unique(np.array(low, dtype=object), return_inverse=True)
             self._llc = (np.asarray(inv, np.int64).ravel(), [str(x) for x in names])
-            ptab = np.full(len(self._lex["pos"]), -1, np.int64)
+            ptab = np.full(len(self._lex["pos"]), -1, np.int8)
             for i, p in enumerate(self._lex["pos"]):
                 ptab[i] = self.POS_CLASS.get(p, -1)
             self._pclass = ptab[self._cols["pos"]]
@@ -535,19 +552,32 @@ class Corpus:
         M = len(ids)
         # exact duplicates: hash of the whole word sequence
         P = np.uint64(1099511628211)
+        # (in-place arithmetic throughout: these arrays are corpus-sized, so temporaries dominate peak memory)
         with np.errstate(over="ignore"):
-            pw = np.cumprod(np.full(max(M, 1), P, np.uint64))
+            pw = np.full(max(M, 1), P, np.uint64)
+            np.cumprod(pw, out=pw)
+            off = np.arange(M)
+            off -= cs[docs]                                   # position within the document
+            term = pw[off]
+            del pw, off
+            term *= ids
             doc_hash = np.zeros(self.n_docs, np.uint64)
-            np.add.at(doc_hash, docs, ids * pw[np.arange(M) - cs[docs]])
+            np.add.at(doc_hash, docs, term)
+            del term
         # k-gram shingles
         valid = np.arange(M) <= cs[1:][docs] - k
         h = np.zeros(M, np.uint64)
+        sh = np.empty(M, np.uint64)
         with np.errstate(over="ignore"):
             for j in range(k):
-                sh = np.zeros(M, np.uint64)
+                sh[M - j:] = 0
                 sh[:M - j] = ids[j:]
-                h = h * P + sh + np.uint64(j + 1)
+                h *= P
+                h += sh
+                h += np.uint64(j + 1)
+        del sh, ids
         hv, dv = h[valid], docs[valid]
+        del h, valid
         o = np.lexsort((dv, hv))
         hv, dv = hv[o], dv[o]
         first = np.r_[True, (hv[1:] != hv[:-1]) | (dv[1:] != dv[:-1])]

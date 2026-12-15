@@ -11,6 +11,8 @@ services:
     environment:
       CORPUS_DATA: /data
       PYTHONUNBUFFERED: "1"
+      # Return large freed arrays to the OS (saves a few hundred MB after heavy analyses)
+      MALLOC_MMAP_THRESHOLD_: "131072"
       # Optional: uncomment to require a password in the browser (any user name)
       # CORPUS_PASSWORD: "change-me"
     volumes:
