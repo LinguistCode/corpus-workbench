@@ -299,6 +299,36 @@ function refLabel(meta) {
   return parts.length ? parts.join(" · ") : meta.file;
 }
 
+// ------------------------------------------------------------------ Cochran sample size
+const pctPts = x => `${+(x * 100).toFixed(2)}`;
+function cochranLabel(c) {
+  return `${pctPts(c.confidence)}% ± ${pctPts(c.margin)} pts, p = ${c.p}` + (c.deff !== 1 ? `, deff ${c.deff}` : "")
+    + (c.fpc ? "" : ", beyond the corpus");
+}
+function cochranParams() {
+  return { confidence: +$("#smp-conf").value, margin: (+$("#smp-margin").value || 5) / 100, p: +$("#smp-p").value || 0.5,
+    deff: +$("#smp-deff").value || 1, fpc: $("#smp-fpc").checked };
+}
+const smpMode = () => $("#smp-mode .on")?.dataset.m || "fixed";
+let smpPreviewTimer = null;
+function previewCochran() {
+  clearTimeout(smpPreviewTimer);
+  const out = $("#smp-n-preview");
+  if (smpMode() !== "cochran") return;
+  if (!S.q?.text?.trim()) { out.textContent = "Run a search first."; return; }
+  smpPreviewTimer = setTimeout(async () => {
+    try {
+      const r = await api("/api/sample-size", { ...queryBody(), cochran: cochranParams(), per_doc: +$("#smp-doc").value || 0,
+        seed: +$("#smp-seed").value || 0 });
+      out.replaceChildren(el("b", {}, `n = ${fmtInt(r.n)}`), ` of ${fmtInt(r.N)} hits (z = ${r.z.toFixed(3)}, n₀ = ${fmtNum(r.n0, 1)}`,
+        r.fpc ? `, after the finite population correction` : "", `). Achieved margin ±${r.achieved_margin === null ? "–" : pctPts(r.achieved_margin)} pts.`,
+        !r.enough_hits && r.N ? ` The query has fewer hits than the ${fmtInt(Math.ceil(r.n0))} needed: every hit is taken and the margin is not reached.` : "",
+        r.per_doc && r.eligible < r.n ? ` Only ${fmtInt(r.eligible)} lines are eligible with this maximum per document.` : "",
+        r.per_doc ? " With a maximum per document the lines are not a simple random sample of the hits, so this precision is not guaranteed." : "");
+    } catch (e) { out.textContent = e.message; }
+  }, 250);
+}
+
 async function runKwic(page = 1) {
   showError("");
   closeMenus();
@@ -306,10 +336,12 @@ async function runKwic(page = 1) {
   const body = { ...queryBody(), page, page_size: v.pageSize, sort: v.sort, sort_attr: v.sortAttr, ctx: v.ctx, view: v.view };
   const qk = JSON.stringify([S.q.text, S.q.qtype, S.q.match_case, $("#subc").value, S.filter]);
   if (S.sample && S.sample.key !== qk) S.sample = null;   // a new search drops the sample
-  if (S.sample) body.sample = { n: S.sample.n, seed: S.sample.seed, per_doc: S.sample.per_doc };
+  if (S.sample) body.sample = { n: S.sample.n, seed: S.sample.seed, per_doc: S.sample.per_doc,
+    ...(S.sample.cochran ? { cochran: S.sample.cochran } : {}) };
   try {
     const res = await api("/api/kwic", body);
     S.kwic = { body, res };
+    if (S.sample && res.sample) S.sample.n = res.sample.n;   // Cochran: the size the server computed
     S.kwicPage = page;
     S.showForm = false;
     store.set("view", S.view);
@@ -333,7 +365,8 @@ function renderKwic(res) {
     `${S.filter.attr} “${S.filter.value}” (${S.filter.left}L ${S.filter.right}R)`,
     el("button", { title: "Remove filter", onclick: () => { S.filter = null; runKwic(1); } }, "×")));
   if (res.sample) chips.append(el("span", { class: "chip" }, el("span", { class: "k" }, "random sample"),
-    `${fmtInt(res.total)} of ${fmtInt(res.all_hits)} · seed ${res.sample.seed}` + (res.sample.per_doc ? ` · ≤ ${res.sample.per_doc} per document` : ""),
+    `${fmtInt(res.total)} of ${fmtInt(res.all_hits)} · seed ${res.sample.seed}` + (res.sample.per_doc ? ` · ≤ ${res.sample.per_doc} per document` : "")
+      + (res.sample.cochran ? ` · Cochran: ${cochranLabel(res.sample.cochran)}` : ""),
     el("button", { title: "All lines", onclick: () => { S.sample = null; runKwic(1); } }, "×")));
   if (v.sort !== "none") chips.append(el("span", { class: "chip" }, el("span", { class: "k" }, "sorted"),
     v.sort === "random" ? "shuffled" : `${v.sort.replace(/left(\d)/, "$1L").replace(/right(\d)/, "$1R")} by ${v.sortAttr}`,
@@ -1527,14 +1560,23 @@ function init() {
   $("#subc-form").addEventListener("change", () => setSubc($("#subc-form").value));
   const newSeed = () => { $("#smp-seed").value = String(Math.floor(Math.random() * 1e6)); };
   newSeed();
-  $("#smp-reseed").addEventListener("click", newSeed);
+  $("#smp-reseed").addEventListener("click", () => { newSeed(); previewCochran(); });
   $("#smp-apply").addEventListener("click", () => {
     if ($("#smp-seed").value === "") newSeed();
-    S.sample = { n: Math.max(1, +$("#smp-n").value || 250), seed: +$("#smp-seed").value, per_doc: +$("#smp-doc").value || 0,
-      key: JSON.stringify([S.q.text, S.q.qtype, S.q.match_case, $("#subc").value, S.filter]) };
+    const cochran = smpMode() === "cochran" ? cochranParams() : null;
+    S.sample = { n: cochran ? null : Math.max(1, +$("#smp-n").value || 250), seed: +$("#smp-seed").value, per_doc: +$("#smp-doc").value || 0,
+      cochran, key: JSON.stringify([S.q.text, S.q.qtype, S.q.match_case, $("#subc").value, S.filter]) };
     runKwic(1);
   });
   $("#smp-off").addEventListener("click", () => { S.sample = null; runKwic(1); });
+  $$("#smp-mode button").forEach(b => b.addEventListener("click", () => {
+    $$("#smp-mode button").forEach(x => x.classList.toggle("on", x === b));
+    $("#smp-n-row").hidden = b.dataset.m === "cochran";
+    $("#smp-cochran").hidden = b.dataset.m !== "cochran";
+    previewCochran();
+  }));
+  ["#smp-conf", "#smp-margin", "#smp-p", "#smp-deff", "#smp-fpc", "#smp-doc"].forEach(id => $(id).addEventListener("input", previewCochran));
+  $("[data-menu=sample]").addEventListener("click", previewCochran);
   $("#unit").value = store.get("unit", "tokens");
   $("#unit").addEventListener("change", () => {
     store.set("unit", unit());

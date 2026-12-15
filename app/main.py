@@ -176,6 +176,12 @@ class KwicReq(Q):
     sample: dict | None = None   # {"n": lines, "seed": int, "per_doc": max lines per document}
 
 
+class SampleSizeReq(Q):
+    cochran: dict = {}           # {confidence, margin, p, deff, fpc}; missing keys take sampling.DEFAULTS
+    per_doc: int = Field(0, ge=0)
+    seed: int = 0
+
+
 class ContextReq(BaseModel):
     corpus: str | None = None
     start: int
@@ -298,18 +304,35 @@ def kwic(r: KwicReq):
     return res
 
 
+def cochran_note(ch: dict) -> str:
+    return (f"Cochran (1977) n = {ch['n']} for N = {ch['N']}: confidence {ch['confidence']:g}, "
+            f"margin ±{ch['margin']:g}, p = {ch['p']:g}, deff = {ch['deff']:g}, finite population correction "
+            f"{'on' if ch['fpc'] else 'off'} (z = {ch['z']:.4f}, n0 = {ch['n0']:.2f})")
+
+
+def sample_note(smp: dict) -> str:
+    """One line describing a concordance sample, enough to draw it again."""
+    out = f"random sample: {smp['drawn']} lines of {smp['N']} hits"
+    if smp["cochran"]:
+        out += " | " + cochran_note(smp["cochran"])
+    out += f" | seed {smp['seed']} | max per document: {smp['per_doc'] or 'no limit'}"
+    return out
+
+
 @app.post("/api/kwic.csv")
 def kwic_csv(r: KwicReq):
     c = registry.get(r.corpus)
-    c.hits(r.cql(), r.subcorpus, r.default_attr)  # validate before streaming
     meta_keys = [a["name"] for a in c.info()["doc_attrs"]]
+    # query, filter and sample are checked here, before streaming starts
+    smp, rows = c.kwic_all(r.cql(), r.subcorpus, r.default_attr, r.sort, r.sort_attr, r.ctx, r.flt(), sample=r.sample)
 
     def gen():
         buf = io.StringIO()
         w = csv.writer(buf)
+        if smp:
+            w.writerow([f"# {sample_note(smp)} | query: {r.cql()} | subcorpus: {c.subcorpus_name(r.subcorpus)}"])
         w.writerow(["file", *meta_keys, "position", "left", "node", "right"])
-        for d, pos, left, node, right in c.kwic_all(r.cql(), r.subcorpus, r.default_attr, r.sort,
-                                                    r.sort_attr, r.ctx, r.flt(), sample=r.sample):
+        for d, pos, left, node, right in rows:
             m = c.docs[d]
             w.writerow([m.get("file", ""), *[m.get(k, "") for k in meta_keys], pos, left, node, right])
             if buf.tell() > 65536:
@@ -320,6 +343,14 @@ def kwic_csv(r: KwicReq):
 
     return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": 'attachment; filename="concordance.csv"'})
+
+
+@app.post("/api/sample-size")
+def sample_size(r: SampleSizeReq):
+    res = registry.get(r.corpus).sample_size(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.cochran,
+                                               r.per_doc, r.seed)
+    res["cql"] = r.cql()
+    return res
 
 
 @app.post("/api/context")
@@ -640,6 +671,7 @@ class CodingCreate(Q):
     sample_size: int = Field(300, ge=0, le=100000)   # 0 = every hit
     seed: int | None = None
     max_per_doc: int = Field(0, ge=0)
+    cochran: dict | None = None   # Cochran's sample size replaces sample_size (see sampling.from_request)
     dimensions: list[dict] = []
     coder: str = "A"
 
@@ -689,7 +721,7 @@ def coding_list(corpus: str | None = None):
 def coding_create(r: CodingCreate):
     st = _store(r.corpus)
     pr = st.create(r.name, r.cql(), r.subcorpus, r.default_attr, r.flt(), r.sample_size, r.seed, r.max_per_doc,
-                   r.dimensions, r.coder, r.query, r.qtype)
+                   r.dimensions, r.coder, r.query, r.qtype, cochran=r.cochran)
     return st.summary(pr)
 
 
@@ -767,7 +799,8 @@ def coding_export_csv(pid: str, corpus: str | None = None):
     w = csv.writer(buf)
     w.writerow([f"# {pr['name']} | query: {pr['cql']} | subcorpus: {pr.get('subcorpus_name')} | "
                 f"{len(pr['lines'])} lines sampled from {pr['total_hits']} hits | seed {pr['seed']} | "
-                f"max per document: {pr.get('max_per_doc') or 'no limit'}"])
+                f"max per document: {pr.get('max_per_doc') or 'no limit'}"
+                + (f" | {cochran_note(pr['cochran'])}" if pr.get("cochran") else "")])
     w.writerows(st.export_rows(pr))
     fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "coding"
     return Response(buf.getvalue(), media_type="text/csv",

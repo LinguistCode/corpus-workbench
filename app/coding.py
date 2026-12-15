@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import stats
+from . import sampling, stats
 
 _lock = threading.RLock()
 ID_RX = re.compile(r"^[a-z0-9]{6,16}$")
@@ -104,7 +104,7 @@ class CodingStore:
         return self.c.sample_order(s, seed, max_per_doc)
 
     def create(self, name, cql, sid, default_attr, flt, sample_size, seed, max_per_doc, dimensions, coder,
-               query_text=None, qtype=None):
+               query_text=None, qtype=None, cochran=None):
         c = self.c
         s, e = c.hits(cql, sid, default_attr)
         s, e = c._apply_filter(s, e, flt)
@@ -112,6 +112,9 @@ class CodingStore:
             raise ValueError("The query has no hits")
         if seed is None:
             seed = int(secrets.randbelow(10**6))
+        coch = sampling.from_request(cochran, len(s))
+        if coch:
+            sample_size = coch["n"]
         order = self._eligible_order(s, seed, max_per_doc)
         n = len(order) if not sample_size else min(int(sample_size), len(order))
         pick = order[:n]
@@ -120,7 +123,7 @@ class CodingStore:
                 "default_attr": default_attr, "subcorpus": sid, "subcorpus_name": c.subcorpus_name(sid),
                 "filter": flt, "seed": int(seed), "max_per_doc": int(max_per_doc or 0),
                 "sample_size": int(sample_size or 0), "total_hits": int(len(s)),
-                "eligible": int(len(order)), "dimensions": _clean_scheme(dimensions),
+                "eligible": int(len(order)), "cochran": coch, "dimensions": _clean_scheme(dimensions),
                 "lines": lines, "codes": {(coder or "A").strip() or "A": {}},
                 "created": time.strftime("%Y-%m-%d %H:%M"), "corpus": c.cid,
                 "corpus_name": c.meta.get("name", c.cid), "index_built": c.meta.get("built")}

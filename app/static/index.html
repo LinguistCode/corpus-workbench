@@ -177,12 +177,21 @@
           <button type="button" data-menu="sample" title="Reproducible random sample of the lines"><i data-icon="dice"></i><span>Sample</span></button>
           <div class="menu wide" id="menu-sample" hidden>
             <div class="menu-form">
-              <label>Lines <input id="smp-n" type="number" min="1" value="250"></label>
+              <div class="seg" id="smp-mode"><button type="button" data-m="fixed" class="on">Fixed size</button><button type="button" data-m="cochran" title="Size from the precision wanted for a proportion (Cochran 1977)">Cochran</button></div>
+              <label id="smp-n-row">Lines <input id="smp-n" type="number" min="1" value="250"></label>
+              <div id="smp-cochran" class="menu-form sub" hidden>
+                <label title="Probability that the estimate falls within the margin of error">Confidence <select id="smp-conf"><option value="0.9">90%</option><option value="0.95" selected>95%</option><option value="0.99">99%</option></select></label>
+                <label title="Half-width of the interval, in percentage points: ±5 means a 40% estimate stands for 35–45%">Margin of error ± <input id="smp-margin" type="number" min="0.5" max="50" step="0.5" value="5"></label>
+                <label title="Expected share of the category of interest; 0.5 is the most conservative and fits when it is unknown">Expected proportion <input id="smp-p" type="number" min="0.01" max="0.99" step="0.01" value="0.5"></label>
+                <label title="Checked: the estimate is about the hits of this corpus (finite population correction). Unchecked: about a larger population of texts that the corpus samples.">This corpus only <input id="smp-fpc" type="checkbox" checked></label>
+                <label title="Only when generalising beyond the corpus: 1 + (m − 1)ρ (Kish 1965), m = lines per text in the sample, ρ = correlation of the category within a text">Design effect <input id="smp-deff" type="number" min="1" step="0.1" value="1"></label>
+                <p class="hint" id="smp-n-preview"></p>
+              </div>
               <label title="The same seed gives the same lines">Seed <input id="smp-seed" type="number" min="0"></label>
               <button type="button" class="btn small" id="smp-reseed" title="Draw a new seed">New seed</button>
               <label title="0 = no limit; 1 = at most one line per document">Max. per document <input id="smp-doc" type="number" min="0" value="0"></label>
               <div class="row"><button type="button" class="btn small primary" id="smp-apply">Sample</button><button type="button" class="btn small" id="smp-off">All lines</button></div>
-              <p class="hint">Same lines as a coding project with the same seed and maximum. Applies to the concordance and its download.</p>
+              <p class="hint">Same lines as a coding project with the same seed and maximum. Applies to the concordance and its download. Cochran's size assumes a simple random sample of the hits, i.e. no maximum per document.</p>
             </div>
           </div>
         </div>

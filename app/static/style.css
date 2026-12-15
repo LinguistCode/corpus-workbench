@@ -426,3 +426,4 @@ tr.excl td:first-child { text-decoration: none; }
 .th-table a.only { font-weight: 800; color: var(--primary); }
 .posl { font-size: .75em; color: var(--outline); }
 .stat-line code, #cd-info code, #k-chips code { display: inline-block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.menu-form.sub { padding: 0; }

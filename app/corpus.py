@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import stats
+from . import sampling, stats
 from .cql import CQLError, Matcher, parse
 from .invindex import InvertedIndex
 
@@ -913,12 +913,29 @@ class Corpus:
         return perm
 
     def _apply_sample(self, s, e, sample):
+        """The sampled hits and a description of the sample (None without a sample). With
+        sample["cochran"] (see sampling.from_request), n is Cochran's sample size for the
+        len(s) hits and replaces sample["n"]."""
         if not sample:
-            return s, e
-        n = int(sample.get("n") or 0)
-        order = self.sample_order(s, int(sample.get("seed") or 0), int(sample.get("per_doc") or 0))
+            return s, e, None
+        per_doc = int(sample.get("per_doc") or 0)
+        seed = int(sample.get("seed") or 0)
+        coch = sampling.from_request(sample.get("cochran"), len(s))
+        n = coch["n"] if coch else int(sample.get("n") or 0)
+        order = self.sample_order(s, seed, per_doc)
         pick = np.sort(order[:n] if n > 0 else order)
-        return s[pick], e[pick]
+        info = {"N": int(len(s)), "n": n, "seed": seed, "per_doc": per_doc, "drawn": int(len(pick)), "eligible": int(len(order)),
+                "cochran": coch}
+        return s[pick], e[pick], info
+
+    def sample_size(self, cql, sid=None, default_attr="word", flt=None, cochran=None, per_doc=0, seed=0):
+        """Cochran's sample size for the hits of a query (after the filter), without drawing it.
+        eligible = hits left once at most per_doc per document are kept (depends on the seed)."""
+        s, e = self.hits(cql, sid, default_attr)
+        s, _ = self._apply_filter(s, e, flt)
+        res = sampling.from_request(cochran or {}, len(s))
+        eligible = len(self.sample_order(s, seed, per_doc)) if per_doc else len(s)
+        return {**res, "eligible": int(eligible), "per_doc": int(per_doc or 0)}
 
     def _sort(self, s, e, sort, attr):
         n = len(s)
@@ -965,7 +982,7 @@ class Corpus:
         s, e = self._apply_filter(s, e, flt)
         all_hits = len(s)
         all_docs = int(len(np.unique(self.doc_id[s]))) if all_hits else 0
-        s, e = self._apply_sample(s, e, sample)
+        s, e, sample = self._apply_sample(s, e, sample)
         order = self._sort(s, e, sort, sort_attr)
         total = len(s)
         size = int(self.udoc(unit)[self.query_doc_mask(cql, sid, default_attr)].sum())
@@ -992,13 +1009,18 @@ class Corpus:
         return {"total": total, "pm": all_hits / size * 1e6 if size else 0.0, "size": size,
                 "page": page, "page_size": page_size, "lines": lines,
                 "docs_with_hits": int(len(np.unique(self.doc_id[s]))) if total else 0,
-                "all_hits": all_hits, "all_docs": all_docs, "sample": sample or None}
+                "all_hits": all_hits, "all_docs": all_docs, "sample": sample}
 
     def kwic_all(self, cql, sid=None, default_attr="word", sort="none", sort_attr="lc", ctx=8,
                  flt=None, limit=200_000, sample=None):
+        """(sample description or None, generator of (doc, position, left, node, right)). The query,
+        filter and sample are checked before the generator is returned, so errors come first."""
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
-        s, e = self._apply_sample(s, e, sample)
+        s, e, info = self._apply_sample(s, e, sample)
+        return info, self._kwic_rows(s, e, sort, sort_attr, ctx, limit)
+
+    def _kwic_rows(self, s, e, sort, sort_attr, ctx, limit):
         order = self._sort(s, e, sort, sort_attr)[:limit]
         lw, ws = self._lex["word"], self.ws
         wcol = self._cols["word"]

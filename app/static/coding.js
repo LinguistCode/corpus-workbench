@@ -295,7 +295,7 @@ function openForm(edit) {
     const P = CD.proj;
     $("#cd-ename").value = P.name;
     $("#cd-esize").value = P.view.length;
-    $("#cd-form-info").textContent = `Query ${P.cql} · ${P.subcorpus_name} · seed ${P.seed} · ${fmtInt(P.eligible)} lines can be sampled${P.max_per_doc ? ` (max ${P.max_per_doc} per document)` : ""}. Created ${P.created}.`;
+    $("#cd-form-info").textContent = `Query ${P.cql} · ${P.subcorpus_name} · seed ${P.seed} · ${fmtInt(P.eligible)} lines can be sampled${P.max_per_doc ? ` (max ${P.max_per_doc} per document)` : ""}${P.cochran ? ` · initial size ${fmtInt(P.cochran.n)} from Cochran (1977): ${cochranLabel(P.cochran)}` : ""}. Created ${P.created}.`;
     box.replaceChildren(...P.dimensions.map(d => dimCard(d)));
   } else {
     const q = S.q || {};
@@ -303,7 +303,12 @@ function openForm(edit) {
       ? el("span", {}, "Lines of the current search: ", el("code", {}, q.text), ` (${q.qtype}) in `, el("b", {}, subcName()), S.filter ? " with the current filter" : "", ". Change the search in Concordance to sample another one.")
       : el("b", {}, "Run a search in Concordance first: the project samples its lines."));
     $("#cd-name").value = q.text ? q.text.trim() : "";
-    if (S.sample) { $("#cd-size").value = S.sample.n; $("#cd-seed").value = S.sample.seed; $("#cd-maxdoc").value = S.sample.per_doc; }
+    CD.cochran = null;
+    if (S.sample) {
+      $("#cd-size").value = S.sample.n ?? ""; $("#cd-seed").value = S.sample.seed; $("#cd-maxdoc").value = S.sample.per_doc;
+      if (S.sample.cochran && S.sample.n) CD.cochran = { params: S.sample.cochran, n: S.sample.n };
+    }
+    $("#cd-form-query").append(CD.cochran ? el("span", {}, ` Sample size from Cochran (1977): ${cochranLabel(CD.cochran.params)}, as in the concordance sample (recorded with the project unless you change the number of lines).`) : "");
     box.replaceChildren(dimCard(), dimCard());
   }
   $("#cd-form").scrollIntoView({ block: "start" });
@@ -316,7 +321,9 @@ async function saveForm() {
       if (!S.q?.text?.trim()) { showError("Run a search in Concordance first."); return; }
       if (!dims.length || dims.some(d => d.categories.length < 2)) { showError("Give each dimension a name and at least two categories."); return; }
       const seed = $("#cd-seed").value.trim();
-      const r = await api("/api/coding", { ...queryBody(), name: $("#cd-name").value.trim(), sample_size: +$("#cd-size").value || 0,
+      const size = +$("#cd-size").value || 0;
+      const cochran = CD.cochran && CD.cochran.n === size ? CD.cochran.params : null;
+      const r = await api("/api/coding", { ...queryBody(), name: $("#cd-name").value.trim(), sample_size: size, cochran,
         seed: seed === "" ? null : +seed, max_per_doc: +$("#cd-maxdoc").value || 0, dimensions: dims, coder: $("#cd-coder-name").value.trim() || "A" });
       $("#cd-form").hidden = true;
       await loadProjects(r.id);

@@ -177,6 +177,12 @@ A box plot shows the per-document frequencies. When a difference is significant 
 
 **Random sample of the concordance** (*Sample* in the concordance toolbar): a reproducible random sample of the lines: number of lines, seed (the same seed gives the same lines; *New seed* draws another) and an optional maximum per document (1 = at most one line per speech). It applies to the lines shown and to the download, and is dropped when you run a new search. The order is the one coding projects use, so the same seed and maximum give the same lines in a coding project (New project picks up the current sample's settings). Frequencies per million still refer to all hits.
 
+*Cochran* (in the same menu) sets the number of lines from the precision wanted for a proportion among the hits (e.g. the share of a sense): confidence level 1 − α, margin of error ±d (in percentage points) and expected proportion P (0.5, the most conservative, when unknown). The size is n₀ = z²P(1 − P)/d² with z = Φ⁻¹(1 − α/2), then n = n₀ / (1 + (n₀ − 1)/N) for the N hits (finite population correction), rounded up (Cochran 1977, ch. 4); e.g. 95%, ±5 points, P = 0.5: n₀ = 384.1, so 290 lines for 1,164 hits and at most 385 for any N. The menu shows n, n₀ and the margin actually reached; the download's first line and coding projects record every parameter. Points to keep in mind:
+- The precision holds for one proportion at a time, under the normal approximation (exact hypergeometric coverage is within about a point of the nominal level for the cases in `tests/test_sampling.py`; it can fall further below it for very small samples or P near 0 or 1). It is not simultaneous for all categories of a scheme (Thompson 1987 gives sizes for that).
+- *This corpus only* (default): the estimate is about the hits of this corpus. Drawing hits at random is then a valid design even though hits cluster in documents, and no design effect is needed. Uncheck it to generalise beyond the corpus (texts taken as a sample of a larger population of texts): the correction is dropped, and a *design effect* deff = 1 + (m − 1)ρ (Kish 1965), with m the mean number of sampled lines per text and ρ the intra-text correlation of the category (both to be guessed beforehand), multiplies n₀. If the query has fewer hits than needed, every hit is taken and the menu says that the margin is not reached.
+- With a *maximum per document*, the lines are no longer a simple random sample of the hits, so the precision is not guaranteed.
+- "Representative" here means only this: the estimate of a proportion is within ±d of its value among the hits with probability 1 − α. It says nothing about whether the corpus represents a language or genre.
+
 **Lexicons**: word lists and emotion lexicons, stored in `data/lexicons/` and shared by all corpora.
 - Upload a file (one word per line; or word<TAB>category; or the NRC word-level format word<TAB>emotion<TAB>0/1), or type a list with *New list*. A final `*` matches any ending (`terror*`). Multi-word entries are left out.
 - The NRC Word-Emotion Association Lexicon (Mohammad & Turney 2013) is free for research use but is not distributed with the app: download it from its author's site and upload the word-level file (`NRC-Emotion-Lexicon-Wordlevel-v0.92.txt`); its ten categories are read automatically.
@@ -197,7 +203,7 @@ A box plot shows the per-document frequencies. When a difference is significant 
 - About 2.5 s on 10 million tokens.
 
 **Coding** (concordance line annotation): run a search, then *Coding → New project*.
-- *Sample*: the app draws a reproducible random sample of the hits (seed recorded; the same seed gives the same lines). *Max. lines per document* caps the weight of speeches that repeat the word. The sample can be enlarged later: the lines already drawn stay and new ones come from the same seeded order.
+- *Sample*: the app draws a reproducible random sample of the hits (seed recorded; the same seed gives the same lines). Its size can come from a Cochran sample in the concordance (see *Random sample of the concordance*); the parameters are then recorded in the project and its CSV. *Max. lines per document* caps the weight of speeches that repeat the word. The sample can be enlarged later: the lines already drawn stay and new ones come from the same seeded order.
 - *Scheme*: several dimensions (e.g. Sense, Experiencer, Stimulus, Shell use), each with its own categories; each line gets one category per dimension, plus an optional note. The scheme can be edited at any time: renaming keeps the codes, removing a category removes its codes.
 - *Coding*: click a category, or use the keyboard (↑↓ line, ←→/Tab dimension, 1–9 category, 0 clear, N note, Enter wider context). Every change is saved at once in `data/corpora/<id>/coding/<project>.json`. Filters show uncoded lines, one category, lines with notes, or disagreements with another coder.
 - *Coders*: add a second coder to the same project, or send them the project file (*Project* button); importing their file merges their codes into your project.
@@ -252,6 +258,7 @@ A box plot shows the per-document frequencies. When a difference is significant 
 | Fisher's exact test (2 × 2) | SciPy's implementation; sample odds ratio ad/bc | Fisher (1922) |
 | Cochran-Armitage trend test | z = Σ s_i (k_i − n_i p̂) / √(p̂(1 − p̂)(Σ n_i s_i² − (Σ n_i s_i)²/N)); z² = N r² | Cochran (1954); Armitage (1955) |
 | Cohen's κ, Krippendorff's α (nominal, two coders) | κ = (p_o − p_e)/(1 − p_e); α = 1 − (n − 1) Σ_{c≠k} o_ck / Σ_{c≠k} n_c n_k; 95% percentile bootstrap over lines | Cohen (1960); Krippendorff (2004) |
+| Sample size (Cochran) | n₀ = deff · z²P(1 − P)/d²; with the finite population correction n = n₀ / (1 + (n₀ − 1)/N), from Var(p̂) = (N − n)/(N − 1) · P(1 − P)/n; rounded up, at most N | Cochran (1977); Kish (1965) for deff |
 
 Each formula is checked in `tests/test_stats.py` against SciPy or statsmodels, a brute-force computation, or a value published in the cited source (Gries 2008's DP example, Krippendorff's α example, Newcombe 1998's Wilson intervals, the Cochran-Armitage statistic for the malformation data of Graubard & Korn 1987, M² = 6.57 in Agresti 2013).
 
@@ -266,6 +273,7 @@ Each formula is checked in `tests/test_stats.py` against SciPy or statsmodels, a
 - Church, K. W. & Hanks, P. (1990). Word association norms, mutual information, and lexicography. *Computational Linguistics* 16(1), 22–29.
 - Cleveland, W. S. (1979). Robust locally weighted regression and smoothing scatterplots. *Journal of the American Statistical Association* 74(368), 829–836.
 - Cochran, W. G. (1954). Some methods for strengthening the common χ² tests. *Biometrics* 10(4), 417–451.
+- Cochran, W. G. (1977). *Sampling Techniques* (3rd ed.). New York: Wiley.
 - Cohen, J. (1960). A coefficient of agreement for nominal scales. *Educational and Psychological Measurement* 20(1), 37–46.
 - Cohen, J. (1988). *Statistical Power Analysis for the Behavioral Sciences* (2nd ed.). Hillsdale, NJ: Lawrence Erlbaum.
 - Covington, M. A. & McFall, J. D. (2010). Cutting the Gordian knot: The moving-average type-token ratio (MATTR). *Journal of Quantitative Linguistics* 17(2), 94–100.
@@ -288,6 +296,8 @@ Each formula is checked in `tests/test_stats.py` against SciPy or statsmodels, a
 - Kendall, M. G. (1938). A new measure of rank correlation. *Biometrika* 30(1–2), 81–93.
 - Kerby, D. S. (2014). The simple difference formula: An approach to teaching nonparametric correlation. *Comprehensive Psychology* 3, 11.IT.3.1.
 - Kilgarriff, A. (2009). Simple maths for keywords. In *Proceedings of the Corpus Linguistics Conference 2009*, University of Liverpool.
+- Kish, L. (1965). *Survey Sampling*. New York: Wiley.
+- Krejcie, R. V. & Morgan, D. W. (1970). Determining sample size for research activities. *Educational and Psychological Measurement* 30(3), 607–610.
 - Krippendorff, K. (2004). *Content Analysis: An Introduction to Its Methodology* (2nd ed.). Thousand Oaks: Sage.
 - Kruskal, W. H. & Wallis, W. A. (1952). Use of ranks in one-criterion variance analysis. *Journal of the American Statistical Association* 47(260), 583–621.
 - Levy, O., Goldberg, Y. & Dagan, I. (2015). Improving distributional similarity with lessons learned from word embeddings. *Transactions of the Association for Computational Linguistics* 3, 211–225.
@@ -308,6 +318,7 @@ Each formula is checked in `tests/test_stats.py` against SciPy or statsmodels, a
 - Sen, P. K. (1968). Estimates of the regression coefficient based on Kendall's tau. *Journal of the American Statistical Association* 63(324), 1379–1389.
 - Spearman, C. (1904). The proof and measurement of association between two things. *American Journal of Psychology* 15(1), 72–101.
 - Theil, H. (1950). A rank-invariant method of linear and polynomial regression analysis, I, II, III. *Proceedings of the Koninklijke Nederlandse Akademie van Wetenschappen* 53, 386–392, 521–525, 1397–1412.
+- Thompson, S. K. (1987). Sample size for estimating multinomial proportions. *The American Statistician* 41(1), 42–46.
 - Tomczak, M. & Tomczak, E. (2014). The need to report effect size estimates revisited. An overview of some recommended measures of effect size. *Trends in Sport Sciences* 1(21), 19–25.
 - Turney, P. D. & Pantel, P. (2010). From frequency to meaning: Vector space models of semantics. *Journal of Artificial Intelligence Research* 37, 141–188.
 - Tweedie, F. J. & Baayen, R. H. (1998). How variable may a constant be? Measures of lexical richness in perspective. *Computers and the Humanities* 32(5), 323–352.
@@ -322,7 +333,7 @@ uv pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests build small corpora directly in the index format (no spaCy needed): a hand-tagged one whose CQL results are counted by hand, and a random one on which CQL sequences are checked against a brute-force matcher and every API endpoint is exercised. The statistics are checked against SciPy, closed forms and published values (e.g. Krippendorff's α for the binary example in Krippendorff 2011). The query planner and the inverted index are checked by comparing, on several hundred fixed and random queries (gaps, optional tokens, alternations, labels, global conditions, `within`), the matches with those of a scan of every start position, with and without the index. They run on GitHub Actions for every push to `main` and every pull request.
+The tests build small corpora directly in the index format (no spaCy needed): a hand-tagged one whose CQL results are counted by hand, and a random one on which CQL sequences are checked against a brute-force matcher and every API endpoint is exercised. The statistics are checked against SciPy, closed forms and published values (e.g. Krippendorff's α for the binary example in Krippendorff 2011; Cochran's sample sizes against the table of Krejcie & Morgan 1970 and exact hypergeometric coverage). The query planner and the inverted index are checked by comparing, on several hundred fixed and random queries (gaps, optional tokens, alternations, labels, global conditions, `within`), the matches with those of a scan of every start position, with and without the index. They run on GitHub Actions for every push to `main` and every pull request.
 
 - Krippendorff, K. (2011). Computing Krippendorff's alpha-reliability. *Departmental Papers (ASC)* 43. Philadelphia: Annenberg School for Communication, University of Pennsylvania.
 
