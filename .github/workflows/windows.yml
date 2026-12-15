@@ -1,13 +1,20 @@
 name: windows
 
 # Windows: the test suite, then the desktop app built, installed, tested and uninstalled.
-# The installer is kept as an artifact of each run; a tag v<version> also publishes it as a release.
+# The installer is kept as an artifact of each run; a tag v<version> also publishes it as a release
+# (or adds it, with the PDF manual, to the release of that tag if one was published on GitHub).
+# Run by hand with a release tag, it builds and tests that tag's code and adds the files to its release.
 on:
   push:
     branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v1.0.0): build that tag and add the installer and manual to its release"
+        required: false
+        default: ""
 
 jobs:
   test:
@@ -16,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_tag }}   # empty (the default) except when run by hand for a release
           lfs: false
       - uses: actions/setup-python@v5
         with:
@@ -33,10 +41,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
-      contents: write   # only used by the release step, on tags
+      contents: write   # only used by the release step
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_tag }}   # empty (the default) except when run by hand for a release
           lfs: false
       - uses: actions/setup-python@v5
         with:
@@ -102,13 +111,22 @@ jobs:
           path: build/windows/CorpusWorkbench-Setup-*.exe
           retention-days: 30
           compression-level: 0
-      - name: Release (tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Release (tags v*, or a release tag given by hand)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           $version = (Select-String -Path app\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
-          if ("v$version" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} does not match app version $version" }
+          if ("v$version" -ne $env:TAG) { throw "tag $env:TAG does not match app version $version" }
           Copy-Item app\static\manual\corpus-workbench-manual.pdf "build\windows\Corpus-Workbench-$version-manual.pdf"
-          gh release create "${{ github.ref_name }}" (Get-ChildItem build\windows\CorpusWorkbench-Setup-*.exe).FullName "build\windows\Corpus-Workbench-$version-manual.pdf" --title "Corpus Workbench $version" --generate-notes
+          $files = @((Get-ChildItem build\windows\CorpusWorkbench-Setup-*.exe).FullName, "build\windows\Corpus-Workbench-$version-manual.pdf")
+          # a release published on GitHub creates the tag itself: then add the files to it, keeping its title and notes
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --clobber
+          } else {
+            gh release create $env:TAG @files --title "Corpus Workbench $version" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release failed" }
