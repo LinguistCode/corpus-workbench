@@ -18,7 +18,9 @@ This writes `build\windows\app\` (the program folder) and
 `packaging/windows/smoke_test.py` against the installed app, opens the window once
 (`CorpusWorkbench.pyw --self-test`: the page loads, reaches the server, the fonts load and the file
 dialogs are available), uninstalls, and keeps the installer as the run's artifact. Pushing a tag
-`v<version>` also publishes it as a GitHub release.
+`v<version>` (equal to `app.__version__`) also publishes it, with the PDF manual, as a GitHub
+release; if the release was already published on GitHub (which creates the tag), the two files are
+added to it and its title and notes are kept.
 
 **How it is put together** (`packaging/windows/build.py`):
 
