@@ -1,4 +1,4 @@
-# Corpus app
+# The Corpus Workbench
 
 A small self-hosted corpus workbench for your own annotated corpora: CQL concordances (KWIC), frequency distributions with goodness-of-fit tests and dispersion, collocations, keywords against subcorpora, another corpus or an external frequency list, saved subcorpora and CSV export. It runs in Docker on an ARM NAS (UGREEN DH4300 Plus) as well as on x86.
 
