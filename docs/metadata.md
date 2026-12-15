@@ -56,7 +56,7 @@ documents left out is shown.
 
 A period is a bin of `b` years (dates) or `b` units (numbers). Bins start at
 `origin + k·b`, with `origin = 0` by default, so that 10-year bins are 1850–1859, 1860–1869…
-The `bin_origin` of an attribute in `schema.json` moves them: the presidential sample corpus
+The `bin_origin` of an attribute in `schema.json` moves them: the presidential demo corpus
 sets 2001, so that 4-year bins are 2001–2004, 2005–2008 (terms of office), as before this
 version. A document's exact time, used for Spearman's ρ, is year + fraction of the year elapsed
 (year-only dates at mid-year, year-month dates at mid-month).
@@ -117,8 +117,8 @@ With a unit other than the document:
 - **Unchanged.** Token-level statistics (log-likelihood, Log Ratio and its CI), pooled group
   values, dispersion (DP, over documents) and the tables per document.
 
-Without levels, results are identical to those of earlier versions (checked on the presidential
-sample corpus).
+Without levels, results are identical to those of earlier versions (checked on the former
+3,326-speech presidential sample corpus, which is no longer in the repository).
 
 ### Simulation
 
