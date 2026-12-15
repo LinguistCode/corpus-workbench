@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 MAX_REPEAT = 25
+_REGEX_META = re.compile(r"[.^$*+?{}\[\]\\|()]")
 
 
 class CQLError(ValueError):
@@ -594,6 +595,12 @@ class Matcher:
                 idx = self.c.lex_index(attr).get(value)
                 if idx is not None:
                     hit[idx] = True
+        elif not icase and not _REGEX_META.search(value):
+            # a pattern without metacharacters fully matches only the identical string
+            hit = np.zeros(len(lexicon), bool)
+            idx = self.c.lex_index(attr).get(value)
+            if idx is not None:
+                hit[idx] = True
         else:
             try:
                 rx = re.compile(value, re.IGNORECASE if icase else 0)
@@ -689,14 +696,19 @@ class Matcher:
     # ------------------------------------------------------------ sequences
     @staticmethod
     def _dedup(s: np.ndarray, e: np.ndarray, L: np.ndarray | None = None):
+        """Distinct (s, e, labels) rows, sorted. Sort-based: numpy >= 2.3's hash-based
+        np.unique is several times slower on these int64 keys."""
         if L is not None and L.shape[1]:
             if len(s) < 2:
                 return s, e, L
-            u = np.unique(np.column_stack([s, e, L.astype(np.int64)]), axis=0)
-            return u[:, 0], u[:, 1], u[:, 2:].astype(np.int32)
+            order = np.lexsort(tuple(L[:, i] for i in reversed(range(L.shape[1]))) + (e, s))
+            s, e, L = s[order], e[order], L[order]
+            new = (s[1:] != s[:-1]) | (e[1:] != e[:-1]) | (L[1:] != L[:-1]).any(axis=1)
+            keep = np.r_[True, new]
+            return s[keep], e[keep], L[keep]
         if len(s) >= 2:
-            key = np.unique(s.astype(np.int64) << 32 | e.astype(np.int64))
-            s, e = (key >> 32).astype(np.int64), (key & 0xFFFFFFFF).astype(np.int64)
+            key = _unique(s.astype(np.int64) << 32 | e.astype(np.int64))
+            s, e = key >> 32, key & 0xFFFFFFFF
         return (s, e) if L is None else (s, e, L[:len(s)])
 
     def _step(self, node, s, e, L, within_s, cols):
@@ -732,18 +744,162 @@ class Matcher:
                     acc.append(cur)
                 if k >= limit or not len(cur[0]):
                     break
-                cur = self._dedup(*self._step(node.item, *cur, within_s, cols))
+                cur = self._step(node.item, *cur, within_s, cols)
+                if not (isinstance(node.item, TokenNode) and not cols):
+                    # a single unlabelled token maps distinct (s, e) rows to distinct rows
+                    cur = self._dedup(*cur)
                 k += 1
             if not acc:
                 return s[:0], e[:0], L[:0]
             return self._dedup(*(np.concatenate([p[i] for p in acc]) for i in range(3)))
         raise TypeError(node)
 
+    # ------------------------------------------------------------ candidate starts
+    # A match is computed independently for each start position, so running the
+    # matcher on any superset of the true match starts gives the same result as a
+    # full scan. The planner derives such a superset from "anchors": token patterns
+    # that every match must contain at a bounded offset from its start. If a token
+    # matching expression E must occur at an offset in [lo, hi], every start lies in
+    #   S(E, lo, hi) = { p - d : E holds at p, lo <= d <= hi }.
+    # In a sequence every item is mandatory, so the starts lie in the intersection of
+    # the sets of its items; for an alternation they lie in the union of the sets of
+    # its branches; a repetition with min >= 1 contributes its first iteration;
+    # optional parts contribute nothing but widen the offsets of what follows.
+    # Unbounded repetitions are bounded by MAX_REPEAT here as in _step().
+
+    ANCHOR_MAX_FRACTION = 0.25   # use anchors only if they leave <= 25 % of the starts
+    INTERSECT_FACTOR = 4         # intersect another anchor if its set is <= 4x the current one
+
+    def candidate_starts(self, q: Query, n_starts: int | None = None) -> np.ndarray | None:
+        """Sorted int64 superset of the start positions of the matches of q, or None when
+        no anchor is selective enough (then every start position must be tried)."""
+        n_starts = self.c.N if n_starts is None else n_starts
+        cons, _, _ = self._plan(q.root, 0, 0)
+        scored = sorted(((c, k) for c in cons if (k := self._cost(c)) is not None),
+                        key=lambda ck: ck[1])
+        if not scored or scored[0][1] > self.ANCHOR_MAX_FRACTION * n_starts:
+            return None
+        cand = self._materialize(scored[0][0])
+        for c, k in scored[1:]:
+            if k > self.INTERSECT_FACTOR * max(len(cand), 1) or not len(cand):
+                break
+            cand = np.intersect1d(cand, self._materialize(c), assume_unique=True)
+        return cand
+
+    def _plan(self, node, lo: int, hi: int):
+        """(constraints, min width, max width) of a node starting at an offset in [lo, hi].
+        A constraint is ("tok", expr, lo, hi) or ("or", [constraints of each branch])."""
+        if isinstance(node, TokenNode):
+            return [("tok", node.expr, lo, hi)], 1, 1
+        if isinstance(node, SeqNode):
+            cons, wl, wh = [], 0, 0
+            for it in node.items:
+                c, a, b = self._plan(it, lo + wl, hi + wh)
+                cons += c
+                wl, wh = wl + a, wh + b
+            return cons, wl, wh
+        if isinstance(node, AltNode):
+            plans = [self._plan(b, lo, hi) for b in node.branches]
+            cons = [("or", [p[0] for p in plans])] if all(p[0] for p in plans) else []
+            return cons, min(p[1] for p in plans), max(p[2] for p in plans)
+        if isinstance(node, RepNode):
+            c, a, b = self._plan(node.item, lo, hi)
+            limit = node.mx if node.mx is not None else max(node.mn, MAX_REPEAT)
+            return (c if node.mn >= 1 else []), node.mn * a, limit * b
+        raise TypeError(node)
+
+    def _cost(self, con) -> int | None:
+        """Upper bound on the size of a constraint's start set (None: not computable)."""
+        if con[0] == "tok":
+            n = self._estimate(con[1])
+            return None if n is None else n * (con[3] - con[2] + 1)
+        total = 0
+        for branch in con[1]:
+            ks = [k for c in branch if (k := self._cost(c)) is not None]
+            if not ks:
+                return None
+            total += min(ks)
+        return total
+
+    def _materialize(self, con) -> np.ndarray:
+        if con[0] == "or":
+            parts = [self._materialize(min(((c, k) for c in b if (k := self._cost(c)) is not None),
+                                           key=lambda ck: ck[1])[0]) for b in con[1]]
+            return _unique(np.concatenate(parts))
+        _, expr, lo, hi = con
+        p = self._positions(expr)
+        if hi == lo:
+            s = p - lo
+        else:
+            s = _unique(np.concatenate([p - d for d in range(lo, hi + 1)]))
+        return s[s >= 0]
+
+    @staticmethod
+    def _label_free(e) -> bool:
+        if isinstance(e, (Leaf, AnyTok)):
+            return True
+        if isinstance(e, Not):
+            return Matcher._label_free(e.e)
+        if isinstance(e, (And, Or)):
+            return Matcher._label_free(e.a) and Matcher._label_free(e.b)
+        if isinstance(e, Cmp):
+            ops = (e.left, e.right)
+            return not any(isinstance(o, Dist) or (isinstance(o, LabelRef) and o.label is not None)
+                           or (isinstance(o, Freq) and o.ref.label is not None) for o in ops)
+        return False
+
+    def _counts(self, attr: str) -> np.ndarray:
+        inv = getattr(self.c, "inv", None)
+        return inv.counts(attr) if inv is not None and inv.has(attr) else self._freq(attr)
+
+    def _estimate(self, e) -> int | None:
+        """Upper bound on the number of positions where a token expression holds."""
+        if isinstance(e, Leaf):
+            return int(self._counts(e.attr)[self._table(e.attr, e.op, e.value, e.icase)].sum())
+        if isinstance(e, And):
+            ks = [k for k in (self._estimate(e.a), self._estimate(e.b)) if k is not None]
+            return min(ks) if ks else None
+        if isinstance(e, Or):
+            a, b = self._estimate(e.a), self._estimate(e.b)
+            return None if a is None or b is None else a + b
+        return None
+
+    def _positions(self, e) -> np.ndarray:
+        """Sorted int64 positions where e holds (exact when e has no label references,
+        a superset otherwise). Only called on expressions with an estimate."""
+        if isinstance(e, Leaf):
+            p = self._leaf_positions(e)
+        elif isinstance(e, Or):
+            p = _unique(np.concatenate([self._positions(e.a), self._positions(e.b)]))
+        elif isinstance(e, And):
+            a, b = self._estimate(e.a), self._estimate(e.b)
+            p = self._positions(e.a if b is None or (a is not None and a <= b) else e.b)
+        else:
+            raise TypeError(e)
+        if not isinstance(e, Leaf) and self._label_free(e) and len(p):
+            p = p[self.eval_expr(e, p)]
+        return p
+
+    def _leaf_positions(self, e: Leaf) -> np.ndarray:
+        table = self._table(e.attr, e.op, e.value, e.icase)
+        inv = getattr(self.c, "inv", None)
+        if inv is not None and inv.has(e.attr):
+            ids = np.flatnonzero(table)
+            # one file read per run of consecutive ids; beyond a few thousand reads
+            # (e.g. a regex matching most of the lexicon) scanning the column is faster
+            if len(ids) <= 1 or np.count_nonzero(np.diff(ids) != 1) < 4096:
+                p = inv.positions(e.attr, ids)
+                if p is not None:
+                    return p
+        return np.flatnonzero(table[self.c.attr(e.attr)]).astype(np.int64)
+
     def run(self, q: Query, start_positions: np.ndarray, return_labels: bool = False):
         """Matches as (starts, ends) with exclusive ends; with return_labels, also an
         (n, len(q.labels)) array of label positions (-1 = undefined)."""
         cols = {name: i for i, name in enumerate(q.labels)}
         s = start_positions.astype(np.int64)
+        if len(s) > 1 and not (s[1:] > s[:-1]).all():
+            s = _unique(s)          # rows must be distinct (see the repetition step)
         L = np.full((len(s), len(cols)), -1, np.int32)
         s, e, L = self._step(q.root, s, s.copy(), L, q.within_s, cols)
         keep = e > s
@@ -758,6 +914,12 @@ class Matcher:
             last = np.r_[s[1:] != s[:-1], True]  # longest match per start
             s, e, L = s[last], e[last], L[last]
         return (s, e, L) if return_labels else (s, e)
+
+
+def _unique(a: np.ndarray) -> np.ndarray:
+    """Sorted distinct values (sort-based; see Matcher._dedup)."""
+    a = np.sort(a)
+    return a[np.r_[True, a[1:] != a[:-1]]] if len(a) > 1 else a
 
 
 class _Ctx:

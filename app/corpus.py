@@ -12,6 +12,7 @@ import numpy as np
 
 from . import stats
 from .cql import CQLError, Matcher, parse
+from .invindex import InvertedIndex
 
 PUNCT_POS = {"PUNCT", "SYM", "SPACE"}
 NUM_POS = {"NUM"}
@@ -103,6 +104,8 @@ class Corpus:
             else:
                 self.unit_doc[u] = self._per_doc_sum(weights.get(u, m))
         del alpha_w, weights
+        # posting lists on disk (optional: without them anchors are found by scanning columns)
+        self.inv = InvertedIndex(idx, self.N, {a: len(self._lex[a]) for a in self.attrs})
         self.matcher = Matcher(self)
         self.lock = threading.RLock()
         self._hits_cache = LRU(24)
@@ -799,11 +802,22 @@ class Corpus:
             return cached
         q = parse(cql, set(self.attrs), default_attr)
         dm = self.doc_mask(sid, q.doc_filters)
-        s, e = self.matcher.run(q, self.positions(dm))
+        s, e = self.matcher.run(q, self.query_starts(q, dm))
         res = (s, e)
         with self.lock:
             self._hits_cache.put(key, res)
         return res
+
+    def query_starts(self, q, doc_mask: np.ndarray) -> np.ndarray:
+        """Start positions to try for a parsed query in the documents of doc_mask: the
+        candidates from the query's anchors (see Matcher.candidate_starts) or, when no
+        anchor is selective enough, every position. Same matches either way."""
+        starts = self.matcher.candidate_starts(q, int(self.doc_len[doc_mask].sum()))
+        if starts is None:
+            return self.positions(doc_mask)
+        if not doc_mask.all():
+            starts = starts[doc_mask[self.doc_id[starts]]]
+        return starts
 
     def query_doc_mask(self, cql, sid=None, default_attr="word"):
         """Documents searched by a query: the subcorpus plus any `within <doc .../>` clause."""

@@ -2,3 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+# inverted index (rebuilt with python -m app.invindex; ~200 MB per 10M tokens)
+*.inv.npy
+*.invoff.npy
+*.npy.tmp

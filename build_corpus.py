@@ -65,6 +65,10 @@ def parse_args():
     p.add_argument("--split-hyphens", action="store_true",
                    help="split hyphenated words (God-fearing -> God - fearing) as spaCy does by default. "
                         "Without this option they stay one token, as in Sketch Engine.")
+    p.add_argument("--no-inverted-index", action="store_true",
+                   help="do not write the inverted index (faster CQL queries; 4 bytes per token "
+                        "and attribute on disk, not loaded in RAM). Build it later with "
+                        "python -m app.invindex <corpus folder>")
     return p.parse_args()
 
 
@@ -249,6 +253,9 @@ def main():
         "built": time.strftime("%Y-%m-%d %H:%M"),
     }
     (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    if not a.no_inverted_index:
+        from app.invindex import build as build_inverted_index
+        build_inverted_index(out)
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {len(files)} documents, {len(ws):,} tokens, {sent_id + 1:,} sentences "
           f"in {time.time() - t0:.0f}s -> {out}")
