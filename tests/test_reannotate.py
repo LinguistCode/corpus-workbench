@@ -322,7 +322,9 @@ def env(tmp_path):
     (src / "schema.json").write_text(json.dumps({"attributes": {"speaker": {"label": "Speaker"}}, "levels": [],
                                                  "version": 1}), encoding="utf-8")
     (src / "subcorpora.json").write_text(json.dumps([{"id": "s1", "name": "speaker: B",
-                                                      "filters": {"speaker": ["B"]}, "ranges": {}}]), encoding="utf-8")
+                                                      "filters": {"speaker": ["B"]}, "ranges": {}},
+                                                     {"id": "s2", "name": "hand-picked", "docs": ["a.txt", "c.txt"]}]),
+                                         encoding="utf-8")
     (src / "excluded.json").write_text(json.dumps({"files": {"c.txt": "duplicate"}}), encoding="utf-8")
     (src / "coding").mkdir()
     (src / "coding" / "p1.json").write_text("{}", encoding="utf-8")
@@ -369,7 +371,13 @@ def _check_copy(c, data, j, new_id):
     assert j["result"]["new"]["n_docs"] == 3 and j["result"]["text"] == "exact"
     assert j["result"]["copied"] == ["schema.json", "subcorpora.json", "excluded.json"]
     info = ok(c.get(f"/api/info?corpus={new_id}"))
-    assert [s["name"] for s in info["subcorpora"]] == ["speaker: B"] and info["excluded"]["docs"] == 1
+    subc = {s["name"]: s for s in info["subcorpora"]}
+    assert list(subc) == ["speaker: B", "hand-picked"] and info["excluded"]["docs"] == 1
+    # a rule (metadata) and a list of documents select the same documents in both corpora
+    before = {s["name"]: s for s in ok(c.get("/api/info?corpus=ske"))["subcorpora"]}
+    for name in subc:
+        assert subc[name]["docs"] == before[name]["docs"] and subc[name]["kind"] == before[name]["kind"], name
+    assert subc["hand-picked"]["docs"] == 1 and not subc["hand-picked"]["missing_docs"]   # c.txt is excluded
     assert ok(c.get("/api/info?corpus=ske"))["model"] == "vertical import (tt-en)"   # source unchanged
 
 

@@ -75,7 +75,7 @@ file,author,work,year,genre
 ch01.txt,Hugo,Les Misérables,1862,novel
 ```
 
-The app guesses each attribute's type (category, number, date, text) and lets you correct it, rename it, choose the default grouping and time attributes and declare how documents are nested (e.g. author › work when documents are chapters) in *Corpus info → Metadata*; see [docs/metadata.md](docs/metadata.md). Numeric attributes and years get a from/to range in the subcorpus editor; others get a list of values to tick. The sample corpus (21st-century US presidential speeches: `president`, `year`, `date`) is one example; nothing in the app depends on these names.
+The app guesses each attribute's type (category, number, date, text) and lets you correct it, rename it, choose the default grouping and time attributes and declare how documents are nested (e.g. author › work when documents are chapters) in *Corpus info → Metadata*; see [docs/metadata.md](docs/metadata.md). In the subcorpus editor, numbers get a from/to range, dates a from/to range in YYYY, YYYY-MM or YYYY-MM-DD, categories a list of values to tick, and attributes with many values a search box; a subcorpus can also be a list of documents ticked one by one or taken from a concordance (see the manual's *Subcorpora* chapter). The sample corpus (21st-century US presidential speeches: `president`, `year`, `date`) is one example; nothing in the app depends on these names.
 
 ## 2. Build the index (laptop)
 
@@ -126,13 +126,13 @@ Without Sketch Engine, `build_corpus.py --pipeline treetagger --language en|fr -
 
 **Remote access**: don't expose the port to the internet. Reach it through your VPN (Tailscale or WireGuard on the NAS) at `http://<NAS-VPN-IP>:8765`. Optionally set `CORPUS_PASSWORD` in the compose file to add a browser login (any user name, that password).
 
-**Updating a corpus**: rebuild it on the laptop with the same name, copy its `data/corpora/<id>/index` folder over the old one, restart the container. Saved subcorpora are kept (they are defined by metadata, not by document numbers).
+**Updating a corpus**: rebuild it on the laptop with the same name, copy its `data/corpora/<id>/index` folder over the old one, restart the container. Saved subcorpora are kept: those defined by text types follow the new documents; lists of documents keep their documents (identified by file name) and report those no longer in the corpus.
 
 Memory use on the NAS: about 0.3 GB for a 10-million-token corpus once loaded, about 0.4 GB after heavy analyses (similar words, duplicates), with short peaks of about 0.9 GB while they run. The compose files set `MALLOC_MMAP_THRESHOLD_` so that memory freed after an analysis goes back to the system; without it, the process keeps a few hundred MB more.
 
 ## 4. Using it
 
-The interface follows Sketch Engine's layout: a dashboard, a Concordance search form (Basic / Advanced) and a results page with an icon toolbar (New search, Sort, Filter, Frequency, Collocations, View, Download). The subcorpus selector in the top bar applies to the Concordance, Frequency and Collocations tools; Keywords has its own focus/reference settings. P / N buttons in result tables open the matching (P) or the remaining (N) concordance lines.
+The interface follows Sketch Engine's layout: a dashboard, a Concordance search form (Basic / Advanced) and a results page with an icon toolbar (New search, Sort, Filter, Sample, Frequency, Collocations, Subcorpus, View, Download). The subcorpus selector in the top bar applies to the Concordance, Frequency and Collocations tools; Keywords has its own focus/reference settings. P / N buttons in result tables open the matching (P) or the remaining (N) concordance lines.
 
 **Query types** (Advanced tab): *simple* (each word matches its form or its lemma, in any case, as in Sketch Engine; `*` and `?` wildcards), *lemma*, *phrase* and *word* (exact forms; tick *match case* to respect capitals), *character* (forms containing a string), *CQL*.
 

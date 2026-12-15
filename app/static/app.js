@@ -1612,77 +1612,7 @@ async function switchCorpus(id) {
   setPage(S.page, false);
 }
 
-// ------------------------------------------------------------------ subcorpora
-let editingId = null;
-function buildSubcForm(sc) {
-  const box = $("#sc-fields");
-  box.replaceChildren();
-  editingId = sc ? sc.id : null;
-  $("#sc-form-title").textContent = sc ? `Edit “${sc.name}”` : "New subcorpus";
-  $("#sc-name").value = sc ? sc.name : "";
-  for (const a of S.info.doc_attrs) {
-    if (fineDate(a)) continue;
-    const f = el("div", { class: "field", "data-attr": a.name, "data-numeric": a.numeric ? "1" : "" }, el("div", { class: "name" }, a.label));
-    if (a.numeric) {
-      const r = sc?.ranges?.[a.name] || [];
-      f.append(el("div", {}, "from ", el("input", { type: "number", class: "lo", value: r[0] ?? "", placeholder: a.values?.[0] ?? "", style: "width:6.5em" }),
-        " to ", el("input", { type: "number", class: "hi", value: r[1] ?? "", placeholder: a.values?.at(-1) ?? "", style: "width:6.5em" })));
-    } else if (a.values) {
-      const sel = new Set(sc?.filters?.[a.name] || []);
-      f.append(el("div", { class: "vchips" }, a.values.map(v => el("label", {}, el("input", { type: "checkbox", value: v, checked: sel.has(String(v)) }), String(v)))));
-    } else f.append(el("div", { class: "hint" }, `${a.n_values} distinct values: too many to list`));
-    box.append(f);
-  }
-}
-async function saveSubc() {
-  const filters = {}, ranges = {};
-  for (const f of $$("#sc-fields .field")) {
-    const name = f.dataset.attr;
-    if (f.dataset.numeric) {
-      const lo = f.querySelector(".lo").value, hi = f.querySelector(".hi").value;
-      if (lo !== "" || hi !== "") ranges[name] = [lo === "" ? null : +lo, hi === "" ? null : +hi];
-    } else {
-      const vals = $$("input:checked", f).map(i => i.value);
-      if (vals.length) filters[name] = vals;
-    }
-  }
-  try {
-    const res = await api("/api/subcorpora", { id: editingId, name: $("#sc-name").value, filters, ranges });
-    S.info.subcorpora = res.subcorpora;
-    refreshSubcLists();
-    buildSubcForm(null);
-  } catch (e) { showError(e.message); await loadInfo(); }
-}
-function setSubc(v) {
-  for (const id of ["#subc", "#subc-form"]) $(id).value = v;
-  store.set("subc." + S.corpus, v);
-}
-function refreshSubcLists() {
-  const scs = S.info.subcorpora || [];
-  if ($("#cmp-by")) buildCmpOptions();
-  if ($("#cg-by")) buildCgOptions();
-  if ($("#dv-by")) buildDvOptions();
-  for (const id of ["#subc", "#subc-form", "#kw-focus", "#kw-refsub"]) {
-    const s = $(id);
-    const cur = s.value;
-    s.replaceChildren(el("option", { value: "" }, "Whole corpus"), ...scs.map(sc => el("option", { value: sc.id }, sc.name)));
-    if ([...s.options].some(o => o.value === cur)) s.value = cur;
-  }
-  renderTable("sc-table", [
-    { key: "name", label: "Name", link: r => buildSubcForm(r) },
-    { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
-    { key: "tokens", label: "Tokens", num: true, fmt: r => fmtInt(r.tokens) },
-    { key: "def", label: "Definition", sortVal: r => r.name, fmt: r => [
-      ...Object.entries(r.filters || {}).map(([k, v]) => `${attrLabel(k)} ∈ {${v.join(", ")}}`),
-      ...Object.entries(r.ranges || {}).map(([k, v]) => `${v[0] ?? "…"} ≤ ${attrLabel(k)} ≤ ${v[1] ?? "…"}`)].join("; ") },
-    { key: "del", label: "", noCsv: true, noSort: true, fmt: r => el("button", { class: "btn small", onclick: async ev => {
-        ev.stopPropagation();
-        if (!confirm(`Delete subcorpus “${r.name}”?`)) return;
-        try { const res = await api("/api/subcorpora/" + r.id, null, "DELETE"); S.info.subcorpora = res.subcorpora; refreshSubcLists(); }
-        catch (e) { showError(e.message); }
-      } }, "Delete") },
-  ], scs, { empty: "No subcorpora yet" });
-}
+// ------------------------------------------------------------------ subcorpora: see subcorpora.js
 
 // ------------------------------------------------------------------ info & dashboard
 function renderHistory() {
@@ -1721,7 +1651,7 @@ async function loadInfo() {
   buildDvOptions();
   $("#sc-split-attr").replaceChildren(...I.doc_attrs.filter(a => a.values && a.groupable).map(a => el("option", { value: a.name }, a.label)));
   $("#kw-reflist").replaceChildren(...(I.reference_lists.length ? I.reference_lists.map(n => el("option", {}, n)) : [el("option", { value: "" }, "(none: upload one)")]));
-  buildSubcForm(null);
+  scReset();
   const stat = (n, l) => el("div", {}, el("div", { class: "num" }, n), el("div", { class: "lab" }, l));
   $("#dash-corpus").replaceChildren(el("div", { class: "name" }, I.name), stat(fmtInt(I.tokens - ex.tokens), "tokens"), stat(fmtInt(I.words - (ex.units?.words || 0)), "words"),
     stat(fmtInt(I.docs - ex.docs), "documents"), stat(fmtInt(I.sentences), "sentences"), stat(fmtInt((I.subcorpora || []).length), "subcorpora"));
@@ -1953,12 +1883,7 @@ function init() {
   for (const [btn, tbl, name] of [["#fr-csv", "fr-table", "frequency.csv"], ["#c-csv", "c-table", "collocations.csv"], ["#kw-csv", "kw-table", "keywords.csv"]]) {
     $(btn).addEventListener("click", () => { const t = S.tables[tbl]; if (t) download(new Blob([csvOf(t.cols, t.rows)], { type: "text/csv" }), name); });
   }
-  $("#sc-save").addEventListener("click", saveSubc);
-  $("#sc-reset").addEventListener("click", () => buildSubcForm(null));
-  $("#sc-split").addEventListener("click", async () => {
-    try { const r = await api("/api/subcorpora/split", { attr: $("#sc-split-attr").value }); S.info.subcorpora = r.subcorpora; refreshSubcLists(); }
-    catch (e) { showError(e.message); }
-  });
+  subcBind();
   $("#drawer-close").addEventListener("click", () => { $("#drawer").hidden = true; });
   $("#ctx-more").addEventListener("click", () => S.ctxLine && openContext(S.ctxLine, S.ctxWidth * 2));
   document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#drawer").hidden = true; closeMenus(); } });

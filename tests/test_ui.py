@@ -8,6 +8,7 @@ import csv
 import importlib
 import io
 import os
+import re
 import socket
 import threading
 import time
@@ -301,6 +302,125 @@ def test_relative_frequency_base(server, browser):
     assert page.input_value("#rf-base") == "1000000"
     ctx.close()
     assert not errors, "\n".join(errors)
+
+
+# ---------------------------------------------------------------- subcorpus editor
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_subcorpus_editor(server, browser, scheme):
+    """Subcorpora made by hand in the interface: by text types (values and a date range), by
+    ticking documents, from the documents of a concordance; the size shown before saving is the
+    size of what is saved; renaming keeps the definition; deleting asks first. Legible throughout."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+    page = ctx.new_page()
+    errors, low = [], {}
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.on("dialog", lambda d: d.accept())
+
+    def audit(where):
+        page.mouse.move(5, 895)
+        for o in page.evaluate(AUDIT):
+            low.setdefault(f'{o["sel"]} "{o["text"]}" {o["ratio"]}:1 (needs {o["need"]})', []).append(where)
+
+    def subcorpora():
+        return {s["name"]: s for s in page.request.get(server + "/api/info").json()["subcorpora"]}
+
+    def size_shown():
+        page.wait_for_function("() => /Selection: [\\d,]+ document/.test(document.querySelector('#sc-size').textContent)")
+        page.wait_for_load_state("networkidle")
+        t = page.text_content("#sc-size")
+        return [int(x.replace(",", "")) for x in re.findall(r"([\d,]+) (?:documents?|tokens)", t)]
+
+    # "+" in the top bar opens an empty editor
+    page.goto(server + "/#dash")
+    page.wait_for_load_state("networkidle")
+    page.click("#subc-add")
+    page.wait_for_selector("#page-subc.on")
+    assert page.text_content("#sc-form-title") == "New subcorpus"
+
+    # 1. text types: speaker A, dates from 2004 to June 2011
+    name = f"A 2004-2011 {scheme}"
+    page.fill("#sc-name", name)
+    page.click("#sc-fields [data-attr=speaker] label:has-text('A')")
+    page.fill("#sc-fields [data-attr=date] .lo", "2004")
+    page.fill("#sc-fields [data-attr=date] .hi", "2011-06")
+    docs, tokens = size_shown()
+    want = page.request.post(server + "/api/subcorpora/preview",
+                             data={"filters": {"speaker": ["A"]}, "dates": {"date": ["2004", "2011-06"]}}).json()
+    assert (docs, tokens) == (want["docs"], want["tokens"]) and docs > 0
+    audit("subcorpus text types")
+    page.click("#sc-save")
+    page.wait_for_selector("#sc-size .sc-status")
+    sc = subcorpora()[name]
+    assert (sc["kind"], sc["docs"], sc["tokens"], sc["dates"]) == ("text_types", docs, tokens, {"date": ["2004", "2011-06"]})
+    audit("subcorpus saved")
+
+    # 2. documents ticked one by one: search, tick all shown, untick one
+    page.click("#sc-new")
+    page.click("#sc-mode button[data-m=documents]")
+    page.wait_for_selector("#sc-doc-list table")
+    page.fill("#sc-doc-q", "B/2001")
+    page.wait_for_function("() => document.querySelectorAll('#sc-doc-list tbody input').length === 1")
+    page.fill("#sc-doc-q", "B/")
+    page.wait_for_function("() => document.querySelectorAll('#sc-doc-list tbody input').length === 20")
+    page.click("#sc-doc-all")
+    page.locator("#sc-doc-list tbody input").first.uncheck()
+    docs, tokens = size_shown()
+    assert docs == 19
+    audit("subcorpus documents")
+    lname = f"B ticked {scheme}"
+    page.fill("#sc-name", lname)
+    page.click("#sc-save")
+    page.wait_for_selector("#sc-size .sc-status")
+    sc = subcorpora()[lname]
+    assert (sc["kind"], sc["docs"], sc["tokens"]) == ("documents", 19, tokens)
+
+    # 3. from a concordance: the documents with hits, ticked in the editor
+    page.goto(server + "/#kwic")
+    page.wait_for_load_state("networkidle")
+    page.fill("#q-basic", "hope")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    page.wait_for_load_state("networkidle")
+    n_docs = page.evaluate("S.kwic.res.docs_with_hits")
+    page.click("[data-act=subc]")
+    page.wait_for_selector("#page-subc.on")
+    page.wait_for_selector("#sc-doc-list table")
+    assert page.is_visible("#sc-from-note") and f"The {n_docs} documents" in page.text_content("#sc-from-note")
+    docs, _ = size_shown()
+    assert docs == n_docs
+    audit("subcorpus from concordance")
+    cname = f"hope {scheme}"
+    page.fill("#sc-name", cname)
+    page.click("#sc-save")
+    page.wait_for_selector("#sc-size .sc-status")
+    assert subcorpora()[cname]["docs"] == n_docs
+
+    # 4. edit: a new name only keeps the definition; "Use" selects it; Delete asks, then deletes
+    page.click(f"#sc-table td.link:has-text('{name}')")
+    page.wait_for_function("t => document.querySelector('#sc-form-title').textContent.includes(t)", arg=name)
+    assert page.input_value("#sc-fields [data-attr=date] .hi") == "2011-06"
+    assert page.is_checked("#sc-fields [data-attr=speaker] input[value=A]")
+    page.fill("#sc-name", name + " renamed")
+    page.click("#sc-save")
+    page.wait_for_selector("#sc-size .sc-status")
+    sc = subcorpora()[name + " renamed"]
+    assert sc["dates"] == {"date": ["2004", "2011-06"]} and sc["filters"] == {"speaker": ["A"]}
+    page.click("#sc-size .sc-status button")          # Use it now
+    assert page.input_value("#subc") == sc["id"]
+    row = page.locator("#sc-table tbody tr", has_text=name + " renamed")
+    assert row.locator(".sc-inuse").count() == 1
+    page.locator("#sc-table tbody tr", has_text=cname).locator("button.sc-use").click()
+    assert page.input_value("#subc") == subcorpora()[cname]["id"]
+    page.select_option("#subc", sc["id"])
+    row.locator("td.link").click()
+    page.click("#sc-delete")
+    page.wait_for_function("() => document.querySelector('#sc-form-title').textContent === 'New subcorpus'")
+    assert name + " renamed" not in subcorpora() and page.input_value("#subc") == ""
+    assert "deleted" in page.text_content("#sc-size")
+    ctx.close()
+    assert not errors, "\n".join(errors)
+    assert not low, "low contrast:\n" + "\n".join(f"{k} on {', '.join(sorted(set(v)))}" for k, v in low.items())
 
 
 VERT = """<doc filename="Bush/2001/a.txt">
