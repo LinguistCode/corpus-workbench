@@ -6,3 +6,6 @@ __pycache__/
 *.inv.npy
 *.invoff.npy
 *.npy.tmp
+# user corpora stay local (indexes are hundreds of MB); only the sample corpus is tracked
+/data/corpora/*
+!/data/corpora/21st-century-presidents/
