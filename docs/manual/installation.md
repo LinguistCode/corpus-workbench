@@ -1,0 +1,82 @@
+# Installation
+
+Corpus Workbench runs on Windows 10 (version 1809 or later) and Windows 11, 64-bit. Installing
+it, creating corpora and analysing them need no administrator rights, no Python installation and
+no internet connection, except to download the installer and, if you want it, TreeTagger.
+
+## Installing
+
+1. Download `CorpusWorkbench-Setup-<version>.exe` from the
+   [Releases page](https://github.com/LinguistCode/corpus-workbench/releases) of the project.
+2. Run it. The installer is not code-signed, so Windows SmartScreen may show **Windows protected
+   your PC**. Click **More info**, then **Run anyway**. Your browser may also ask you to confirm
+   that you want to keep the file.
+3. Follow the installer. It installs the application for your Windows account only, in
+   `%LOCALAPPDATA%\Programs\Corpus Workbench` (about 370 MB; the installer itself is about 90 MB),
+   with an entry in the Start menu and, if you tick the box, a desktop shortcut.
+
+> [!NOTE]
+> SmartScreen warns about any program that is not signed with a paid certificate and that few
+> people have downloaded yet. The warning does not mean that a virus was found.
+
+## Starting and closing
+
+Open **Corpus Workbench** from the Start menu. The application opens in its own window. The first
+time, it copies the **demo corpus** into your data folder (see [the tour](tour.md)).
+
+Closing the window stops the application. If a corpus is still being built, the application asks
+before closing.
+
+If the window cannot be shown, because the Microsoft Edge WebView2 Runtime is missing or broken
+(it is part of Windows 11 and of most Windows 10 installations), the application opens in your
+default web browser instead. Closing the browser tab does not stop it then: use **Quit the app**
+at the bottom of **Corpora › Settings**. Starting the application again while it runs reopens it
+in the browser.
+
+## Where your data is kept
+
+Corpora, subcorpora, word lists, coding projects and reference lists are kept in
+`%LOCALAPPDATA%\CorpusWorkbench\data`. **Corpora › Settings › Open data folder** opens it. This
+folder is deliberately outside OneDrive: an index takes about 25 bytes per token (45 with the fast
+search index), that is about 0.45 GB for 10 million tokens, which is not worth synchronising.
+
+To keep your data elsewhere (another disk, a shared folder), set **Data folder** in
+**Corpora › Settings** and restart the application. Move the `corpora` folder to the new place
+first if you want to keep your corpora. The settings and the log file
+(`%LOCALAPPDATA%\CorpusWorkbench\logs\app.log`) stay in `%LOCALAPPDATA%\CorpusWorkbench`.
+
+A corpus folder (`data\corpora\<name>`) can be copied as it is to another computer running the
+application, or to a server ([appendix](advanced.md)).
+
+## Updating and uninstalling
+
+To update, run the installer of the new version: it replaces the program and keeps your data.
+
+To uninstall, open Windows **Settings › Apps › Installed apps**, find **Corpus Workbench** and
+choose **Uninstall**. Your data folder is not deleted; delete it yourself if you no longer need
+it.
+
+## Privacy and security
+
+The application is a small web server that only your own computer can reach: it listens on
+`127.0.0.1` (port 38765, or another free port if that one is taken). It refuses requests that name
+another host and changes that do not come from its own window, so a web page open in your browser
+cannot use it. Nothing is sent over the internet.
+
+## What is inside
+
+| Component | Version | Licence |
+|---|---|---|
+| CPython (Python Software Foundation) | 3.14.11 | PSF License |
+| FastAPI, Starlette, Uvicorn, Pydantic | see `packaging/windows/requirements.txt` | MIT / BSD-3-Clause |
+| NumPy, SciPy | 2.5.5, 1.18.1 | BSD-3-Clause |
+| spaCy, Thinc ([Honnibal et al. 2020](references.md#honnibal2020)) | 3.8.21, 10.0.0 | MIT |
+| `en_core_web_sm` (English model) | 3.8.0 | MIT |
+| `fr_core_news_sm` (French model) | 3.8.0 | LGPL-LR |
+| pywebview, pythonnet | 6.2.1, 3.2.1 | BSD-3-Clause, MIT |
+| Newsreader, Manrope, Fira Code (fonts) | 2026-12 | SIL Open Font License 1.1 |
+
+Each package's licence file is in its `*.dist-info` folder under `python\Lib\site-packages` in the
+installation folder; Python's is `python\LICENSE.txt`; the fonts' are in `app\static\fonts`.
+TreeTagger and unitok are not included: their licences do not allow it (see
+[Corpora](corpora.md#treetagger-and-unitok)).

@@ -52,6 +52,11 @@ jobs:
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /? | Select-Object -First 1
+      - name: PDF of the user manual
+        run: |
+          python -m pip install "playwright>=1.45,<2" "pillow>=10"
+          python -m playwright install chromium
+          python docs/manual/pdf.py
       - name: Build the app and the installer
         run: python packaging/windows/build.py --installer
       - name: Install (silent, current user)
@@ -105,4 +110,5 @@ jobs:
         run: |
           $version = (Select-String -Path app\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
           if ("v$version" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} does not match app version $version" }
-          gh release create "${{ github.ref_name }}" (Get-ChildItem build\windows\CorpusWorkbench-Setup-*.exe).FullName --title "Corpus Workbench $version" --generate-notes
+          Copy-Item app\static\manual\corpus-workbench-manual.pdf "build\windows\Corpus-Workbench-$version-manual.pdf"
+          gh release create "${{ github.ref_name }}" (Get-ChildItem build\windows\CorpusWorkbench-Setup-*.exe).FullName "build\windows\Corpus-Workbench-$version-manual.pdf" --title "Corpus Workbench $version" --generate-notes

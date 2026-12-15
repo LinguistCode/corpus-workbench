@@ -263,17 +263,11 @@ label.block input { width: 100%; margin-top: 4px; font-weight: 400; }
 .info-meta-card { margin-top: 16px; }
 
 /* help */
-.help-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; margin-bottom: 16px; align-items: start; }
-.help h2 { margin-bottom: 10px; }
-.help h3 { font-family: var(--font-body); font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; color: var(--on-surface-variant); font-weight: 700; margin: 22px 0 6px; }
-.help h2 + h3 { margin-top: 6px; }
-table.cheat { border-collapse: collapse; width: 100%; line-height: 1.5; }
-table.cheat td { padding: 8px 12px; border-bottom: 1px solid var(--surface-container); vertical-align: top; }
-table.cheat tr:last-child td { border-bottom: 0; }
-table.cheat td:first-child { width: 1%; white-space: nowrap; padding-left: 0; padding-right: 28px; }
-@media (max-width: 1100px) { table.cheat td:first-child { width: 45%; white-space: normal; } }
-table.cheat.qtypes-help td:first-child { font-weight: 600; color: var(--primary); }
-table.cheat td:first-child code { color: var(--primary); font-size: .9em; overflow-wrap: anywhere; }
+.help-head { margin-bottom: 8px; }
+.help-head h1 { margin: 0; }
+.help-frame { display: block; width: 100%; height: calc(100vh - 150px); min-height: 420px; border: 1px solid var(--surface-container); border-radius: 12px; background: var(--surface); }
+.help-q { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; margin-left: .55rem; border-radius: 50%; border: 1px solid var(--outline); font: 600 .8rem/1 var(--font-body); color: var(--primary); text-decoration: none; vertical-align: .3em; }
+.help-q:hover { background: var(--primary); color: var(--on-primary); }
 .help-notes { margin: 4px 0 0; padding-left: 1.2em; line-height: 1.6; }
 .help-notes li { margin: 2px 0; }
 code, kbd, input, textarea, .mono { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }

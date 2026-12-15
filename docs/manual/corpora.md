@@ -1,0 +1,228 @@
+# Creating corpora
+
+A corpus is a set of documents, each made of tokens annotated with a lemma, a fine-grained tag and
+a Universal part of speech, and divided into sentences. The application creates corpora on the
+**Corpora** page, in two ways: by annotating plain-text files, or by importing a corpus annotated
+by Sketch Engine.
+
+![The Corpora page](../../app/static/manual/img/corpora.webp)
+
+## The list of corpora
+
+The table at the top lists your corpora: number of tokens and documents, annotation (for example
+*spaCy en_core_web_sm*), language, date of the build, size on disk and **Fast search** (whether the
+corpus has an inverted index). For each corpus:
+
+- **Open** makes it the current corpus (the corpus selector in the top bar does the same).
+- **Rename** changes the name shown in the application. The folder on disk keeps its name.
+- **Delete** removes the corpus, its subcorpora, metadata settings and coding projects, after a
+  confirmation. This cannot be undone.
+- **Fast search › Add** builds the inverted index of a corpus that does not have one (see
+  [below](#fast-search)).
+
+## Preparing your texts
+
+- **One plain-text file per document** (speech, chapter, letter, article…), with the extension
+  `.txt`, encoded in **UTF-8** (with or without a byte-order mark; invalid bytes are replaced by
+  �). The files can be in sub-folders.
+- **Line breaks.** Each non-empty line is a paragraph. A sentence never runs across two lines, so a
+  text whose lines are broken in mid-sentence (as in many PDF extractions) should be re-flowed
+  first: join the lines of each paragraph.
+- **What to remove.** Everything in the file is annotated and counted: headers, page numbers, notes,
+  speaker names. Remove what you do not want to analyse before building the corpus.
+- **File names** identify documents in the application (concordance lines, tables). A date in
+  the file name can become metadata (see below).
+
+### Where metadata comes from
+
+Document attributes (metadata) come from three sources, combined in this order (a later source
+overrides an earlier one):
+
+| Source | Becomes | Example |
+|---|---|---|
+| The sub-folders a file is in | one attribute per folder level, named in **Names of the sub-folder levels** | `hugo\miserables\ch01.txt` with `author,work` gives author = hugo, work = miserables |
+| A date in the file name | `date` (YYYY-MM-DD) and `year`, or `year` only | `1862-04-03_preface.txt`, `18620403.txt`, `Balzac_1835.txt` |
+| A metadata table (CSV) | any attributes | see below |
+
+**Folder levels.** The names are given outermost first, separated by commas. If you leave the field
+empty, the first folder level is called `folder`.
+
+**Dates in file names.** A year is a number from 1000 to 2099 that is not glued to a preceding
+letter or digit: `Balzac_1835.txt` gives 1835, `ch2003.txt` gives nothing. A full date is a year
+followed by a month and a day, with `-`, `_`, `.` or nothing in between (`1862-04-03`,
+`1862_04_03`, `18620403`), and must exist in the calendar. Untick **Read dates and years in file
+names** if your file names contain numbers that are not dates.
+
+**The metadata table** is a CSV file (comma-separated, UTF-8) with a header line and a column
+named `file`, which holds the file name (with or without `.txt`, or its path relative to the
+folder). Every other column becomes an attribute. A `date` column in the form YYYY, YYYY-MM or
+YYYY-MM-DD also sets `year`. Empty cells are ignored.
+
+```
+file,author,work,year,genre
+ch01.txt,Hugo,Les Misérables,1862,novel
+ch02.txt,Hugo,Les Misérables,1862,novel
+```
+
+After the build, you can rename attributes, set their types (category, number, date, text) and
+declare how documents are nested (chapters in works, works in authors): see
+[Document metadata](metadata.md).
+
+## From text files
+
+1. On the **Corpora** page, choose the tab **From text files**.
+2. **Folder of text files**: click **Browse…** and choose the folder (or type its path). The line
+   below shows how many `.txt` files were found, their total size, how many sub-folder levels
+   they are in and how many have a date or a year in their name. The corpus name is filled in
+   with the folder's name.
+3. **Names of the sub-folder levels** (optional): for example `author,work`.
+4. **Metadata table** (optional): **Browse…** to a CSV file. The line below shows its number of rows
+   and its columns, or warns if there is no `file` column.
+5. **Corpus name**: the name shown in the application. A new name creates a new corpus; the name
+   of an existing corpus replaces it, after a confirmation (its subcorpora and metadata settings
+   are kept, since they are defined by metadata, not by document numbers).
+6. **Language**: English or French.
+7. **Annotation**: spaCy (included), or unitok + TreeTagger (available once you have added them,
+   see [below](#treetagger-and-unitok)).
+8. **Keep hyphenated words as one token**: ticked by default (see below).
+9. Click **Create the corpus**. The build runs as a task (see [Tasks](#tasks)).
+
+### spaCy annotation
+
+spaCy ([Honnibal et al. 2020](references.md#honnibal2020)) is included with its small models
+`en_core_web_sm` 3.8.0 (English) and `fr_core_news_sm` 3.8.0 (French). It gives each token:
+
+| Attribute | English | French |
+|---|---|---|
+| `word` | the form as in the text | same |
+| `lc` | the form in lower case | same |
+| `lemma` | spaCy's lemma | same |
+| `tag` | Penn Treebank tag (`NN`, `VBD`, `JJ`…) | the Universal POS (the French model has no finer tagset) |
+| `pos` | Universal POS (`NOUN`, `VERB`…; [Petrov et al. 2012](references.md#petrov2012)) | same |
+
+Sentences come from the models' sentence segmenter, within each line. Morphological features are
+not indexed. With English texts, spaCy splits contractions (*don't* → *do* + *n't*) and
+possessives (*America's* → *America* + *'s*).
+
+**Hyphenated words.** By default, words joined by a hyphen (*God-fearing*, *faith-based*) stay one
+token, as in Sketch Engine, and their lemma is their own form in lower case (proper nouns keep
+their capitals), because spaCy's lemmatiser gives odd results on them (*god-feare*). Dashes between
+words (*Government—we*) are still split. Untick the box to get spaCy's default behaviour, which
+splits *God-fearing* into *God*, *-*, *fearing*.
+
+**Speed and memory.** The build uses several worker processes (**Corpora › Settings › spaCy worker
+processes**: 0 = half of the logical processors, between 1 and 4). Each worker needs about
+0.3–0.5 GB of memory. Expect roughly 10–20 minutes for 8–9 million words.
+
+### unitok + TreeTagger annotation
+
+This pipeline approximates the annotation that Sketch Engine applies to its own English corpora:
+unitok tokenisation ([Michelfeit et al. 2014](references.md#michelfeit2014)) and TreeTagger
+([Schmid 1994](references.md#schmid1994)), with Sketch Engine's modifications of the English
+tagset (possessive tags `NNZ`, `NPZ`…, lemma *a* for *an*, lemma `[number]` for tokens with a
+digit, among others). The `pos` attribute is derived from the tags by a fixed table. The full
+list of rules, the tag-to-POS tables and a measure of the agreement with Sketch Engine are in the
+repository's `docs/sketch-engine.md`.
+
+For French, Sketch Engine's current corpora are tagged with FreeLing
+([Padró & Stanilovsky 2012](references.md#padro2012)), not TreeTagger: the French TreeTagger
+tagset is a different tagset, and only an import from Sketch Engine gives Sketch Engine's French
+tags and lemmas.
+
+## From Sketch Engine
+
+If your corpus is in Sketch Engine, you can download it with its tokens, tags and lemmas
+(**Manage corpus › Download › vertical** in Sketch Engine; this works for your own corpora, not for
+the preloaded ones) and import that file. The tokens, tags and lemmas are then exactly Sketch
+Engine's.
+
+1. Choose the tab **From Sketch Engine**.
+2. **Vertical file**: **Browse…** to the downloaded file (or a folder of them). The line below shows
+   the columns and the tagset detected.
+3. **Names of the folder levels in the documents' file names** (optional): if you uploaded a folder
+   structure to Sketch Engine (for example `Bush/2001/speech.txt`), `president,year` turns the
+   levels into attributes.
+4. **Structure that is the document** (optional): by default each `<doc>` is a document. With
+   `chapter`, each `<chapter>` becomes a document, and inherits the attributes of the structures
+   around it (see [Document metadata](metadata.md)).
+5. **Metadata table** and **Read dates in file names**: as for text files, matched against the
+   documents' `filename` (or `id`).
+6. **Corpus name**, then **Create the corpus**.
+
+**What is copied, what is derived.** `word`, `tag` and `lemma` are copied (the lemma is the
+*lempos* column without its final `-x` suffix: `nation-n` → *nation*). `lc` is the lower-cased
+form. `pos` is derived from the tag with the same tables as the TreeTagger pipeline. `<s>`
+structures are sentences; `<g/>` (glue) means no space between two tokens. When Sketch Engine put
+each file of an uploaded archive in an `<archive_file>` inside `<doc>`, each `<archive_file>` is a
+document.
+
+> [!NOTE]
+> Sketch Engine's lemmas are not lower-cased (*American*, *I*), possessives are one token
+> (*America's* is one token tagged `NPZ` with lemma *America*), and in French the lemmas of
+> contracted forms contain `+` (*du* → *de+le*). In CQL, `+` is a regular-expression operator, so
+> search such lemmas with `[lemma=="de+le"]` (literal comparison).
+
+## Tasks
+
+A build runs in the background as a **task**, listed at the top of the page with its progress
+(documents annotated, for spaCy), the current step, the elapsed time and a **Cancel** button.
+**Details** shows the full output of the build. If it fails, the error is shown in red.
+
+- The new index is written next to the old one and replaces it only when the task has succeeded:
+  a failed or cancelled rebuild leaves the corpus as it was, and a failed new corpus leaves
+  nothing behind.
+- One task runs at a time; the others wait their turn.
+- You can keep working with other corpora while a task runs. Closing the window asks for a
+  confirmation and cancels the task.
+
+## Fast search
+
+The **inverted index** (*Fast search*) stores, for each value of each attribute, the positions of
+its tokens. A query then reads only the positions of the values it needs instead of scanning the
+whole corpus. It never changes the results, only the speed, and it takes about 4 bytes per token
+and attribute on disk (about 200 MB for 10 million tokens). New corpora get it automatically;
+**Add** builds it for an older corpus. Corpora of a few million tokens are fast enough without it;
+it matters for queries with gaps (`[]{3,10}`) on large corpora.
+
+## TreeTagger and unitok
+
+TreeTagger and unitok cannot be included in the application: TreeTagger's licence does not allow
+redistribution (it allows research, teaching and evaluation; commercial use needs a licence from
+its author), and unitok is distributed by its authors only. To use them:
+
+1. Download, without unpacking anything:
+   - from the [TreeTagger page](https://www.cis.uni-muenchen.de/~schmid/tools/TreeTagger/): the
+     Windows package (`tree-tagger-windows-3.2.3a.zip` at the time of writing) and the parameter
+     files `english.par.gz` and/or `french.par.gz`;
+   - from [corpus.tools](https://corpus.tools/wiki/Downloads): `unitok-4.0.tar.gz`.
+2. In **Corpora › Settings**, click **Add downloaded files…** and select all the files at once. The
+   application unpacks TreeTagger into `%LOCALAPPDATA%\CorpusWorkbench\tools\TreeTagger`, the
+   parameter files into its `lib` folder and unitok into `…\tools\unitok`, and fills in both
+   folders. The lines under the folders say which languages are ready.
+
+If you already have them unpacked (for example in `C:\TreeTagger` and `C:\tools\unitok-4.0`), give
+these folders instead and click **Save settings**.
+
+> [!WARNING]
+> The Python package called `unitok` on PyPI is an unrelated project. Use the archive from
+> corpus.tools.
+
+## Comparing two annotations
+
+**Compare two annotations** (bottom right of the page) measures how far two annotations of the
+same texts agree: for example your unitok + TreeTagger corpus and the Sketch Engine export of the
+same files. Choose the corpus, then the reference (another corpus, or a vertical file), and click
+**Compare**. Documents are matched by file name and their tokens aligned; the report gives the
+proportion of identical tokens, the agreement of tags and lemmas on aligned tokens, the precision
+and recall of sentence boundaries, and the most frequent differences.
+
+## Limits
+
+- Languages: English and French for annotation in the application. Corpora in other languages can
+  be imported from Sketch Engine; the [Patterns](patterns.md) tool is defined for English only.
+- The annotation is automatic and has errors. spaCy's small models are fast but less accurate than
+  larger ones; tags and lemmas of rare words, proper nouns and non-standard spelling are the least
+  reliable. Check a sample of the concordance before relying on a tag or a lemma in a query.
+- Counts depend on tokenisation: spaCy and Sketch Engine do not split the same strings (*don't*,
+  *America's*), so frequencies of some items differ between the two (see
+  [Glossary: token](glossary.md#token)).
