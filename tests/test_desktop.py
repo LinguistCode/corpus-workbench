@@ -23,8 +23,12 @@ def free_port():
         return s.getsockname()[1]
 
 
-def get(url, headers=None, data=None):
-    req = urllib.request.Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
+H_JSON = {"X-Corpus-App": "1", "Content-Type": "application/json"}
+
+
+def get(url, headers=None, data=None, method=None):
+    req = urllib.request.Request(url, data=data, headers=headers or {},
+                                 method=method or ("POST" if data is not None else "GET"))
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read().decode("utf-8"))
 
@@ -106,3 +110,41 @@ def test_data_folder_from_settings(tmp_path):
                 p.kill()
             out = p.stdout.read()
     assert p.returncode == 0, out
+
+
+def test_changed_data_folder_then_restart(tmp_path):
+    """The user's sequence: change the data folder on the Corpora page, quit, move the old data
+    folder *into* the new one, start again. The setting is used and the corpus, one level too deep,
+    is reported and can be moved into place."""
+    cfg, new = tmp_path / "cfg", tmp_path / "new folder"
+    write_index(cfg / "data" / "corpora" / "rand", random_docs(n_docs=6), "Random corpus")
+    port = free_port()
+    p, st = start(cfg, port)
+    try:
+        assert Path(st["data_dir"]) == (cfg / "data").resolve() and st["misplaced"] == []
+        st = get(f"http://127.0.0.1:{port}/api/manage/settings", H_JSON, json.dumps({"data_dir": str(new)}).encode(), "PUT")
+        assert st["settings"]["data_dir"] == str(new)
+        get(f"http://127.0.0.1:{port}/api/manage/quit", {"X-Corpus-App": "1"}, b"")
+        assert p.wait(30) == 0
+    finally:
+        if p.poll() is None:
+            p.kill()
+    os.replace(cfg / "data", new / "data")              # the whole folder, not its contents
+    port = free_port()
+    p, st = start(cfg, port)
+    try:
+        assert Path(st["data_dir"]) == new.resolve()
+        assert get(f"http://127.0.0.1:{port}/api/corpora")["corpora"] == []
+        (it,) = st["misplaced"]
+        assert Path(it["path"]) == (new / "data" / "corpora" / "rand").resolve()
+        assert Path(it["target"]) == (new / "corpora" / "rand").resolve()
+        r = get(f"http://127.0.0.1:{port}/api/manage/relocate", H_JSON, b"{}")
+        assert r["moved"] == ["Random corpus"] and r["misplaced"] == []
+        assert [c["id"] for c in get(f"http://127.0.0.1:{port}/api/corpora")["corpora"]] == ["rand"]
+    finally:
+        try:
+            get(f"http://127.0.0.1:{port}/api/manage/quit", {"X-Corpus-App": "1"}, b"")
+            p.wait(30)
+        finally:
+            if p.poll() is None:
+                p.kill()

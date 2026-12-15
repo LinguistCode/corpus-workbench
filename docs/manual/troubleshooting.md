@@ -14,6 +14,14 @@ Microsoft restores the window.
 `%LOCALAPPDATA%\CorpusWorkbench\logs\app.log` (it records the error), and send it with a description
 of the problem if you report it.
 
+**I changed the data folder and my corpora are gone.** The application lists a corpus only when it
+is in `<data folder>\corpora\<name>\index`. Corpora found elsewhere in the data folder (for example
+because the whole old `data` folder was moved into the new one), or still in the previous data
+folder, are listed on the Corpora page under **Corpora in the wrong place**: click **Move** (or
+**Move them all into place**). Nothing is overwritten: a corpus whose folder name is already used in
+the new data folder stays where it is. **Corpora › Settings** shows the data folder in use at the
+bottom of the Settings box.
+
 ## Searching
 
 **My query finds nothing, but the word is in the corpus.**
