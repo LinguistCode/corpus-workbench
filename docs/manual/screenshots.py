@@ -311,6 +311,11 @@ def info(s):
 def corpora(s):
     s.go("corpora")
     s.shot("corpora", full=True)
+    s.p.click("#mg-table button:has-text('Re-annotate')")
+    s.p.wait_for_selector("#mg-reann:not([hidden])")
+    s.p.click("#mg-reann summary")
+    s.shot("reannotate", "#mg-reann")
+    s.p.click("#mg-reann-cancel")
 
 
 def help_page(s):

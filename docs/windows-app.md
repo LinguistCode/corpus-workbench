@@ -89,6 +89,13 @@ Giving the name of an existing corpus asks before replacing it; its subcorpora a
 settings are kept. Each corpus can also be **renamed**, **deleted** (after a confirmation), and
 given the **inverted index** (*Fast search › Add*) if it was built without it.
 
+**Re-annotate…** (on each corpus's row) runs `reannotate.py`: the text of each document is
+rebuilt from the index (tokens and the spacing recorded after each one), annotated again with
+spaCy or unitok + TreeTagger, and written as a new corpus, which gets the source's metadata
+settings, subcorpora and excluded documents. The source corpus is not changed. A corpus imported
+from a vertical file without `<g/>` has no spacing information: its text is rebuilt with
+punctuation rules, and the form says so.
+
 **Compare two annotations** (Corpora page, bottom right) runs `compare_indexes.py`: token, tag,
 lemma and sentence-boundary agreement between a corpus and another corpus or a vertical file of
 the same texts.

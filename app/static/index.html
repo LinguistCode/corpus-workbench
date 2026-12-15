@@ -736,6 +736,27 @@
     <p class="hint" id="mg-off" hidden>Corpora are created on this server with <code>build_corpus.py</code> or <code>import_vertical.py</code> (see README). To create them from this page, start the server with <code>CORPUS_JOBS=1</code>.</p>
 
     <div id="mg-on" hidden>
+      <form id="mg-reann" class="card pad mg-reann" autocomplete="off" hidden>
+        <h2 id="mg-reann-title">Re-annotate</h2>
+        <p class="hint" id="mg-reann-lead"></p>
+        <p class="alert" id="mg-reann-approx" hidden>This corpus was imported from a vertical file that does not record where the spaces were (no <code>&lt;g/&gt;</code> marks). Its text is rebuilt with punctuation rules (no space before a comma, after an opening bracket, before <i>'s</i> or <i>n't</i>…), so it is only an approximation of the original text, and so is the new tokenisation.</p>
+        <p class="hint" id="mg-reann-nopara" hidden>No paragraph breaks inside the documents (the vertical file had no <code>&lt;p&gt;</code> marks, or one per document): each document is annotated as one paragraph, cut at a sentence end after every 100,000 characters or so.</p>
+        <details class="mg-reann-preview"><summary id="mg-reann-preview-sum">Start of the rebuilt text</summary><pre id="mg-reann-text"></pre></details>
+        <label class="block">Name of the new corpus <input id="mg-reann-name" required maxlength="200"></label>
+        <fieldset class="mg-fs"><legend>Language</legend>
+          <label><input type="radio" name="mg-reann-lang" value="en" checked> English</label>
+          <label><input type="radio" name="mg-reann-lang" value="fr"> French</label>
+        </fieldset>
+        <fieldset class="mg-fs"><legend>New annotation</legend>
+          <label><input type="radio" name="mg-reann-ann" value="spacy" checked> spaCy <span class="dim" id="mg-reann-spacy-state"></span></label>
+          <label><input type="radio" name="mg-reann-ann" value="treetagger"> unitok + TreeTagger, Sketch Engine conventions <span class="dim" id="mg-reann-tt-state"></span></label>
+        </fieldset>
+        <label class="check" id="mg-reann-hyph-row"><input type="checkbox" id="mg-reann-hyphens" checked> Keep hyphenated words as one token (<i>God-fearing</i>), as Sketch Engine does</label>
+        <p class="hint" id="mg-reann-copy"></p>
+        <div class="row"><button type="submit" class="btn primary" id="mg-reann-go">Re-annotate</button>
+          <button type="button" class="btn" id="mg-reann-cancel">Cancel</button></div>
+      </form>
+
       <div id="mg-jobs-card" class="card pad mg-jobs" hidden>
         <h2>Tasks</h2>
         <div id="mg-jobs"></div>

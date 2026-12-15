@@ -464,7 +464,11 @@ tr.excl td:first-child { text-decoration: none; }
 .mg-misplaced code { overflow-wrap: anywhere; }
 .mg-misplaced-msg:empty { display: none; }
 #page-corpora > .table-card { margin-bottom: 18px; }
-.mg-actions { display: inline-flex; gap: 6px; align-items: center; }
+.mg-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 15.5em; }
+#mg-table td:not(.num) { white-space: normal; }       /* long names wrap: the actions stay in view */
+#mg-table td:first-child { min-width: 12em; }
+#mg-table .btn, .mg-nowrap { white-space: nowrap; }
+.mg-actions:has(.mg-rename), .mg-actions:has(.mg-confirm) { max-width: none; }   /* renaming, confirming */
 .mg-actions .mg-rename { width: 18em; }
 .mg-confirm { font-weight: 600; color: var(--error); margin-right: 4px; white-space: normal; }
 .btn.mg-danger { color: var(--error); }
@@ -514,6 +518,15 @@ label.check input { margin: 0 8px 0 4px; }
 @keyframes mg-slide { from { left: -30%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .mg-bar.indeterminate span { animation: none; left: 0; width: 100% !important; opacity: .5; } }
 .mg-stage { margin-top: 6px; }
+.mg-result { color: var(--on-surface); }
+.mg-reann { margin-bottom: 18px; max-width: 900px; }
+.mg-reann, .mg-jobs { scroll-margin-top: calc(var(--appbar-h) + 16px); }    /* scrolled to: not under the sticky top bar */
+.mg-reann .alert { font-weight: 400; }
+.mg-reann-preview { margin: 0 0 14px; }
+#mg-reann-lead, .mg-reann .alert { margin: 0 0 12px; }
+.mg-reann-preview summary { cursor: pointer; font-weight: 600; font-size: .9em; }
+.mg-reann-preview pre { margin: 8px 0 0; max-height: 220px; overflow: auto; background: var(--surface-low); color: var(--on-surface);
+  border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; font-family: var(--font-body); font-size: .92em; line-height: 1.5; }
 .mg-error { margin-top: 8px; color: var(--error); font-weight: 600; white-space: pre-wrap; }
 .mg-log { margin: 10px 0 0; max-height: 320px; overflow: auto; background: var(--surface-low); color: var(--on-surface); border-radius: 8px;
   padding: 10px 12px; font-family: var(--font-mono); font-size: .82em; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }

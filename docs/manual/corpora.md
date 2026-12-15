@@ -15,6 +15,8 @@ corpus has an inverted index). For each corpus:
 
 - **Open** makes it the current corpus (the corpus selector in the top bar does the same).
 - **Rename** changes the name shown in the application. The folder on disk keeps its name.
+- **Re-annotate…** annotates the corpus again with the other pipeline (spaCy, or unitok +
+  TreeTagger), as a new corpus (see [Re-annotating a corpus](#re-annotating-a-corpus)).
 - **Delete** removes the corpus, its subcorpora, metadata settings and coding projects, after a
   confirmation. This cannot be undone.
 - **Fast search › Add** builds the inverted index of a corpus that does not have one (see
@@ -161,6 +163,62 @@ document.
 > (*America's* is one token tagged `NPZ` with lemma *America*), and in French the lemmas of
 > contracted forms contain `+` (*du* → *de+le*). In CQL, `+` is a regular-expression operator, so
 > search such lemmas with `[lemma=="de+le"]` (literal comparison).
+
+## Re-annotating a corpus
+
+**Re-annotate…** in the list of corpora annotates an existing corpus again, for example a corpus
+annotated with spaCy with unitok + TreeTagger, or the reverse, without going back to the text
+files. The text of each document is rebuilt from the corpus itself (its tokens, and what separated
+each token from the next: nothing, a space or a line break), then tokenised, tagged and lemmatised
+again. The result is a **new corpus**; the corpus you started from is not changed.
+
+![Re-annotating a corpus](../../app/static/manual/img/reannotate.webp)
+
+1. Click **Re-annotate…** on the corpus's row. The form shows its current annotation and counts,
+   and **Start of the rebuilt text** lets you check the text that will be annotated.
+2. **Name of the new corpus**: by default the name followed by *(spaCy)* or *(TreeTagger)*. It
+   must differ from the names of the existing corpora.
+3. **Language**: that of the corpus, by default.
+4. **New annotation**: by default the pipeline the corpus does not have yet. unitok + TreeTagger
+   is available once you have added them (see [below](#treetagger-and-unitok)); for spaCy, the
+   option **Keep hyphenated words as one token** is the same as for text files.
+5. Click **Re-annotate**. The task (see [Tasks](#tasks)) ends with the number of tokens and of
+   sentences before and after, and in [Corpus info](metadata.md) the new corpus says which corpus
+   it was made from (*Re-annotated from*).
+
+**What the new corpus keeps.** The documents, in the same order and with the same metadata; the
+metadata settings (types, labels, levels); the subcorpora; the excluded documents
+([Duplicates](duplicates.md)). Coding projects are not copied: their lines are positions of tokens,
+which change with the tokenisation.
+
+**What changes.** Everything that depends on the annotation: the tokenisation (spaCy splits
+possessives, *America* + *'s*, where Sketch Engine's conventions keep *America's*, and the two
+tokenisers differ elsewhere too), the sentence boundaries, the tags
+(Penn Treebank for spaCy in English, Sketch Engine's TreeTagger tagset for unitok + TreeTagger),
+and the lemmas. The number of tokens therefore changes, and with it every frequency and every
+statistic computed on the corpus. **Compare two annotations** (see
+[below](#comparing-two-annotations)) measures how far the two corpora agree.
+
+**How exact is the rebuilt text?** It depends on how the corpus was made.
+
+- **Built with spaCy from text files.** The text is the one spaCy annotated: each non-empty line,
+  without its leading and trailing spaces. Only one detail is lost: white space other than a single
+  space inside a line (two spaces, a tab) is rebuilt as two spaces, and is taken for a line break
+  when a sentence starts right after it. Re-annotating such a corpus with spaCy on the computer
+  that built it gives exactly the same index. On the demo corpus, built on another computer, the
+  words, spaces, sentences and documents come out identical, and 11 tags of 222,252 differ.
+- **Built with unitok + TreeTagger.** The tokens are glued as unitok found them, so the text is the
+  original one, except for the characters that uninorm, run before unitok, normalised (it turns
+  every dash into the en dash –, for example).
+- **Imported from Sketch Engine.** Sketch Engine's exports mark the absence of space between two
+  tokens (`<g/>`), so the spacing is exact. They usually have no paragraph marks (`<p>`): each
+  document is then annotated as one paragraph (cut at the end of a sentence every 100,000
+  characters or so), and the new annotation finds its own sentence boundaries.
+- **Imported from a vertical file without `<g/>`.** The file does not say where the spaces were.
+  The text is then rebuilt with punctuation rules (no space before a comma or a full stop, after
+  an opening bracket, before *'s* or *n't*; in French, a space before *; : ! ?* and inside
+  *« »*, none after *l'* or *qu'*), and the form warns that it is only an approximation of the
+  original.
 
 ## Tasks
 
