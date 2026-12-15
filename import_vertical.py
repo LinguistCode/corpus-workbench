@@ -120,6 +120,8 @@ def main(argv=None):
         "source_files": [p.name for p in paths],
         "columns": columns,
         "hyphenated_words": "kept",
+        # whether the file says where the spaces were (<g/>): needed to rebuild the text (reannotate.py)
+        "spacing": "glue" if r.glue else "none",
     }, inverted_index=not a.no_inverted_index)
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences "

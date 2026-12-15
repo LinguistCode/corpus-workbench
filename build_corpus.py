@@ -174,7 +174,7 @@ def main():
             sys.exit("--pipeline treetagger needs --treetagger DIR and --unitok DIR")
     else:
         try:
-            import spacy
+            import spacy  # noqa: F401
         except ImportError:
             sys.exit("spaCy is not installed: pip install -r requirements-build.txt")
 
@@ -195,15 +195,29 @@ def main():
     if a.pipeline == "treetagger":
         return build_treetagger(a, files, docs_meta)
 
-    print(f"Loading the spaCy model {a.model} ...", flush=True)
+    res = annotate_spacy(lambda d: read_paragraphs(files[d]), len(files), a.model, a.n_process, a.batch_size,
+                         a.split_hyphens)
+    write_spacy_index(a.output, res, docs_meta, {"name": a.name}, inverted_index=not a.no_inverted_index)
+    print(f"Corpus id: {a.output.parent.name}")
+    print(f"Done: {len(files)} documents, {res['n_tokens']:,} tokens, {res['n_sentences']:,} sentences "
+          f"in {time.time() - res['t0']:.0f}s -> {a.output}")
+
+
+def annotate_spacy(paragraphs_of, n_docs: int, model: str, n_process: int = 1, batch_size: int = 256,
+                   split_hyphens: bool = False) -> dict:
+    """Annotate n_docs documents with spaCy; paragraphs_of(d) gives the paragraphs (strings) of
+    document d. Returns the columns of the index (see write_spacy_index). Also used by
+    reannotate.py, with the paragraphs rebuilt from another index."""
+    import spacy
+    print(f"Loading the spaCy model {model} ...", flush=True)
     try:
-        nlp = spacy.load(a.model, exclude=["parser", "ner"])
+        nlp = spacy.load(model, exclude=["parser", "ner"])
     except OSError as ex:
-        sys.exit(f"spaCy model {a.model} is not installed ({ex})")
+        sys.exit(f"spaCy model {model} is not installed ({ex})")
     if "senter" in nlp.disabled:
         nlp.enable_pipe("senter")
     nlp.max_length = 5_000_000
-    if not a.split_hyphens:
+    if not split_hyphens:
         keep_hyphenated_words(nlp)
 
     lex = {k: {} for k in ATTRS}
@@ -220,8 +234,8 @@ def main():
         return i
 
     def tasks():
-        for di, p in enumerate(files):
-            paras = read_paragraphs(p)
+        for di in range(n_docs):
+            paras = paragraphs_of(di)
             for pi, para in enumerate(paras):
                 yield para, (di, pi == len(paras) - 1)
             if not paras:
@@ -230,15 +244,15 @@ def main():
     t0 = time.time()
     sent_id = -1
     current_doc = 0
-    every = max(1, min(50, len(files) // 100))   # progress line every `every` documents
-    print(f"Annotating {len(files)} documents ...", flush=True)
-    for sdoc, (di, last_para) in nlp.pipe(tasks(), as_tuples=True, batch_size=a.batch_size, n_process=a.n_process):
+    every = max(1, min(50, n_docs // 100))   # progress line every `every` documents
+    print(f"Annotating {n_docs} documents ...", flush=True)
+    for sdoc, (di, last_para) in nlp.pipe(tasks(), as_tuples=True, batch_size=batch_size, n_process=n_process):
         while current_doc < di:  # close finished documents (also empty ones)
             doc_starts.append(len(ws))
             current_doc += 1
             if current_doc % every == 0:
                 el = time.time() - t0
-                print(f"  {current_doc}/{len(files)} docs, {len(ws):,} tokens, {len(ws)/max(el,1e-9):,.0f} tok/s", flush=True)
+                print(f"  {current_doc}/{n_docs} docs, {len(ws):,} tokens, {len(ws)/max(el,1e-9):,.0f} tok/s", flush=True)
         first = True
         for tok in sdoc:
             if tok.is_space:
@@ -251,7 +265,7 @@ def main():
             cols["word"].append(ids("word", tok.text))
             cols["lc"].append(ids("lc", tok.lower_))
             lemma = tok.lemma_ or tok.text
-            if not a.split_hyphens and "-" in tok.text[1:-1] and not tok.is_punct:
+            if not split_hyphens and "-" in tok.text[1:-1] and not tok.is_punct:
                 # hyphenated compound kept whole: spaCy's suffix rules give odd lemmas
                 # (God-fearing -> god-feare), so use the form itself, as Sketch Engine does
                 lemma = tok.text if tok.pos_ == "PROPN" else tok.lower_
@@ -262,44 +276,49 @@ def main():
             sent.append(sent_id)
         if len(ws) > doc_starts[-1]:
             ws[-1] = WS_NEWLINE  # paragraph end
-    while len(doc_starts) < len(files) + 1:
+    while len(doc_starts) < n_docs + 1:
         doc_starts.append(len(ws))
+    print(f"  {n_docs}/{n_docs} docs, {len(ws):,} tokens", flush=True)
+    return {"lex": lex, "cols": cols, "ws": ws, "sent": sent, "doc_starts": doc_starts, "n_tokens": len(ws),
+            "n_sentences": sent_id + 1, "model": model, "language": nlp.lang, "spacy_version": spacy.__version__,
+            "hyphenated_words": "split" if split_hyphens else "kept", "t0": t0}
 
-    print(f"  {len(files)}/{len(files)} docs, {len(ws):,} tokens", flush=True)
+
+def write_spacy_index(out: Path, res: dict, docs_meta: list[dict], meta_extra: dict, inverted_index: bool = True) -> dict:
+    """Write the result of annotate_spacy as an index (format 1) in the folder `out`."""
     print("Writing the index ...", flush=True)
-    out = a.output
     out.mkdir(parents=True, exist_ok=True)
+    lex, cols = res["lex"], res["cols"]
     for k in ATTRS:
         np.save(out / f"{k}.npy", np.frombuffer(cols[k], dtype=np.int32))
         inv = [None] * len(lex[k])
         for s, i in lex[k].items():
             inv[i] = s
         (out / f"{k}.lex.json").write_text(json.dumps(inv, ensure_ascii=False), encoding="utf-8")
-    np.save(out / "ws.npy", np.frombuffer(ws, dtype=np.uint8))
-    np.save(out / "sent.npy", np.frombuffer(sent, dtype=np.int32))
-    np.save(out / "doc_starts.npy", np.asarray(doc_starts, dtype=np.int64))
+    np.save(out / "ws.npy", np.frombuffer(res["ws"], dtype=np.uint8))
+    np.save(out / "sent.npy", np.frombuffer(res["sent"], dtype=np.int32))
+    np.save(out / "doc_starts.npy", np.asarray(res["doc_starts"], dtype=np.int64))
     (out / "docs.json").write_text(json.dumps(docs_meta, ensure_ascii=False), encoding="utf-8")
     meta = {
         "format": 1,
-        "name": a.name,
-        "n_tokens": len(ws),
-        "n_docs": len(files),
-        "n_sentences": sent_id + 1,
+        "name": meta_extra.get("name", "My corpus"),
+        "n_tokens": res["n_tokens"],
+        "n_docs": len(docs_meta),
+        "n_sentences": res["n_sentences"],
         "attrs": ATTRS,
-        "model": a.model,
-        "language": nlp.lang,
-        "spacy_version": spacy.__version__,
-        "hyphenated_words": "split" if a.split_hyphens else "kept",
+        "model": res["model"],
+        "language": res["language"],
+        "spacy_version": res["spacy_version"],
+        "hyphenated_words": res["hyphenated_words"],
         "built": time.strftime("%Y-%m-%d %H:%M"),
+        **{k: v for k, v in meta_extra.items() if k != "name"},
     }
-    (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    if not a.no_inverted_index:
+    (out / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    if inverted_index:
         print("Building the inverted index ...", flush=True)
         from app.invindex import build as build_inverted_index
         build_inverted_index(out)
-    print(f"Corpus id: {a.output.parent.name}")
-    print(f"Done: {len(files)} documents, {len(ws):,} tokens, {sent_id + 1:,} sentences "
-          f"in {time.time() - t0:.0f}s -> {out}")
+    return meta
 
 
 def build_treetagger(a, files, docs_meta):

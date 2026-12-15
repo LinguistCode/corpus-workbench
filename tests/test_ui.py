@@ -574,3 +574,103 @@ def test_misplaced_corpus_is_explained_and_moved(browser, tmp_path, scheme):
         assert not (data / "data").exists()
         ctx.close()
     assert not errors, "\n".join(errors)
+
+
+REANN_VERT = """<doc filename="Bush/2001/a.txt">
+<p>
+<s>
+We\tPP\twe-d
+fear\tVVP\tfear-v
+nothing\tNN\tnothing-n
+<g/>
+,\t,\t,-x
+it\tPP\tit-d
+<g/>
+'s\tVBZ\tbe-v
+true\tJJ\ttrue-j
+<g/>
+.\tSENT\t.-x
+</s>
+</p>
+</doc>
+"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_reannotate_corpus(browser, tmp_path, scheme):
+    """Corpora page: "Re-annotate…" opens a form with the rebuilt text, runs the task, shows the
+    token and sentence counts before and after, and the new corpus says where it comes from in
+    Corpus info. A corpus without spacing information gets a warning. Everything stays legible."""
+    import importlib.util
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parent.parent
+    has_spacy = importlib.util.find_spec("spacy") is not None and importlib.util.find_spec("en_core_web_sm") is not None
+    data = tmp_path / "data"
+    for name, text in (("ske", REANN_VERT), ("plain", REANN_VERT.replace("<g/>\n", ""))):
+        v = tmp_path / f"{name}.vert"
+        v.write_text(text, encoding="utf-8")
+        r = subprocess.run([sys.executable, str(root / "import_vertical.py"), "--input", str(v), "--data", str(data),
+                            "--name", name, "--no-inverted-index"], capture_output=True, text=True, cwd=root)
+        assert r.returncode == 0, r.stderr
+    (data / "config").mkdir(parents=True)
+    if os.name != "nt":      # the TreeTagger stand-in is a script with a shebang
+        fake = Path(__file__).resolve().parent / "fake_tools"
+        (data / "config" / "settings.json").write_text(
+            f'{{"treetagger": "{fake / "treetagger"}", "unitok": "{fake / "unitok"}"}}', encoding="utf-8")
+    elif not has_spacy:
+        pytest.skip("no annotation pipeline available")
+    with serve(data) as server:
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+        page = ctx.new_page()
+        errors, low = [], {}
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+
+        def audit(where):
+            page.mouse.move(5, 895)
+            for o in page.evaluate(AUDIT):
+                low.setdefault(f'{o["sel"]} "{o["text"]}" {o["ratio"]}:1 (needs {o["need"]})', []).append(where)
+
+        page.goto(server + "/#corpora")
+        page.wait_for_selector("#page-corpora.on")
+        page.wait_for_selector("#mg-table td:has-text('plain')")
+        # no spacing in the source: a warning
+        page.click("#mg-table tr:has-text('plain') button:has-text('Re-annotate')")
+        page.wait_for_selector("#mg-reann:not([hidden])")
+        assert page.is_visible("#mg-reann-approx") and page.is_visible("#mg-reann-nopara")
+        page.click("#mg-reann summary")
+        assert page.inner_text("#mg-reann-text") == "We fear nothing, it's true."
+        audit("re-annotate form, approximate text")
+        page.click("#mg-reann-cancel")
+        assert page.is_hidden("#mg-reann")
+        # with glue: exact text, then the task
+        page.click("#mg-table tr:has-text('ske') button:has-text('Re-annotate')")
+        page.wait_for_selector("#mg-reann:not([hidden])")
+        assert page.is_hidden("#mg-reann-approx")
+        assert "Now annotated with vertical import (tt-en): 8 tokens" in page.inner_text("#mg-reann-lead")
+        ann = "spacy" if has_spacy else "treetagger"
+        page.check(f"input[name=mg-reann-ann][value={ann}]")
+        label = "spaCy" if ann == "spacy" else "TreeTagger"
+        assert page.input_value("#mg-reann-name") == f"ske ({label})"
+        assert page.is_visible("#mg-reann-hyph-row") == (ann == "spacy")
+        audit("re-annotate form")
+        page.click("#mg-reann-go")
+        page.wait_for_selector(".mg-job.done .mg-result", timeout=120_000)
+        res = page.inner_text(".mg-job.done .mg-result")
+        assert res.startswith("Done. Tokens: 8 → ") and "documents: 1." in res and "copied" not in res
+        assert page.is_hidden("#mg-reann")
+        audit("re-annotation done")
+        new_id = f"ske-{label.lower()}"
+        page.wait_for_selector(f"#mg-table td:has-text('ske ({label})')")
+        page.click(f".mg-job.done button:has-text('Open the corpus')")
+        page.wait_for_function(f"document.querySelector('#corpus').value === '{new_id}'")
+        page.wait_for_selector("#page-dash.on")          # the switch has finished
+        page.evaluate("location.hash = 'info'")
+        page.wait_for_selector("#page-info.on .info-about")
+        assert "Re-annotated from" in page.inner_text("#page-info .info-about")
+        assert "ske (vertical import (tt-en); 8 tokens)" in page.inner_text("#page-info .info-about")
+        audit("corpus info")
+        ctx.close()
+    assert not errors, "\n".join(errors)
+    assert not low, "low contrast:\n" + "\n".join(f"{k} on {', '.join(sorted(set(v)))}" for k, v in low.items())

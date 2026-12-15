@@ -11,7 +11,8 @@ fresh configuration folder, and goes through what a user does on the Corpora pag
   - spaCy builds an English corpus (2 worker processes: multiprocessing in the bundled Python)
     and a French one from text files with a metadata table;
   - a Sketch Engine vertical file is imported without the inverted index, which is then added;
-  - compare_indexes runs on it; unitok is installed from a downloaded archive;
+  - compare_indexes runs on it, and it is re-annotated with spaCy; unitok is installed from a
+    downloaded archive;
   - a failing build reports its error; rename, delete; Quit stops the app.
 Exit code 0 if everything worked.
 """
@@ -187,6 +188,11 @@ def main():
         j = app.job("/api/manage/compare", {"corpus": "ske", "reference": str(vert)})
         log = app.ok(f"/api/manage/jobs/{j['id']}")["log"]
         check(j["status"] == "done" and any("100.00%" in ln for ln in log), "compare_indexes")
+        j = app.job("/api/manage/reannotate", {"corpus": "ske", "name": "SkE spaCy", "annotation": "spacy"})
+        res = j.get("result") or {}
+        check(j["status"] == "done" and res.get("old", {}).get("n_docs") == res.get("new", {}).get("n_docs"),
+              f"re-annotation of the import with spaCy {j['error'] or ''}")
+        check(app.ok("/api/info?corpus=ske-spacy")["model"] == "en_core_web_sm", "re-annotated corpus info")
 
         bad = tmp / "empty.vert"
         bad.write_text("<doc>\n</doc>\n", encoding="utf-8")

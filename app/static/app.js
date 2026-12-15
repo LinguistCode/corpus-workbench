@@ -1622,6 +1622,12 @@ function renderHistory() {
     el("span", { class: "qt" }, QTYPES[x.qtype] || x.qtype), x.qtype === "cql" ? el("code", {}, x.text) : el("span", {}, x.text)))
     : [el("p", { class: "hint" }, "Your searches will appear here.")]));
 }
+// "Re-annotated from" in Corpus info: the source corpus and its annotation (reannotate.py)
+function reannotatedFrom(r) {
+  const model = /^[a-z]{2}_core_/.test(r.model || "") ? `spaCy ${r.model}` : (r.model || "unknown annotation");
+  return `${r.name} (${model}; ${fmtInt(r.n_tokens)} tokens), ${r.date}` + (r.text === "approximate" ? "; text rebuilt approximately (no spacing in the source)" : "");
+}
+
 async function loadInfo() {
   if (!S.corpus) { S.info = null; return; }
   try { S.info = await api("/api/info"); } catch (e) { S.info = null; showError(e.message); return; }
@@ -1661,7 +1667,8 @@ async function loadInfo() {
       .map(([k, v]) => el("div", { class: "stat" }, el("div", { class: "k" }, k), el("div", { class: "v" }, fmtInt(v))))),
     ...(corporaCard ? [corporaCard] : []),
     el("div", { class: "card pad info-about" },
-      el("div", { class: "meta-grid" }, ...[["Corpus id", I.id], ["Annotation", /^[a-z]{2}_core_/.test(I.model || "") ? `spaCy ${I.model}` : (I.model || "–")], ["Index built", I.built || "–"], ["Hyphenated words", I.hyphenated_words]]
+      el("div", { class: "meta-grid" }, ...[["Corpus id", I.id], ["Annotation", /^[a-z]{2}_core_/.test(I.model || "") ? `spaCy ${I.model}` : (I.model || "–")], ["Index built", I.built || "–"], ["Hyphenated words", I.hyphenated_words],
+        ...(I.reannotated_from ? [["Re-annotated from", reannotatedFrom(I.reannotated_from)]] : [])]
         .flatMap(([k, v]) => [el("span", { class: "k" }, k), el("span", {}, String(v ?? "–"))])),
       el("p", { class: "hint" }, el("b", {}, "Words"), " = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). ",
         el("b", {}, "Letter-only words"), ` = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`)),

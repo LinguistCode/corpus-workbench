@@ -15,6 +15,7 @@ corpusapp/
 ├── build_corpus.py          # laptop: text files -> index
 ├── import_vertical.py       # laptop: Sketch Engine vertical export -> index
 ├── compare_indexes.py       # token/tag/lemma/sentence agreement between two annotations
+├── reannotate.py            # an existing corpus annotated again (spaCy <-> unitok + TreeTagger)
 ├── annotation/              # vertical reader, TreeTagger pipeline, tag -> UPOS mapping
 ├── packaging/               # Windows app: build script, installer, demo corpus script
 ├── build_index_*.{bat,sh}   # one-click index build (Windows / Linux)

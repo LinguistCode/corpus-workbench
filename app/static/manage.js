@@ -22,6 +22,7 @@ async function mgRefresh() {
   $("#mg-first").hidden = S.corpora.length > 0 || !!(st.misplaced || []).length;
   mgRenderMisplaced();
   mgFillSettings();
+  mgReannFill();
   mgRenderTable();
   mgFillCompare();
   if (st.enabled) await mgPoll();
@@ -48,7 +49,7 @@ function mgRenderTable() {
     { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
     { key: "model", label: "Annotation", fmt: r => annotationLabel(r.model) },
     { key: "language", label: "Language", fmt: r => LANGS[r.language] || r.language || "–" },
-    { key: "built", label: "Built", fmt: r => r.built || "–" },
+    { key: "built", label: "Built", fmt: r => r.built ? el("span", {}, ...r.built.split(" ").flatMap((x, i) => [i ? " " : "", el("span", { class: "mg-nowrap" }, x)])) : "–" },
     { key: "bytes", label: "Size", num: true, fmt: r => fmtBytes(r.bytes) },
     { key: "inverted_index", label: "Fast search", title: "Inverted index: faster CQL queries (about 4 bytes per token and attribute on disk)",
       fmt: r => r.inverted_index ? "yes" : (manage && !r.legacy && !busy.has(r.id)
@@ -76,6 +77,7 @@ function mgActions(r, manage, busy) {
         el("button", { type: "button", class: "btn small", onclick: reset }, "Cancel"));
       inp.focus(); inp.select();
     } }, "Rename") : "",
+    manage ? el("button", { type: "button", class: "btn small", disabled: busy, title: "Annotate this corpus again with spaCy or unitok + TreeTagger, as a new corpus", onclick: () => mgReannOpen(r) }, "Re-annotate…") : "",
     manage ? el("button", { type: "button", class: "btn small mg-danger", disabled: busy, onclick: () => {
       box.replaceChildren(el("span", { class: "mg-confirm" }, `Delete “${r.name}” and its subcorpora for good?`),
         el("button", { type: "button", class: "btn small mg-danger-solid", onclick: async () => {
@@ -209,6 +211,7 @@ function mgRenderJobs() {
         const pre = $(`#mg-job-${j.id} .mg-log`); if (pre) pre.scrollTop = pre.scrollHeight;
       } }, open ? "Hide details" : "Details"));
     const stage = j.status === "failed" ? el("div", { class: "mg-error" }, j.error || "Failed")
+      : j.status === "done" && j.result ? el("div", { class: "hint mg-stage mg-result" }, mgResultText(j.result))
       : el("div", { class: "hint mg-stage" }, j.status === "done" ? "Done" : j.status === "cancelled" ? "Cancelled" : j.stage || (j.status === "queued" ? "Waiting for the task before it" : "Starting…"));
     const node = el("div", { class: `mg-job ${j.status}`, id: `mg-job-${j.id}` },
       el("div", { class: "mg-job-head" }, el("b", {}, j.title),
@@ -221,6 +224,87 @@ function mgRenderJobs() {
   for (const pre of $$("#mg-jobs .mg-log")) pre.scrollTop = pre.scrollHeight;
 }
 function mgScrollToJobs() { $("#mg-jobs-card").scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+// ------------------------------------------------------------------ re-annotate a corpus
+// A new corpus from the text rebuilt from an existing one (reannotate.py); the source is unchanged.
+function mgChange(a, b) {
+  const d = b - a;
+  const sign = d >= 0 ? "+" : "−";
+  return `${fmtInt(a)} → ${fmtInt(b)} (${sign}${fmtInt(Math.abs(d))}` + (a ? `, ${sign}${Math.abs(100 * d / a).toFixed(2)}%)` : ")");
+}
+function mgResultText(r) {
+  const o = r.old, n = r.new;
+  return `Done. Tokens: ${mgChange(o.n_tokens, n.n_tokens)}; sentences: ${mgChange(o.n_sentences, n.n_sentences)}; documents: ${fmtInt(n.n_docs)}.`
+    + (r.copied.length ? " Subcorpora and metadata settings copied." : "")
+    + (r.text === "approximate" ? " The text was rebuilt approximately (no spacing in the source)." : "");
+}
+
+async function mgReannOpen(r) {
+  showError("");
+  let p;
+  try { p = await api(`/api/manage/reannotate?corpus=${encodeURIComponent(r.id)}`, null, null, { quiet: true }); }
+  catch (e) { showError(e.message); return; }
+  MG.reann = p;
+  const f = $("#mg-reann");
+  $("#mg-reann-title").textContent = `Re-annotate “${p.name}”`;
+  $("#mg-reann-lead").textContent = `Now annotated with ${annotationLabel(p.model)}: ${fmtInt(p.n_tokens)} tokens, ${fmtInt(p.n_sentences)} sentences, ${fmtInt(p.n_docs)} documents. ` +
+    "The text of each document is rebuilt from this corpus and annotated again, as a new corpus; this corpus is not changed. " +
+    "The tokenisation changes with the annotation, so the number of tokens and every frequency and statistic will differ.";
+  $("#mg-reann-approx").hidden = p.spacing !== "unknown";
+  $("#mg-reann-nopara").hidden = p.current !== "vertical" || p.paragraph_marks;
+  $("#mg-reann-preview-sum").textContent = `Start of the rebuilt text${p.first_doc ? ` (${p.first_doc})` : ""}`;
+  $("#mg-reann-text").textContent = p.text || "(empty)";
+  $("#mg-reann-name").value = p.suggested_name;
+  $(`input[name=mg-reann-lang][value=${p.language === "fr" ? "fr" : "en"}]`).checked = true;
+  $(`input[name=mg-reann-ann][value=${p.suggested}]`).checked = true;
+  $("#mg-reann-copy").textContent = "Copied to the new corpus: the documents' metadata, the metadata settings (Corpus info), the subcorpora and the excluded documents." +
+    (p.coding_projects ? ` Not copied: ${p.coding_projects} coding project${p.coding_projects > 1 ? "s" : ""}, whose lines are token positions, which change with the tokenisation.` : "");
+  mgReannFill();
+  f.hidden = false;
+  f.scrollIntoView({ behavior: "smooth", block: "start" });
+  $("#mg-reann-name").focus();
+}
+
+// which pipelines can run for the chosen language (as in the new-corpus form)
+function mgReannFill() {
+  const st = MG.status;
+  if (!st || !st.enabled || !MG.reann) return;
+  const lang = $("input[name=mg-reann-lang]:checked").value;
+  const spOk = !!st.models[lang];
+  const ttOk = st.treetagger.ok && st.treetagger.languages.includes(lang) && st.unitok.ok;
+  $("input[name=mg-reann-ann][value=spacy]").disabled = !spOk;
+  $("input[name=mg-reann-ann][value=treetagger]").disabled = !ttOk;
+  $("#mg-reann-spacy-state").textContent = spOk ? `(${lang === "fr" ? "fr_core_news_sm" : "en_core_web_sm"})` : "(model not installed)";
+  $("#mg-reann-tt-state").textContent = ttOk ? "" : "(set up TreeTagger and unitok in Settings first)";
+  if (!ttOk && $("input[name=mg-reann-ann][value=treetagger]").checked && spOk) $("input[name=mg-reann-ann][value=spacy]").checked = true;
+  const ann = $("input[name=mg-reann-ann]:checked").value;
+  $("#mg-reann-hyph-row").hidden = ann !== "spacy";
+  // the suggested name follows the chosen annotation until the user edits it
+  const nm = $("#mg-reann-name");
+  const auto = [`${MG.reann.name} (spaCy)`, `${MG.reann.name} (TreeTagger)`];
+  if (auto.includes(nm.value)) nm.value = `${MG.reann.name} (${ann === "spacy" ? "spaCy" : "TreeTagger"})`;
+}
+
+function mgReannClose() { $("#mg-reann").hidden = true; MG.reann = null; }
+
+async function mgReannSubmit() {
+  showError("");
+  const p = MG.reann;
+  if (!p) return;
+  const body = {
+    corpus: p.corpus, name: $("#mg-reann-name").value.trim(),
+    language: $("input[name=mg-reann-lang]:checked").value,
+    annotation: $("input[name=mg-reann-ann]:checked").value,
+    split_hyphens: !$("#mg-reann-hyphens").checked,
+  };
+  if (!body.name) { showError("Give the new corpus a name."); return; }
+  try {
+    await api("/api/manage/reannotate", body);
+    mgReannClose();
+    await mgRefresh();
+    mgScrollToJobs();
+  } catch (e) { showError(e.detail && e.detail.message ? e.detail.message : e.message); }
+}
 
 // ------------------------------------------------------------------ new corpus
 function mgSetTab(t) {
@@ -383,6 +467,9 @@ function mgInit() {
     document.body.replaceChildren(el("div", { class: "card pad mg-bye" }, el("h2", {}, "Corpus Workbench has stopped"), el("p", {}, "You can close this tab.")));
   });
   $("#mg-cmp-go").addEventListener("click", mgCompare);
+  $("#mg-reann").addEventListener("submit", e => { e.preventDefault(); mgReannSubmit(); });
+  $("#mg-reann-cancel").addEventListener("click", mgReannClose);
+  $$("input[name=mg-reann-lang], input[name=mg-reann-ann]").forEach(x => x.addEventListener("change", mgReannFill));
   $("#mg-tools-files").addEventListener("change", async e => {
     const files = [...e.target.files];
     e.target.value = "";
