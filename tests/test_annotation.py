@@ -472,3 +472,39 @@ def test_build_failure_cleans_temporary_folder(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="failed with exit code 1"):
         treetagger.build([["a b"]], [{"file": "a.txt"}], "en", FAKE / "treetagger", None, tokenizer_cmd=bad)
     assert not list(tmp_path.glob("tt-*"))
+
+
+# ----------------------------------------------------------------------------- sentence ends without <s>
+def test_sentence_end_keeps_glued_closing_quote(tmp_path):
+    """Without <s>, a closing quote or bracket glued to the final mark stays in the sentence, as do
+    the dots of a spaced ellipsis; an unglued token after the mark starts a new sentence."""
+    text = ("He\tPP\the\nsaid\tVVD\tsay\n\"\t``\t\"\n<g/>\nGo\tVV\tgo\n<g/>\n.\tSENT\t.\n<g/>\n\"\t''\t\"\n"
+            "And\tCC\tand\nso\tRB\tso\n.\tSENT\t.\n.\tSENT\t.\n.\tSENT\t.\n"
+            "Yes\tUH\tyes\n.\tSENT\t.\n\"\t``\t\"\nNo\tUH\tno\n")
+    c, meta = _import(tmp_path, text, name="q.vert")
+    words = _tokens(c)
+    assert meta["n_sentences"] == 4
+    starts = [words[i] for i in range(c.N) if i == 0 or c.sent[i] != c.sent[i - 1]]
+    assert starts == ["He", "And", "Yes", '"']
+
+
+def test_compare_indexes(tmp_path, capsys):
+    import compare_indexes
+    ref = _write(tmp_path, "ref.vert",
+                 '<doc filename="a/one.txt">\n<s>\nThe\tDT\tthe-x\nNation\'s\tNNZ\tnation-n\nruns\tVVZ\trun-v\n'
+                 '<g/>\n.\tSENT\t.-x\n</s>\n<s>\nGo\tVV\tgo-v\n</s>\n</doc>\n'
+                 '<doc filename="two.txt">\n<s>\nHi\tUH\thi-x\n</s>\n</doc>\n')
+    ours = _write(tmp_path, "ours.vert",
+                  '<doc filename="b/one.txt">\nThe\tDT\tthe\nNation\tNN\tnation\n<g/>\n\'s\tZ\t\'s\nruns\tVVZ\trun\n'
+                  '<g/>\n.\tSENT\t.\nGo\tVVP\tgo\n</doc>\n<doc filename="three.txt">\nX\tNN\tx\n</doc>\n')
+    import import_vertical
+    import_vertical.main(["--input", str(ours), "--output", str(tmp_path / "o" / "index")])
+    res = compare_indexes.main([str(tmp_path / "o"), str(ref)])
+    r = res["counts"]
+    assert r["docs"] == 1 and res["unmatched"] == ["three.txt"]
+    assert (r["ref_tokens"], r["our_tokens"], r["aligned"]) == (5, 6, 4)
+    assert (r["tag_ok"], r["lemma_ok"]) == (3, 4)
+    assert (r["ref_sents"], r["our_sents"], r["common_sents"]) == (2, 2, 2)
+    assert res["tokens"] == [(("Nation's", "Nation 's"), 1)]
+    assert res["tags"] == [(("VV", "VVP"), 1)]
+    assert "Documents matched: 1" in capsys.readouterr().out

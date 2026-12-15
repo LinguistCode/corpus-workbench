@@ -160,7 +160,9 @@ pass the folders with `--treetagger ~/treetagger --unitok ~/unitok-4.0`.
 4. Tagging runs `tree-tagger -quiet -token -lemma -sgml -no-unknown <language>.par`.
 5. SkE conventions are applied (table below). For both languages, an unknown lemma becomes the
    word form, and an ambiguous lemma `a|b` becomes `a`.
-6. A sentence ends after `SENT` and at each paragraph end.
+6. A sentence ends after `SENT` and at each paragraph end. A closing quote or bracket glued to the
+   final mark (*said so."*), and the dots of a spaced ellipsis (*. . .*), stay in the sentence they
+   close, as in SkE's segmentation.
 
 | Rule (English) | Evidence |
 |---|---|
@@ -188,6 +190,7 @@ trained with `train-tree-tagger` on the user's own Sketch Engine export:
 | | English (333 documents) | French (5 documents) |
 |---|---|---|
 | Tokens identical to SkE | 99.92 % of 1,018,386 | 99.69 % of 44,079 |
+| Sentence boundaries in common (precision / recall) | 99.60 % / 99.92 % | |
 | Tags identical, on aligned tokens | 97.14 % | (not meaningful, see below) |
 | Lemmas identical, on aligned tokens | 99.39 % | (not meaningful) |
 
@@ -205,6 +208,22 @@ How to read these figures:
 - **French tags and lemmas are not measured.** The French export is tagged with FreeLing, so the
   French test model is not a TreeTagger French model.
 
+Before the rule on closing quotes (§3.2, step 6), about 3 % of the English sentence boundaries
+differed: SkE ends *said so."* after the quote, the pipeline ended it before. On the full
+corpus built on Windows with the public `english.par` (2026-12-15, before that rule), the counts
+were 10,037,261 tokens and 583,447 sentences, against 10,037,548 and 574,241 in the export.
+
+To measure agreement on your own texts, build them with the pipeline and compare with the SkE
+export of the same files:
+
+```bash
+python compare_indexes.py data/corpora/corpus-tt corpus.vert
+```
+
+This matches documents by file name, aligns the tokens of each pair (`difflib.SequenceMatcher`),
+and reports token identity, tag and lemma agreement on aligned tokens, sentence-boundary precision
+and recall, and the most frequent differences.
+
 Also tested:
 
 - `tests/test_annotation.py` covers the plumbing (markup, glue, document order, metadata), the
@@ -221,7 +240,7 @@ Windows machine was available.
 - **English.**
   - The SkE parameter file was retrained ("updated model", 2020 changelog) and is not public.
     With the public `english.par`, tags and lemmas therefore differ on some tokens. The
-    proportion is not measured yet: run the comparison above with `english.par` to obtain it.
+    proportion is not measured yet: `compare_indexes.py` (§3.3) gives it for your corpus.
   - In SkE, *to* is `IN` when it is a preposition and `TO` only before an infinitive. The public
     parameter file tags every *to* `TO`.
 - **French.** SkE's current French corpora use FreeLing, so the TreeTagger French tagset (Stein)

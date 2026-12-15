@@ -31,6 +31,8 @@ LEMPOS_RE = re.compile(r"^(.+)-([a-z])$")
 DOC_STRUCTS = ("doc", "archive_file")
 PARA_STRUCTS = {"p", "head"}
 SENT_FINAL_TAGS = {"SENT", "Fp", "Fit", "Fat"}
+SENT_CLOSERS = {'"', "'", "''", ")", "]", "”", "’", "»", ".", "!", "?", "…"}
+ELLIPSIS_DOTS = {".", "…", "..."}
 COLUMN_NAMES = {"word", "tag", "lemma", "lempos", "_"}
 
 
@@ -123,6 +125,7 @@ class VerticalReader:
         cur_file = None
         in_s = False
         new_sent = True
+        after_final = False
         glue = False
 
         def doc_meta():
@@ -156,7 +159,7 @@ class VerticalReader:
                     stack.clear()
                 cur_file = path
                 self.report.files += 1
-                in_s, new_sent, glue = False, True, False
+                in_s, new_sent, glue, after_final = False, True, False, False
             if not line.strip():
                 continue
             m = STRUCT_RE.match(line)
@@ -172,20 +175,20 @@ class VerticalReader:
                                 ensure_doc()    # an empty document still counts
                             flush(force=not had_child)
                             stack.pop()
-                        new_sent, glue = True, False
+                        new_sent, glue, after_final = True, False, False
                     elif not selfclosing:
                         flush()
                         if stack:
                             stack[-1][2] = True
                         stack.append([name, {k: html.unescape(v) for k, v in ATTR_RE.findall(attrs)}, False])
-                        new_sent, glue = True, False
+                        new_sent, glue, after_final = True, False, False
                 elif name == "s":
                     in_s = not closing
-                    new_sent = True
+                    new_sent, after_final = True, False
                 elif name in PARA_STRUCTS:
                     if doc is not None and doc.words:
                         doc.spaces[-1] = WS_NEWLINE
-                    new_sent = True
+                    new_sent, after_final = True, False
                 continue
             parts = line.split("\t")
             if len(parts) < len(self.columns):
@@ -207,15 +210,21 @@ class VerticalReader:
                 else:
                     self.report.lempos_unsplit += 1
             d = ensure_doc()
-            if glue and d.words and d.spaces[-1] == WS_SPACE:
+            glued = glue and bool(d.words)
+            if glued and d.spaces[-1] == WS_SPACE:
                 d.spaces[-1] = WS_NONE
             glue = False
+            # a closing quote or bracket glued to the sentence-final mark stays in that sentence
+            # (said so." | Next), as in Sketch Engine's segmentation
+            # and so do the dots of a spaced ellipsis (". . .")
+            stay = after_final and ((glued and word in SENT_CLOSERS) or word in ELLIPSIS_DOTS)
             d.words.append(word)
             d.tags.append(tag)
             d.lemmas.append(lemma or word)
             d.spaces.append(WS_SPACE)
-            d.breaks.append(new_sent)
-            new_sent = (not in_s) and tag in SENT_FINAL_TAGS
+            d.breaks.append(new_sent and not stay)
+            after_final = (not in_s) and (tag in SENT_FINAL_TAGS or stay)
+            new_sent = after_final
         flush()
         self.report.tokens = b.n_tokens
         self.report.docs = len(b.docs_meta)

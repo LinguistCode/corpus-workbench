@@ -8,6 +8,7 @@ The corpus is annotated **once**, on your laptop, with spaCy (tokens, lemmas, Pe
 corpusapp/
 ├── build_corpus.py          # laptop: text files -> index
 ├── import_vertical.py       # laptop: Sketch Engine vertical export -> index
+├── compare_indexes.py       # token/tag/lemma/sentence agreement between two annotations
 ├── annotation/              # vertical reader, TreeTagger pipeline, tag -> UPOS mapping
 ├── build_index_*.{bat,sh}   # one-click index build (Windows / Linux)
 ├── run_*.{bat,sh}           # one-click local start (Windows / Linux)
