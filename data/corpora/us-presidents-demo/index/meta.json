@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "US presidential speeches (demo: Bush & Obama)",
+  "n_tokens": 222252,
+  "n_docs": 83,
+  "n_sentences": 11551,
+  "attrs": [
+    "word",
+    "lc",
+    "lemma",
+    "tag",
+    "pos"
+  ],
+  "model": "en_core_web_sm",
+  "spacy_version": "3.8.21",
+  "hyphenated_words": "kept",
+  "built": "2026-12-14 15:18",
+  "language": "en",
+  "sample": {
+    "source": "21st Century Presidents",
+    "source_docs": 3326,
+    "rule": "5 speeches per president and year drawn with numpy default_rng(2026) (all when fewer): Bush 2001-2008, Obama 2009-2017"
+  }
+}

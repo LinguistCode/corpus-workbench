@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Corpus</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23024127%22/%3E%3Crect x=%223%22 y=%224%22 width=%2210%22 height=%221.6%22 fill=%22%2394d3c1%22/%3E%3Crect x=%225%22 y=%227.2%22 width=%226%22 height=%221.6%22 fill=%22white%22/%3E%3Crect x=%223%22 y=%2210.4%22 width=%2210%22 height=%221.6%22 fill=%22%2394d3c1%22/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Manrope:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -53,6 +51,7 @@
   <a href="#subc" data-page="subc"><i data-icon="subc"></i><span>Subcorpora</span></a>
   <a href="#dup" data-page="dup"><i data-icon="dup"></i><span>Duplicates</span></a>
   <a href="#info" data-page="info"><i data-icon="info"></i><span>Corpus info</span></a>
+  <a href="#corpora" data-page="corpora"><i data-icon="db"></i><span>Corpora</span></a>
   <a href="#help" data-page="help"><i data-icon="help"></i><span>Help</span></a>
 </nav>
 
@@ -77,6 +76,7 @@
       <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by period of a date or number (<span class="ex-time">year</span>): trend, peaks and troughs, and how the collocates shift.</span></a>
       <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata.</span></a>
       <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, documents per attribute, and the metadata settings.</span></a>
+      <a class="tile" href="#corpora"><i data-icon="db"></i><b>Corpora</b><span>Create a corpus from text files or a Sketch Engine export, rename or delete corpora, settings.</span></a>
       <a class="tile" href="#help"><i data-icon="help"></i><b>Help</b><span>Query types, attributes and the CQL cheat sheet.</span></a>
     </div>
     <h2 class="section-title">Recent searches</h2>
@@ -713,6 +713,120 @@
     <div id="info-meta"></div>
   </section>
 
+  <!-- ================================================================ CORPORA (management) -->
+  <section class="page" id="page-corpora">
+    <h1>Corpora</h1>
+    <div id="mg-first" class="card pad mg-first" hidden>
+      <h2>Welcome</h2>
+      <p>There is no corpus yet. Create one below from a folder of text files, or import a corpus exported from Sketch Engine.</p>
+    </div>
+    <div class="card table-card"><table class="data" id="mg-table"></table></div>
+    <p class="hint" id="mg-off" hidden>Corpora are created on this server with <code>build_corpus.py</code> or <code>import_vertical.py</code> (see README). To create them from this page, start the server with <code>CORPUS_JOBS=1</code>.</p>
+
+    <div id="mg-on" hidden>
+      <div id="mg-jobs-card" class="card pad mg-jobs" hidden>
+        <h2>Tasks</h2>
+        <div id="mg-jobs"></div>
+      </div>
+
+      <div class="twocol mg-cols">
+        <div class="card mg-new">
+          <div class="tabs-inline" role="tablist">
+            <button type="button" class="on" data-mgtab="text" role="tab">From text files</button>
+            <button type="button" data-mgtab="vertical" role="tab">From Sketch Engine</button>
+          </div>
+          <form id="mg-form" class="pad mg-form" autocomplete="off">
+            <div data-src="text">
+              <p class="hint mg-lead">One <code>.txt</code> file per document (UTF-8), in a folder and its sub-folders.</p>
+              <label class="block">Folder of text files
+                <span class="path-row"><input id="mg-in-text" placeholder="e.g. C:\Users\me\Documents\my-corpus" spellcheck="false">
+                <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-in-text">Browse…</button></span></label>
+              <p class="hint mg-inspect" id="mg-inspect-text"></p>
+              <label class="block">Names of the sub-folder levels <span class="opt">optional</span>
+                <input id="mg-folder-attr" placeholder="e.g. author,work for author\work\chapter.txt" spellcheck="false"></label>
+            </div>
+            <div data-src="vertical" hidden>
+              <p class="hint mg-lead">In Sketch Engine: <i>Manage corpus › Download › vertical</i>. Tokens, tags and lemmas are kept exactly as in the file.</p>
+              <label class="block">Vertical file (or a folder of them)
+                <span class="path-row"><input id="mg-in-vert" placeholder="e.g. C:\Users\me\Downloads\corpus.vert" spellcheck="false">
+                <button type="button" class="btn small browse" data-browse="vertical" data-target="#mg-in-vert">Browse…</button></span></label>
+              <p class="hint mg-inspect" id="mg-inspect-vert"></p>
+              <label class="block">Names of the folder levels in the documents' file names <span class="opt">optional</span>
+                <input id="mg-vfolder-attr" placeholder="e.g. president,year for Bush/2001/speech.txt" spellcheck="false"></label>
+              <label class="block">Structure that is the document <span class="opt">optional</span>
+                <input id="mg-doc-struct" placeholder="doc" spellcheck="false"></label>
+            </div>
+            <label class="block">Metadata table (CSV) <span class="opt">optional</span>
+              <span class="path-row"><input id="mg-meta" placeholder="a CSV file with a file column" spellcheck="false">
+              <button type="button" class="btn small browse" data-browse="csv" data-target="#mg-meta">Browse…</button></span></label>
+            <p class="hint mg-inspect" id="mg-inspect-meta"></p>
+            <label class="block">Corpus name <input id="mg-name" placeholder="e.g. Nineteenth-century novels"></label>
+            <div data-src="text">
+              <fieldset class="mg-fs"><legend>Language</legend>
+                <label><input type="radio" name="mg-lang" value="en" checked> English</label>
+                <label><input type="radio" name="mg-lang" value="fr"> French</label>
+              </fieldset>
+              <fieldset class="mg-fs"><legend>Annotation</legend>
+                <label><input type="radio" name="mg-ann" value="spacy" checked> spaCy <span class="dim" id="mg-spacy-model"></span></label>
+                <label><input type="radio" name="mg-ann" value="treetagger"> unitok + TreeTagger, Sketch Engine conventions <span class="dim" id="mg-tt-state"></span></label>
+              </fieldset>
+              <label class="check"><input type="checkbox" id="mg-hyphens" checked> Keep hyphenated words as one token (<i>God-fearing</i>), as Sketch Engine does</label>
+            </div>
+            <label class="check"><input type="checkbox" id="mg-dates" checked> Read dates and years in file names (<code>1862-04-03_preface.txt</code>, <code>Balzac_1835.txt</code>)</label>
+            <div class="row"><button type="submit" class="btn primary" id="mg-go">Create the corpus</button></div>
+            <p class="hint">Folder levels, dates in file names and the columns of the metadata table become document attributes; you can rename them and set their types afterwards in <a href="#info">Corpus info</a>. A new name creates a new corpus; an existing name asks before replacing it (its subcorpora are kept).</p>
+          </form>
+        </div>
+
+        <div>
+          <div class="card pad mg-settings">
+            <h2>Settings</h2>
+            <label class="block">TreeTagger folder <span class="opt">for Sketch Engine-like annotation</span>
+              <span class="path-row"><input id="mg-tt" placeholder="e.g. C:\TreeTagger" spellcheck="false">
+              <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-tt">Browse…</button></span></label>
+            <p class="hint" id="mg-tt-msg"></p>
+            <label class="block">unitok folder
+              <span class="path-row"><input id="mg-ut" placeholder="e.g. C:\tools\unitok-4.0" spellcheck="false">
+              <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-ut">Browse…</button></span></label>
+            <p class="hint" id="mg-ut-msg"></p>
+            <div class="mg-tools">
+              <p class="hint mg-tools-lead">TreeTagger and unitok cannot be included in this app (licences). Download them yourself, then add the downloaded files here, without unpacking them:</p>
+              <ul class="hint mg-tools-list">
+                <li><a href="https://www.cis.uni-muenchen.de/~schmid/tools/TreeTagger/" target="_blank" rel="noopener">TreeTagger page</a>: the Windows package (<code>tree-tagger-windows-….zip</code>) and the parameter files <code>english.par.gz</code> and/or <code>french.par.gz</code>;</li>
+                <li><a href="https://corpus.tools/wiki/Downloads" target="_blank" rel="noopener">corpus.tools</a>: <code>unitok-4.0.tar.gz</code>.</li>
+              </ul>
+              <label class="btn small mg-file"><i data-icon="upload"></i> Add downloaded files…
+                <input type="file" id="mg-tools-files" multiple accept=".zip,.gz,.tgz,.tar,.par"></label>
+              <p class="hint" id="mg-tools-msg"></p>
+              <p class="hint">Or, if they are already unpacked, give their folders above.</p>
+            </div>
+            <label class="block">spaCy worker processes <input type="number" id="mg-nproc" min="0" max="64"> <span class="dim small" id="mg-nproc-auto"></span></label>
+            <div data-desktop hidden>
+              <label class="block">Data folder (corpora, subcorpora, lexicons)
+                <span class="path-row"><input id="mg-data" spellcheck="false">
+                <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-data">Browse…</button></span></label>
+              <p class="hint" id="mg-data-msg"></p>
+            </div>
+            <div class="row"><button type="button" class="btn primary" id="mg-save">Save settings</button>
+              <button type="button" class="btn" id="mg-open" data-desktop hidden>Open data folder</button>
+              <button type="button" class="btn" id="mg-quit" hidden>Quit the app</button></div>
+            <p class="hint" id="mg-version"></p>
+          </div>
+          <details class="card pad mg-advanced">
+            <summary>Compare two annotations</summary>
+            <p class="hint">Token, tag, lemma and sentence agreement between a corpus and another annotation of the same texts (another corpus, or a Sketch Engine vertical file), as <code>compare_indexes.py</code>.</p>
+            <label class="block">Corpus <select id="mg-cmp-corpus"></select></label>
+            <label class="block">Reference: another corpus <select id="mg-cmp-ref"></select></label>
+            <label class="block">or a vertical file
+              <span class="path-row"><input id="mg-cmp-file" spellcheck="false">
+              <button type="button" class="btn small browse" data-browse="vertical-file" data-target="#mg-cmp-file">Browse…</button></span></label>
+            <div class="row"><button type="button" class="btn" id="mg-cmp-go">Compare</button></div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ================================================================ HELP -->
   <section class="page" id="page-help">
     <h1>Help</h1>
@@ -794,5 +908,6 @@
 <script src="/static/coding.js"></script>
 <script src="/static/patterns.js"></script>
 <script src="/static/lexthes.js"></script>
+<script src="/static/manage.js"></script>
 </body>
 </html>

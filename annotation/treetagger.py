@@ -76,10 +76,14 @@ def unitok_command(root: Path, lang: str) -> list[list[str]]:
         print(f"warning: no {cfg.name} in unitok's configs; using other.py (whitespace and punctuation only)",
               file=sys.stderr)
         cfg = other
+    # -X utf8: UTF-8 stdin/stdout even where PYTHONUTF8 is ignored (-E or -I, as in the Windows
+    # app); runscript.py keeps the script's folder on sys.path even in isolated mode (-I)
+    flags = (["-E"] if sys.flags.ignore_environment else []) + (["-s"] if sys.flags.no_user_site else [])
+    py = [sys.executable, *flags, "-X", "utf8", str(Path(__file__).with_name("runscript.py"))]
     cmds = []
     if (root / "uninorm.py").is_file():
-        cmds.append([sys.executable, str(root / "uninorm.py")])
-    cmds.append([sys.executable, str(unitok), "--trim", "100", str(cfg)])
+        cmds.append(py + [str(root / "uninorm.py")])
+    cmds.append(py + [str(unitok), "--trim", "100", str(cfg)])
     return cmds
 
 

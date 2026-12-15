@@ -1,0 +1,103 @@
+name: windows
+
+# Windows: the test suite, then the desktop app built, installed, tested and uninstalled.
+# The installer is kept as an artifact of each run; a tag v<version> also publishes it as a release.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            packaging/windows/requirements.txt
+      # the exact packages of the app (spaCy and both models included), plus the test tools
+      - run: python -m pip install -r packaging/windows/requirements.txt -r requirements-dev.txt
+      - run: python -m playwright install chromium
+      - run: python -m pytest -ra
+
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write   # only used by the release step, on tags
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/windows/cache
+            ~\AppData\Local\pip\Cache
+          key: winapp-${{ hashFiles('packaging/windows/requirements.txt', 'packaging/windows/build.py') }}
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /? | Select-Object -First 1
+      - name: Build the app and the installer
+        run: python packaging/windows/build.py --installer
+      - name: Install (silent, current user)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem build\windows\CorpusWorkbench-Setup-*.exe | Select-Object -First 1
+          "Installer: $($setup.Name), $([math]::Round($setup.Length / 1MB, 1)) MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          Start-Process -Wait -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/LOG=$env:RUNNER_TEMP\install.log"
+          $app = "$env:LOCALAPPDATA\Programs\Corpus Workbench"
+          if (-not (Test-Path "$app\CorpusWorkbench.pyw")) { Get-Content "$env:RUNNER_TEMP\install.log"; throw "not installed" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Corpus Workbench.lnk")) { throw "no Start menu shortcut" }
+          $size = (Get-ChildItem -Recurse -File $app | Measure-Object -Sum Length).Sum
+          "Installed size: $([math]::Round($size / 1MB)) MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          "APP=$app" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Smoke test of the installed app
+        shell: pwsh
+        run: |
+          & "$env:APP\python\python.exe" -E -s -X utf8 packaging\windows\smoke_test.py --app "$env:APP" --unitok tests\fake_tools\unitok
+          if ($LASTEXITCODE -ne 0) { throw "smoke test failed" }
+      - name: Window test (WebView2)
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $cfg = "$env:RUNNER_TEMP\cw-window"
+          $p = Start-Process -Wait -PassThru -FilePath "$env:APP\python\python.exe" -ArgumentList '-E','-s','-X','utf8',"`"$env:APP\CorpusWorkbench.pyw`"",'--self-test','--config',"`"$cfg`""
+          Get-Content "$cfg\logs\app.log" -Tail 40
+          if ($p.ExitCode -ne 0) { throw "window self-test failed with exit code $($p.ExitCode)" }
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath "$env:APP\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          for ($i = 0; $i -lt 60 -and (Test-Path "$env:APP"); $i++) { Start-Sleep 2 }
+          if (Test-Path "$env:APP") { Get-ChildItem -Recurse "$env:APP" | Select-Object -First 20; throw "app folder left behind" }
+          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Corpus Workbench.lnk") { throw "shortcut left behind" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CorpusWorkbench-Setup
+          path: build/windows/CorpusWorkbench-Setup-*.exe
+          retention-days: 30
+          compression-level: 0
+      - name: Release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Select-String -Path app\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} does not match app version $version" }
+          gh release create "${{ github.ref_name }}" (Get-ChildItem build\windows\CorpusWorkbench-Setup-*.exe).FullName --title "Corpus Workbench $version" --generate-notes

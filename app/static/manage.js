@@ -1,0 +1,362 @@
+"use strict";
+// Corpora page: list of corpora, creating and importing corpora (background tasks run by the
+// server, app/manage.py), settings, comparing two annotations. Uses $, $$, el, api, fmtInt,
+// showError, loadCorpora, loadInfo, switchCorpus and setPage from app.js.
+
+const MG = { status: null, jobs: [], timer: null, open: new Set(), logs: {}, tab: "text", inspectTimers: {}, known: {}, filled: false };
+const ACTIVE = new Set(["queued", "running"]);
+const hasBridge = () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick);
+
+async function mgEnter() {
+  await mgRefresh();
+}
+
+async function mgRefresh() {
+  try { MG.status = await api("/api/manage", null, null, { quiet: true }); } catch (e) { showError(e.message); return; }
+  const st = MG.status;
+  $("#mg-on").hidden = !st.enabled;
+  $("#mg-off").hidden = st.enabled;
+  $$("#page-corpora [data-desktop]").forEach(x => { x.hidden = !st.desktop; });
+  $("#mg-quit").hidden = !(st.desktop && !hasBridge());
+  $$("#page-corpora .browse").forEach(b => { b.hidden = !hasBridge(); });
+  $("#mg-first").hidden = S.corpora.length > 0;
+  mgFillSettings();
+  mgRenderTable();
+  mgFillCompare();
+  if (st.enabled) await mgPoll();
+}
+
+// ------------------------------------------------------------------ list of corpora
+function fmtBytes(b) {
+  if (!b && b !== 0) return "–";
+  return b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : `${Math.max(0.1, b / (1 << 20)).toFixed(1)} MB`;
+}
+function annotationLabel(model) {
+  if (!model) return "–";
+  return /^[a-z]{2}_core_/.test(model) ? `spaCy ${model}` : model;
+}
+const LANGS = { en: "English", fr: "French" };
+
+function mgRenderTable() {
+  const st = MG.status || {};
+  const busy = new Set(st.busy || []);
+  const manage = st.enabled;
+  const cols = [
+    { key: "name", label: "Corpus", fmt: r => el("span", {}, el("b", {}, r.name), r.id === S.corpus ? el("span", { class: "chip mg-current" }, "open") : "") },
+    { key: "tokens", label: "Tokens", num: true, fmt: r => fmtInt(r.tokens) },
+    { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
+    { key: "model", label: "Annotation", fmt: r => annotationLabel(r.model) },
+    { key: "language", label: "Language", fmt: r => LANGS[r.language] || r.language || "–" },
+    { key: "built", label: "Built", fmt: r => r.built || "–" },
+    { key: "bytes", label: "Size", num: true, fmt: r => fmtBytes(r.bytes) },
+    { key: "inverted_index", label: "Fast search", title: "Inverted index: faster CQL queries (about 4 bytes per token and attribute on disk)",
+      fmt: r => r.inverted_index ? "yes" : (manage && !r.legacy && !busy.has(r.id)
+        ? el("button", { type: "button", class: "btn small", onclick: () => mgInvindex(r) }, "Add") : "no") },
+    { key: "_", label: "", noSort: true, noCsv: true, fmt: r => mgActions(r, manage && !r.legacy, busy.has(r.id)) },
+  ];
+  renderTable("mg-table", cols, S.corpora.slice(), { empty: "No corpus yet" });
+}
+
+function mgActions(r, manage, busy) {
+  const box = el("span", { class: "mg-actions" });
+  const reset = () => box.replaceChildren(...buttons());
+  const buttons = () => [
+    r.id !== S.corpus ? el("button", { type: "button", class: "btn small", onclick: async () => { $("#corpus").value = r.id; await switchCorpus(r.id); setPage("dash"); } }, "Open") : "",
+    manage ? el("button", { type: "button", class: "btn small", disabled: busy, onclick: () => {
+      const inp = el("input", { value: r.name, "aria-label": "New name", class: "mg-rename" });
+      const save = async () => {
+        const name = inp.value.trim();
+        if (!name || name === r.name) { reset(); return; }
+        try { await api(`/api/manage/corpora/${encodeURIComponent(r.id)}`, { name }, "PUT"); await mgCorporaChanged(); }
+        catch (e) { showError(e.message); reset(); }
+      };
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") save(); if (e.key === "Escape") reset(); });
+      box.replaceChildren(inp, el("button", { type: "button", class: "btn small primary", onclick: save }, "Save"),
+        el("button", { type: "button", class: "btn small", onclick: reset }, "Cancel"));
+      inp.focus(); inp.select();
+    } }, "Rename") : "",
+    manage ? el("button", { type: "button", class: "btn small mg-danger", disabled: busy, onclick: () => {
+      box.replaceChildren(el("span", { class: "mg-confirm" }, `Delete “${r.name}” and its subcorpora for good?`),
+        el("button", { type: "button", class: "btn small mg-danger-solid", onclick: async () => {
+          try { await api(`/api/manage/corpora/${encodeURIComponent(r.id)}`, null, "DELETE"); await mgCorporaChanged(r.id); }
+          catch (e) { showError(e.message); reset(); }
+        } }, "Delete"),
+        el("button", { type: "button", class: "btn small", onclick: reset }, "Keep"));
+    } }, "Delete") : "",
+  ];
+  reset();
+  return box;
+}
+
+// after a corpus was created, replaced, renamed or deleted
+async function mgCorporaChanged(deleted) {
+  const before = S.corpus;
+  await loadCorpora();
+  if (!S.corpora.length) {
+    S.corpus = null; S.info = null;
+    $("#corpus-size").textContent = "no corpus";
+  } else if (deleted && deleted === before) {
+    await switchCorpus(S.corpus);
+  } else if (!before && S.corpus) {
+    await switchCorpus(S.corpus);
+  } else if (S.corpus) {
+    await loadInfo();
+  }
+  if (S.page === "corpora") await mgRefresh();
+}
+
+async function mgInvindex(r) {
+  try { await api("/api/manage/invindex", { corpus: r.id }); await mgRefresh(); mgScrollToJobs(); }
+  catch (e) { showError(e.message); }
+}
+
+// ------------------------------------------------------------------ tasks (jobs)
+async function mgPoll() {
+  clearTimeout(MG.timer);
+  let res;
+  try { res = await api("/api/manage/jobs", null, null, { quiet: true }); } catch { MG.timer = setTimeout(mgPoll, 3000); return; }
+  MG.jobs = res.jobs;
+  let changed = false;
+  for (const j of MG.jobs) {
+    const prev = MG.known[j.id];
+    if (prev && ACTIVE.has(prev) && j.status === "done" && j.corpus) changed = true;
+    MG.known[j.id] = j.status;
+    if (MG.open.has(j.id)) await mgFetchLog(j.id);
+  }
+  mgRenderJobs();
+  if (changed) await mgCorporaChanged();
+  if (MG.jobs.some(j => ACTIVE.has(j.status))) MG.timer = setTimeout(mgPoll, 1000);
+}
+
+async function mgFetchLog(id) {
+  const L = MG.logs[id] || (MG.logs[id] = { lines: [], next: 0 });
+  try {
+    const r = await api(`/api/manage/jobs/${id}?since=${L.next}`, null, null, { quiet: true });
+    if (r.log_from > L.next) L.lines.push(`… ${r.log_from - L.next} earlier lines not kept …`);
+    L.lines.push(...r.log);
+    L.next = r.log_from + r.log.length;
+    if (L.lines.length > 4000) L.lines.splice(0, L.lines.length - 4000);
+  } catch { /* job list will show the error */ }
+}
+
+const STATUS = { queued: "waiting", running: "running", done: "done", failed: "failed", cancelled: "cancelled" };
+function fmtElapsed(s) {
+  if (s === null || s === undefined) return "";
+  s = Math.round(s);
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+}
+
+function mgRenderJobs() {
+  const box = $("#mg-jobs");
+  $("#mg-jobs-card").hidden = !MG.jobs.length;
+  box.replaceChildren(...MG.jobs.slice(0, 12).map(j => {
+    const active = ACTIVE.has(j.status);
+    const pct = j.progress === null || j.progress === undefined ? null : Math.round(100 * j.progress);
+    const bar = el("div", { class: "mg-bar" + (active && pct === null ? " indeterminate" : ""), role: "progressbar",
+      "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": pct ?? undefined, "aria-label": j.title },
+      el("span", { style: `width:${j.status === "done" ? 100 : pct ?? (active ? 30 : 0)}%` }));
+    const open = MG.open.has(j.id);
+    const log = open ? el("pre", { class: "mg-log" }, (MG.logs[j.id]?.lines || []).join("\n")) : null;
+    const acts = el("span", { class: "mg-job-acts" },
+      active ? el("button", { type: "button", class: "btn small", onclick: async () => {
+        try { await api(`/api/manage/jobs/${j.id}/cancel`, {}); await mgPoll(); } catch (e) { showError(e.message); }
+      } }, "Cancel") : "",
+      j.status === "done" && j.corpus && S.corpora.some(c => c.id === j.corpus) && j.corpus !== S.corpus
+        ? el("button", { type: "button", class: "btn small primary", onclick: async () => { $("#corpus").value = j.corpus; await switchCorpus(j.corpus); setPage("dash"); } }, "Open the corpus") : "",
+      el("button", { type: "button", class: "btn small", "aria-expanded": String(open), onclick: async () => {
+        if (open) MG.open.delete(j.id); else { MG.open.add(j.id); await mgFetchLog(j.id); }
+        mgRenderJobs();
+        const pre = $(`#mg-job-${j.id} .mg-log`); if (pre) pre.scrollTop = pre.scrollHeight;
+      } }, open ? "Hide details" : "Details"));
+    const stage = j.status === "failed" ? el("div", { class: "mg-error" }, j.error || "Failed")
+      : el("div", { class: "hint mg-stage" }, j.status === "done" ? "Done" : j.status === "cancelled" ? "Cancelled" : j.stage || (j.status === "queued" ? "Waiting for the task before it" : "Starting…"));
+    const node = el("div", { class: `mg-job ${j.status}`, id: `mg-job-${j.id}` },
+      el("div", { class: "mg-job-head" }, el("b", {}, j.title),
+        el("span", { class: `chip mg-st-${j.status}` }, STATUS[j.status] || j.status),
+        el("span", { class: "dim small" }, [pct !== null && active ? `${pct}%` : "", fmtElapsed(j.elapsed)].filter(Boolean).join(" · ")),
+        el("span", { class: "grow" }), acts),
+      bar, stage, log);
+    return node;
+  }));
+  for (const pre of $$("#mg-jobs .mg-log")) pre.scrollTop = pre.scrollHeight;
+}
+function mgScrollToJobs() { $("#mg-jobs-card").scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+// ------------------------------------------------------------------ new corpus
+function mgSetTab(t) {
+  MG.tab = t;
+  $$("[data-mgtab]").forEach(b => { b.classList.toggle("on", b.dataset.mgtab === t); b.setAttribute("aria-selected", String(b.dataset.mgtab === t)); });
+  $$("#mg-form [data-src]").forEach(d => { d.hidden = d.dataset.src !== t; });
+  $("#mg-go").textContent = t === "text" ? "Create the corpus" : "Import the corpus";
+}
+
+function mgInspect(kind, input, out) {
+  clearTimeout(MG.inspectTimers[kind]);
+  MG.inspectTimers[kind] = setTimeout(async () => {
+    const path = $(input).value.trim();
+    const o = $(out);
+    o.classList.remove("bad");
+    if (!path) { o.textContent = ""; return; }
+    try {
+      const r = await api("/api/manage/inspect", { kind, path }, null, { quiet: true });
+      if (kind === "text") {
+        o.textContent = r.files ? `${fmtInt(r.files)} text files (${fmtBytes(r.bytes)})` + (r.depth ? `, in up to ${r.depth} sub-folder level${r.depth > 1 ? "s" : ""}` : "") +
+          (r.dated ? `; ${fmtInt(r.dated)} with a date or year in the name` : "") + (r.examples.length ? `. e.g. ${r.examples[0]}` : "")
+          : "No .txt files in this folder or its sub-folders.";
+        if (!r.files) o.classList.add("bad");
+        if (r.depth && !$("#mg-folder-attr").value) $("#mg-folder-attr").placeholder = `${r.depth} level${r.depth > 1 ? "s" : ""}: e.g. ${["author", "work", "part", "section"].slice(0, r.depth).join(",")}`;
+        if (!$("#mg-name").value) $("#mg-name").value = path.split(/[\\/]/).filter(Boolean).pop() || "";
+      } else if (kind === "vertical") {
+        o.textContent = `${r.files} file${r.files > 1 ? "s" : ""} (${fmtBytes(r.bytes)}); columns ${r.columns.join(", ")}; ` +
+          (r.tagset ? `tagset ${r.tagset}` + (r.language ? ` (${LANGS[r.language] || r.language})` : "") : `tagset not recognised (most frequent tags: ${r.top_tags.join(" ")})`);
+        if (!r.tagset && r.columns.includes("tag")) o.classList.add("bad");
+        if (!$("#mg-name").value) $("#mg-name").value = (path.split(/[\\/]/).filter(Boolean).pop() || "").replace(/\.(vert|vrt|vertical|txt|tsv)$/i, "");
+      } else {
+        o.textContent = r.has_file ? `${fmtInt(r.rows)} rows; columns: ${r.columns.join(", ")}`
+          : `No "file" column (columns: ${r.columns.join(", ") || "none"}): the first row must name the columns, one of them "file".`;
+        if (!r.has_file) o.classList.add("bad");
+      }
+    } catch (e) { o.textContent = e.message; o.classList.add("bad"); }
+  }, 350);
+}
+
+async function mgSubmit(replace) {
+  showError("");
+  const t = MG.tab;
+  const body = {
+    source: t,
+    input: (t === "text" ? $("#mg-in-text") : $("#mg-in-vert")).value.trim(),
+    name: $("#mg-name").value.trim(),
+    metadata: $("#mg-meta").value.trim() || null,
+    folder_attr: (t === "text" ? $("#mg-folder-attr") : $("#mg-vfolder-attr")).value.trim(),
+    filename_dates: $("#mg-dates").checked,
+  };
+  if (t === "text") {
+    body.language = $("input[name=mg-lang]:checked").value;
+    body.annotation = $("input[name=mg-ann]:checked").value;
+    body.split_hyphens = !$("#mg-hyphens").checked;
+  } else {
+    body.doc_struct = $("#mg-doc-struct").value.trim() || null;
+  }
+  if (!body.input) { showError(t === "text" ? "Choose the folder of text files." : "Choose the vertical file."); return; }
+  if (!body.name) { showError("Give the corpus a name."); return; }
+  if (replace) body.replace = replace;
+  $("#mg-replace")?.remove();
+  try {
+    await api("/api/manage/build", body);
+    await mgRefresh();
+    mgScrollToJobs();
+  } catch (e) {
+    if (e.status === 409 && e.detail && e.detail.exists) {
+      const box = el("div", { class: "alert mg-replace", id: "mg-replace" }, e.detail.message + " ",
+        el("button", { type: "button", class: "btn small mg-danger-solid", onclick: () => mgSubmit(e.detail.exists) }, "Replace it"),
+        " ", el("button", { type: "button", class: "btn small", onclick: () => $("#mg-replace").remove() }, "Cancel"));
+      $("#mg-go").closest(".row").after(box);
+    } else showError(e.message);
+  }
+}
+
+// ------------------------------------------------------------------ settings
+function mgFillSettings() {
+  const st = MG.status;
+  if (!st || !st.enabled) return;
+  const s = st.settings;
+  if (!MG.filled) {
+    $("#mg-tt").value = s.treetagger || "";
+    $("#mg-ut").value = s.unitok || "";
+    $("#mg-nproc").value = s.n_process || 0;
+    $("#mg-data").value = s.data_dir || st.data_dir;
+    MG.filled = true;
+  }
+  const msg = (id, r) => { const o = $(id); o.textContent = r.message; o.classList.toggle("bad", !r.ok && r.message !== "Not set"); o.classList.toggle("good", r.ok); };
+  msg("#mg-tt-msg", st.treetagger);
+  msg("#mg-ut-msg", st.unitok);
+  $("#mg-version").textContent = `Corpus Workbench ${st.version} · data folder: ${st.data_dir}`;
+  $("#mg-nproc-auto").textContent = `0 = automatic (${st.auto_processes} on this computer)`;
+  const pending = st.desktop && s.data_dir && s.data_dir !== st.data_dir;
+  $("#mg-data-msg").textContent = pending ? `In use until the app restarts: ${st.data_dir}` : "Changing it takes effect the next time the app starts; move your corpora there first.";
+  const lang = $("input[name=mg-lang]:checked").value;
+  $("#mg-spacy-model").textContent = st.models[lang] ? `(${lang === "fr" ? "fr_core_news_sm" : "en_core_web_sm"}, included)` : "(model not installed)";
+  $("input[name=mg-ann][value=spacy]").disabled = !st.models[lang];
+  const ttOk = st.treetagger.ok && st.treetagger.languages.includes(lang) && st.unitok.ok;
+  $("input[name=mg-ann][value=treetagger]").disabled = !ttOk;
+  $("#mg-tt-state").textContent = ttOk ? "" : "(set up TreeTagger and unitok in Settings first)";
+  if (!ttOk && $("input[name=mg-ann][value=treetagger]").checked) $("input[name=mg-ann][value=spacy]").checked = true;
+}
+
+async function mgSaveSettings() {
+  showError("");
+  const body = { treetagger: $("#mg-tt").value.trim(), unitok: $("#mg-ut").value.trim(), n_process: Math.max(0, +$("#mg-nproc").value || 0) };
+  if (MG.status?.desktop) body.data_dir = $("#mg-data").value.trim();
+  try {
+    MG.status = await api("/api/manage/settings", body, "PUT");
+    mgFillSettings();
+    const b = $("#mg-save"); b.textContent = "Saved"; setTimeout(() => { b.textContent = "Save settings"; }, 1500);
+  } catch (e) { showError(e.message); }
+}
+
+// ------------------------------------------------------------------ compare
+function mgFillCompare() {
+  const opts = () => S.corpora.filter(c => !c.legacy).map(c => el("option", { value: c.id }, c.name));
+  const a = $("#mg-cmp-corpus"), b = $("#mg-cmp-ref");
+  const va = a.value, vb = b.value;
+  a.replaceChildren(...opts());
+  b.replaceChildren(el("option", { value: "" }, "—"), ...opts());
+  if (va) a.value = va;
+  b.value = vb || "";
+}
+async function mgCompare() {
+  showError("");
+  const reference = $("#mg-cmp-file").value.trim() || $("#mg-cmp-ref").value;
+  if (!$("#mg-cmp-corpus").value || !reference) { showError("Choose a corpus and a reference (another corpus or a vertical file)."); return; }
+  try {
+    const j = await api("/api/manage/compare", { corpus: $("#mg-cmp-corpus").value, reference });
+    MG.open.add(j.id);
+    await mgRefresh();
+    mgScrollToJobs();
+  } catch (e) { showError(e.message); }
+}
+
+// ------------------------------------------------------------------ native dialogs (desktop app)
+async function mgBrowse(btn) {
+  if (!hasBridge()) return;
+  try {
+    const p = await window.pywebview.api.pick(btn.dataset.browse, $(btn.dataset.target).value || "");
+    if (p) { const inp = $(btn.dataset.target); inp.value = p; inp.dispatchEvent(new Event("input")); }
+  } catch (e) { showError(String(e.message || e)); }
+}
+
+function mgInit() {
+  $$("[data-mgtab]").forEach(b => b.addEventListener("click", () => mgSetTab(b.dataset.mgtab)));
+  $("#mg-form").addEventListener("submit", e => { e.preventDefault(); mgSubmit(null); });
+  $("#mg-in-text").addEventListener("input", () => mgInspect("text", "#mg-in-text", "#mg-inspect-text"));
+  $("#mg-in-vert").addEventListener("input", () => mgInspect("vertical", "#mg-in-vert", "#mg-inspect-vert"));
+  $("#mg-meta").addEventListener("input", () => mgInspect("csv", "#mg-meta", "#mg-inspect-meta"));
+  $$("input[name=mg-lang]").forEach(r => r.addEventListener("change", mgFillSettings));
+  $$("#page-corpora .browse").forEach(b => b.addEventListener("click", () => mgBrowse(b)));
+  $("#mg-save").addEventListener("click", mgSaveSettings);
+  $("#mg-open").addEventListener("click", async () => { try { await api("/api/manage/open", {}); } catch (e) { showError(e.message); } });
+  $("#mg-quit").addEventListener("click", async () => {
+    try { await api("/api/manage/quit", {}); } catch (e) { showError(e.message); return; }
+    document.body.replaceChildren(el("div", { class: "card pad mg-bye" }, el("h2", {}, "Corpus Workbench has stopped"), el("p", {}, "You can close this tab.")));
+  });
+  $("#mg-cmp-go").addEventListener("click", mgCompare);
+  $("#mg-tools-files").addEventListener("change", async e => {
+    const files = [...e.target.files];
+    e.target.value = "";
+    if (!files.length) return;
+    const fd = new FormData();
+    files.forEach(f => fd.append("files", f));
+    const msg = $("#mg-tools-msg");
+    msg.classList.remove("bad"); msg.textContent = `Installing ${files.map(f => f.name).join(", ")}…`;
+    try {
+      const r = await api("/api/manage/tools", fd);
+      MG.status = r; MG.filled = false;
+      mgFillSettings();
+      msg.textContent = r.messages.join("\n");
+    } catch (err) { msg.textContent = err.message; msg.classList.add("bad"); }
+  });
+  window.addEventListener("pywebviewready", () => { if (S.page === "corpora") mgRefresh(); else $$("#page-corpora .browse").forEach(b => { b.hidden = false; }); });
+  mgSetTab("text");
+}
+mgInit();

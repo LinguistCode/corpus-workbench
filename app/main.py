@@ -28,6 +28,9 @@ from .cql import CQLError
 DATA_DIR = Path(os.environ.get("CORPUS_DATA", Path(__file__).resolve().parent.parent / "data"))
 PASSWORD = os.environ.get("CORPUS_PASSWORD", "")
 MAX_LOADED = int(os.environ.get("CORPUS_MAX_LOADED", "3"))   # corpora kept in memory at once
+CONFIG_DIR = Path(os.environ.get("CORPUS_CONFIG") or DATA_DIR)  # settings.json (TreeTagger folders...)
+JOBS = os.environ.get("CORPUS_JOBS", "") == "1"                 # corpus management from the interface
+DESKTOP = os.environ.get("CORPUS_DESKTOP", "") == "1"           # run by the desktop app (app/desktop.py)
 STATIC = Path(__file__).resolve().parent / "static"
 REF_DIR = DATA_DIR / "reference"
 
@@ -57,22 +60,27 @@ class Registry:
         rows = []
         for cid, d in self.available().items():
             try:
-                meta = json.loads((d / "index" / "meta.json").read_text())
+                meta = json.loads((d / "index" / "meta.json").read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
             name = meta.get("name", cid)
             if d == self.data_dir:
                 name += " (old index)"   # legacy data/index from before multi-corpus support
+            idx = d / "index"
             rows.append({"id": cid, "name": name, "tokens": meta.get("n_tokens"),
                          "docs": meta.get("n_docs"), "built": meta.get("built"),
-                         "loaded": cid in self.loaded})
+                         "loaded": cid in self.loaded, "model": meta.get("model"),
+                         "language": meta.get("language"), "legacy": d == self.data_dir,
+                         "inverted_index": all((idx / f"{a}.inv.npy").exists() for a in meta.get("attrs", [])),
+                         "bytes": sum(f.stat().st_size for f in idx.iterdir() if f.is_file())})
         rows.sort(key=lambda r: r["name"].casefold())
         return rows
 
     def default_id(self):
         av = self.available()
         if not av:
-            raise HTTPException(503, "No corpus found. Build one with build_corpus.py (see README).")
+            raise HTTPException(503, "No corpus yet. Create one on the Corpora page "
+                                     "(or with build_corpus.py, see README).")
         return next(iter(sorted(av, key=lambda k: (k != "main", k))))
 
     def get(self, cid: str | None) -> Corpus:
@@ -108,9 +116,29 @@ async def lifespan(_app):
     except HTTPException as ex:
         print(f"WARNING: {ex.detail}", flush=True)
     yield
+    if manage_router.jobs is not None:
+        manage_router.jobs.shutdown()     # stop running builds with the server
 
 
 app = FastAPI(title="Corpus app", docs_url=None, redoc_url=None, lifespan=lifespan)
+app.state.shutdown = None     # set by the desktop app: closes its window and stops the server
+
+LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+
+
+@app.middleware("http")
+async def desktop_guard(request: Request, call_next):
+    """Desktop app only: answer requests addressed to this computer (a web page cannot reach the
+    app through DNS rebinding), and refuse changes that do not come from the app's own page (a
+    cross-site form cannot send the X-Corpus-App header)."""
+    if DESKTOP:
+        host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
+        if host not in LOCAL_HOSTS:
+            return Response("Forbidden host", 403)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-corpus-app") != "1":
+            return Response("Missing X-Corpus-App header", 403)
+    return await call_next(request)
+
 
 
 @app.middleware("http")
@@ -846,6 +874,23 @@ async def coding_import(corpus: str | None = None, file: UploadFile = File(...))
         raise ValueError("Not a JSON project file") from None
     pr, how, bad = st.merge_import(data)
     return {"how": how, "id": pr["id"], "name": pr["name"], "mismatch": bad, "projects": st.list()}
+
+
+from .manage import make_router  # noqa: E402
+
+manage_router = make_router(registry, DATA_DIR, CONFIG_DIR, enabled=JOBS, desktop=DESKTOP)
+app.include_router(manage_router)
+
+
+@app.post("/api/manage/quit")
+def quit_app(request: Request):
+    """Desktop app: stop the app (the Quit button, needed when it runs in a browser tab)."""
+    if not DESKTOP or app.state.shutdown is None:
+        raise HTTPException(403, "Only in the desktop app")
+    if request.headers.get("x-corpus-app") != "1":
+        raise HTTPException(403, "Missing X-Corpus-App header")
+    threading.Timer(0.3, app.state.shutdown).start()
+    return {"quitting": True}
 
 
 @app.get("/")
