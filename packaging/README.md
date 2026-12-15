@@ -20,7 +20,9 @@ This writes `build\windows\app\` (the program folder) and
 dialogs are available), uninstalls, and keeps the installer as the run's artifact. Pushing a tag
 `v<version>` (equal to `app.__version__`) also publishes it, with the PDF manual, as a GitHub
 release; if the release was already published on GitHub (which creates the tag), the two files are
-added to it and its title and notes are kept.
+added to it and its title and notes are kept. To (re)attach them to an existing release, run the
+`windows` workflow by hand (*Actions → windows → Run workflow*) with that release's tag: it builds
+and tests the tag's code and uploads the two files.
 
 **How it is put together** (`packaging/windows/build.py`):
 
