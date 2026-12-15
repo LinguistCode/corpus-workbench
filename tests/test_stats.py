@@ -11,16 +11,22 @@ approx = pytest.approx
 
 
 # --------------------------------------------------------------------------- keywords
-def test_keyness_log_likelihood_rayson_garside():
-    # Rayson & Garside (2000): LL = 2 (a ln(a/E1) + b ln(b/E2)), E1 = c(a+b)/(c+d), E2 = d(a+b)/(c+d)
+def test_keyness_log_likelihood_is_full_g2():
+    # Dunning (1993): G² over the four cells of the 2×2 table (item / other items × focus / reference)
     a, b, c, d = 150, 40, 1_000_000, 2_000_000
-    e1, e2 = c * (a + b) / (c + d), d * (a + b) / (c + d)
-    ll = 2 * (a * math.log(a / e1) + b * math.log(b / e2))
+    table = np.array([[a, b], [c - a, d - b]])
+    g2 = st.chi2_contingency(table, correction=False, lambda_="log-likelihood")[0]
     r = stats.keyness([a], [b], c, d)
-    assert r["ll"][0] == approx(ll)
-    assert r["p"][0] == approx(st.chi2.sf(ll, 1))
+    assert r["ll"][0] == approx(g2, rel=1e-9)
+    assert r["p"][0] == approx(st.chi2.sf(g2, 1))
+    # differs from the two-cell shortcut of Rayson & Garside (2000)
+    e1, e2 = c * (a + b) / (c + d), d * (a + b) / (c + d)
+    two_cell = 2 * (a * math.log(a / e1) + b * math.log(b / e2))
+    assert r["ll"][0] != approx(two_cell, rel=1e-9)
     neg = stats.keyness([b], [a], c, d)          # under-use is signed negative
     assert neg["ll"][0] < 0
+    zero = stats.keyness([0], [12], 500, 1000)   # zero cells are handled (0 ln 0 = 0)
+    assert np.isfinite(zero["ll"][0]) and zero["ll"][0] < 0
 
 
 def test_keyness_effect_sizes():

@@ -199,7 +199,7 @@ A box plot shows the per-document frequencies. When a difference is significant 
 
 | Measure | Definition | Reference |
 |---|---|---|
-| Log-likelihood (keywords) | 2 (a ln(a/E₁) + b ln(b/E₂)), E₁ = c(a+b)/(c+d), E₂ = d(a+b)/(c+d) (the item cells of the 2×2 table), signed by direction | Dunning (1993); Rayson & Garside (2000) |
+| Log-likelihood (keywords, compare groups, collocations by group) | G² on all four cells of the 2×2 table (item vs other items × focus vs reference), signed by direction. Not the two-cell shortcut 2 (a ln(a/E₁) + b ln(b/E₂)) of Rayson & Garside (2000), which gives slightly different values | Dunning (1993) |
 | Log-likelihood (collocations) | G² on all four cells of the 2×2 contingency table | Dunning (1993) |
 | Log Ratio | log₂ of the ratio of relative frequencies; zero frequency → 0.5 | Hardie (2014) |
 | %DIFF | (pm_focus − pm_ref) × 100 / pm_ref; zero → 10⁻¹⁸ | Gabrielatos & Marchi (2012) |
