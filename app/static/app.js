@@ -24,6 +24,7 @@ const ICONS = {
   key: P('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>'),
   subc: P('<path d="M12 4l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4M4 16l8 4 8-4"/>'),
   info: P('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'),
+  help: P('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8v.4"/>'),
   search: P('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
   filter: P('<path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z"/>'),
   sort: P('<path d="M8 4v16M4.5 7.5L8 4l3.5 3.5M16 20V4M12.5 16.5L16 20l3.5-3.5"/>'),
@@ -646,6 +647,14 @@ function mix(c1, c2, t) {
   const a = h(c1), b = h(c2);
   return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join("");
 }
+// WCAG relative luminance of a #rrggbb colour, and the text colour (near-black or white) with the higher contrast on it
+function luminance(c) {
+  c = c.replace("#", ""); if (c.length === 3) c = [...c].map(x => x + x).join("");
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const inkOn = bg => contrast("#1a1c1c", bg) >= contrast("#ffffff", bg) ? "#1a1c1c" : "#ffffff";
 const netKey = (attr, item) => attr + ":" + item.toLowerCase();
 function netInit() {
   const res = S.collRes;
@@ -766,13 +775,14 @@ function netDraw() {
   for (const n of NET.nodes) {
     const w = Math.max(34, n.label.length * (n.isRoot ? 9.5 : 7.6) + 18), h = n.isRoot ? 32 : 24;
     const grp = svgEl(g, "g", { class: "nd", transform: `translate(${n.x} ${n.y})`, "data-key": n.key });
-    const fill = n.isRoot ? col.node : mix(col.light, col.dark, Math.min(1, Math.max(0, n.shade ?? 0.5)));
-    const dark = n.isRoot || (n.shade ?? 0.5) > 0.55;
+    let t = Math.min(1, Math.max(0, n.shade ?? 0.5)), fill = n.isRoot ? col.node : mix(col.light, col.dark, t);
+    // mid-tones give no label colour 4.5:1 (WCAG AA): move them toward the nearer end of the scale
+    for (let i = 0; !n.isRoot && i < 20 && contrast(inkOn(fill), fill) < 4.5; i++) { t = t < 0.5 ? Math.max(0, t - 0.05) : Math.min(1, t + 0.05); fill = mix(col.light, col.dark, t); }
     const shared = !n.isRoot && (degree[n.key] || 0) >= 2;
     svgEl(grp, "rect", { x: -w / 2, y: -h / 2, width: w, height: h, rx: h / 2, fill,
       stroke: NET.sel === n ? col.sel : shared ? col.node : "none", "stroke-width": NET.sel === n ? 3 : shared ? 2 : 0 });
     if (n.expanded && !n.isRoot) svgEl(grp, "circle", { cx: w / 2 - 4, cy: -h / 2 + 4, r: 3.5, fill: col.node });
-    svgEl(grp, "text", { x: 0, y: 4.5, "text-anchor": "middle", "font-size": n.isRoot ? 15 : 12.5, "font-weight": n.isRoot ? 700 : 600, fill: dark ? "#ffffff" : col.ink }, n.label);
+    svgEl(grp, "text", { x: 0, y: 4.5, "text-anchor": "middle", "font-size": n.isRoot ? 15 : 12.5, "font-weight": n.isRoot ? 700 : 600, fill: inkOn(fill) }, n.label);
     svgEl(grp, "title", {}, n.isRoot ? `${n.label} (${fmtInt(n.f_a)} hits)` : `${n.label}${n.expanded ? " (expanded)" : " — double-click to expand"}`);
   }
 }
@@ -964,7 +974,7 @@ function boxPlot(groups, o = {}) {
   const H = top + groups.length * rowH + 52;
   const pooled = o.pooled || (g => g.pm);
   const descOf = o.desc || (g => g.desc);
-  const fmtTick = o.fmt || (v => fmtInt(Math.round(v)));
+  const fmtTick = o.fmt || (v => fmtInt(Math.round(v) || 0));
   const hi = Math.max(1e-9, ...groups.map(g => descOf(g) ? Math.max(descOf(g).whisker_hi, pooled(g) ?? 0, descOf(g).mean) : 0));
   let min = 0;
   if (o.zoom) {
@@ -977,6 +987,7 @@ function boxPlot(groups, o = {}) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "boxplot");
   const add = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
   const axisY = top + groups.length * rowH + 6;
   const span = max - min;
@@ -1303,7 +1314,7 @@ function timeChart(rows, { yKey = "pm", lo = "ci_lo", hi = "ci_hi", fit = "lowes
     const cx = x(r.key), cy = y(r[yKey]);
     let shape;
     if (status && r.status === "peak") shape = svgEl(svg, "path", { d: `M${cx} ${cy - 8} L${cx + 7} ${cy + 5} L${cx - 7} ${cy + 5} Z`, fill: "var(--node)" });
-    else if (status && r.status === "trough") shape = svgEl(svg, "path", { d: `M${cx} ${cy + 8} L${cx + 7} ${cy - 5} L${cx - 7} ${cy - 5} Z`, fill: "#2f5d8a" });
+    else if (status && r.status === "trough") shape = svgEl(svg, "path", { d: `M${cx} ${cy + 8} L${cx + 7} ${cy - 5} L${cx - 7} ${cy - 5} Z`, fill: "var(--trough)" });
     else shape = svgEl(svg, "circle", { cx, cy, r: 4.5, fill: "var(--surface-lowest)", stroke: "var(--primary)", "stroke-width": 2 });
     const tip = tips ? tips(r) : `${r.label}: ${fmtNum(r[yKey], 1)}`;
     svgEl(shape, "title", {}, tip);
@@ -1589,7 +1600,7 @@ async function loadInfo() {
   const stat = (n, l) => el("div", {}, el("div", { class: "num" }, n), el("div", { class: "lab" }, l));
   $("#dash-corpus").replaceChildren(el("div", { class: "name" }, I.name), stat(fmtInt(I.tokens - ex.tokens), "tokens"), stat(fmtInt(I.words - (ex.units?.words || 0)), "words"),
     stat(fmtInt(I.docs - ex.docs), "documents"), stat(fmtInt(I.sentences), "sentences"), stat(fmtInt((I.subcorpora || []).length), "subcorpora"));
-  const corporaCard = S.corpora.length > 1 ? el("div", { class: "card table-card", style: "margin-top:16px" },
+  const corporaCard = S.corpora.length > 1 ? el("div", { class: "card table-card info-corpora" },
     el("table", { class: "data" }, el("thead", {}, el("tr", {}, el("th", {}, "Corpora"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "Documents"), el("th", {}, "Built"), el("th", {}, ""))),
       el("tbody", {}, S.corpora.map(c => el("tr", {}, el("td", {}, c.name), el("td", { class: "num" }, fmtInt(c.tokens)), el("td", { class: "num" }, fmtInt(c.docs)),
         el("td", {}, c.built || "–"),
@@ -1600,11 +1611,15 @@ async function loadInfo() {
       ["Letter-only words (is_alpha)", I.units.alpha - (ex.units?.alpha || 0)], ["Documents", I.docs - ex.docs], ["Sentences", I.sentences]]
       .map(([k, v]) => el("div", { class: "stat" }, el("div", { class: "k" }, k), el("div", { class: "v" }, fmtInt(v))))),
     ...(corporaCard ? [corporaCard] : []),
-    el("p", { class: "hint" }, `Corpus id: ${I.id} · hyphenated words ${I.hyphenated_words} · annotation: spaCy ${I.model || ""} · index built ${I.built || "–"}. Words = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). Letter-only words = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`),
-    ...Object.entries(I.sizes).map(([attr, rows]) => el("div", { class: "card table-card", style: "margin-top:16px" },
+    el("div", { class: "card pad info-about" },
+      el("div", { class: "meta-grid" }, ...[["Corpus id", I.id], ["Annotation", `spaCy ${I.model || ""}`], ["Index built", I.built || "–"], ["Hyphenated words", I.hyphenated_words]]
+        .flatMap(([k, v]) => [el("span", { class: "k" }, k), el("span", {}, String(v ?? "–"))])),
+      el("p", { class: "hint" }, el("b", {}, "Words"), " = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). ",
+        el("b", {}, "Letter-only words"), ` = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`)),
+    el("div", { class: "info-tables" }, ...Object.entries(I.sizes).map(([attr, rows]) => el("div", { class: "card table-card" },
       el("table", { class: "data" }, el("thead", {}, el("tr", {}, el("th", {}, attrLabel(attr)), el("th", { class: "num" }, "Documents"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "%"))),
         el("tbody", {}, rows.map(r => el("tr", {}, el("td", {}, r.value || "(none)"), el("td", { class: "num" }, fmtInt(r.docs)),
-          el("td", { class: "num" }, fmtInt(r.tokens)), el("td", { class: "num" }, fmtNum(100 * r.tokens / I.tokens, 1)))))))));
+          el("td", { class: "num" }, fmtInt(r.tokens)), el("td", { class: "num" }, fmtNum(100 * r.tokens / I.tokens, 1))))))))));
   $("#info-meta").replaceChildren(metadataCard());
 }
 
@@ -1651,7 +1666,7 @@ function metadataCard() {
     try { await api("/api/schema", { schema: body }, "PUT"); await loadInfo(); $("#md-msg").textContent = "Saved."; }
     catch (e) { showError(e.message); }
   };
-  return el("div", { class: "card pad", style: "margin-top:16px" },
+  return el("div", { class: "card pad info-meta-card" },
     el("h2", {}, "Metadata"),
     el("p", { class: "hint" }, "What each document attribute is. Types and defaults are guessed from the values; your changes are saved with the corpus (schema.json) and kept when the index is rebuilt. ",
       el("b", {}, "Levels"), " declare how documents are nested (e.g. 1 = author, 2 = work when documents are chapters): text-level tests then use as unit of observation the outermost level nested in the groups compared, instead of treating documents of the same work as independent."),

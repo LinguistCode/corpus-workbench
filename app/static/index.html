@@ -52,7 +52,8 @@
   <div class="nav-label">Corpus</div>
   <a href="#subc" data-page="subc"><i data-icon="subc"></i><span>Subcorpora</span></a>
   <a href="#dup" data-page="dup"><i data-icon="dup"></i><span>Duplicates</span></a>
-  <a href="#info" data-page="info"><i data-icon="info"></i><span>Corpus info &amp; help</span></a>
+  <a href="#info" data-page="info"><i data-icon="info"></i><span>Corpus info</span></a>
+  <a href="#help" data-page="help"><i data-icon="help"></i><span>Help</span></a>
 </nav>
 
 <main id="main">
@@ -75,7 +76,8 @@
       <a class="tile" href="#div"><i data-icon="div"></i><b>Lexical diversity</b><span>TTR, Über index and MATTR per document and per group, with text-level tests.</span></a>
       <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by period of a date or number (<span class="ex-time">year</span>): trend, peaks and troughs, and how the collocates shift.</span></a>
       <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata.</span></a>
-      <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, metadata, tagsets and the CQL cheat sheet.</span></a>
+      <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, documents per attribute, and the metadata settings.</span></a>
+      <a class="tile" href="#help"><i data-icon="help"></i><b>Help</b><span>Query types, attributes and the CQL cheat sheet.</span></a>
     </div>
     <h2 class="section-title">Recent searches</h2>
     <div id="history" class="history"></div>
@@ -115,7 +117,7 @@
             <div class="adv-opts">
               <label id="opt-case"><input type="checkbox" id="match-case"> match case</label>
               <label id="opt-default" hidden>Default attribute <select id="default-attr"><option>word</option><option>lc</option><option>lemma</option></select></label>
-              <a href="#info" class="small" id="cql-help-link" hidden>CQL cheat sheet</a>
+              <a href="#help" class="small" id="cql-help-link" hidden>CQL cheat sheet</a>
             </div>
             <p class="hint" id="qtype-hint"></p>
 
@@ -706,44 +708,77 @@
 
   <!-- ================================================================ INFO -->
   <section class="page" id="page-info">
-    <h1>Corpus info &amp; help</h1>
-    <div class="twocol">
-      <div id="info-body"></div>
+    <h1>Corpus info</h1>
+    <div id="info-body"></div>
+    <div id="info-meta"></div>
+  </section>
+
+  <!-- ================================================================ HELP -->
+  <section class="page" id="page-help">
+    <h1>Help</h1>
+    <div class="help-grid">
       <div class="card pad help">
-        <h2>CQL cheat sheet</h2>
-        <table class="data compact">
-          <tr><td><code>"fear"</code></td><td>bare string: regex on the default attribute</td></tr>
-          <tr><td><code>[lemma="fear"]</code></td><td>attribute = regular expression (the whole token must match)</td></tr>
-          <tr><td><code>[lc="terror(ism|ist)?"]</code></td><td>regex alternatives</td></tr>
-          <tr><td><code>"Fear"%c</code></td><td><code>%c</code>: ignore case</td></tr>
-          <tr><td><code>[lemma="fear" &amp; tag="N.*"]</code></td><td>and; also <code>|</code>, <code>!</code>, parentheses</td></tr>
-          <tr><td><code>[lemma!="the"]</code></td><td>does not match</td></tr>
-          <tr><td><code>[lc=="u.s."]</code></td><td>literal comparison, no regex</td></tr>
-          <tr><td><code>[]</code></td><td>any token</td></tr>
-          <tr><td><code>X? X* X+ X{2} X{1,3}</code></td><td>repetition of a token or (group)</td></tr>
-          <tr><td><code>[lemma="be"] [lc="afraid"]</code></td><td>sequence</td></tr>
-          <tr><td><code>([lc="fear"] | [lc="terror"]) [lc="of"]</code></td><td>alternative sequences</td></tr>
-          <tr><td><code>[lemma="fear"] []{0,3} [pos="NOUN"]</code></td><td>gap of 0–3 tokens</td></tr>
-          <tr><td><code>… within s</code></td><td>no crossing of sentence boundaries</td></tr>
-          <tr><td><code>… within &lt;doc author="Hugo|Sand" year="18[56]."/&gt;</code></td><td>restrict by metadata (regex)</td></tr>
-          <tr><td><code>1:[tag="N.*"] []{0,3} 2:[tag="V.*"] &amp; 1.lemma=2.lemma</code></td><td>labels and a global condition: same lemma (<code>!=</code>: different); <code>::</code> also works</td></tr>
-          <tr><td><code>(1:[] 2:[] within s) &amp; 1.tag=2.tag &amp; 2.lemma="be"</code></td><td>label vs regex; <code>&amp;</code> <code>|</code> <code>!</code> <code>-&gt;</code> and parentheses</td></tr>
-          <tr><td><code>1:[] 2:[] &amp; f(1.lemma)&gt;10000 &amp; f(2.lemma)&lt;50</code></td><td>corpus frequency of a label's value</td></tr>
-          <tr><td><code>1:[] []* 2:[] &amp; distabs(1,2)&lt;=3</code></td><td>distance between labels (<code>distance</code> is signed); <code>match</code>, <code>matchend</code> are labels too</td></tr>
-          <tr><td><code>a:[pos="ADJ"] [pos=a.pos]{2}</code></td><td>label reference inside a token</td></tr>
-        </table>
-        <p class="hint">Attributes: <b>word</b>, <b>lc</b> (lowercased), <b>lemma</b>, <b>tag</b> (Penn Treebank: NN, NNS, VBD, JJ…), <b>pos</b> (Universal POS: NOUN, VERB, ADJ…). Matches never cross documents; the longest match per start is kept; <code>*</code> and <code>+</code> stop after 25 tokens. A comparison with an undefined label (e.g. on an optional token <code>1:[]?</code>) is false; test it with <code>1 -&gt; …</code>.</p>
         <h2>Query types</h2>
-        <table class="data compact">
+        <table class="cheat qtypes-help">
           <tr><td>simple</td><td>word form <i>or</i> lemma, in any case (as in Sketch Engine), with <code>*</code> and <code>?</code> wildcards</td></tr>
           <tr><td>lemma</td><td>each word is a lemma: <i>be afraid</i> finds <i>was afraid</i>, <i>are afraid</i>…</td></tr>
           <tr><td>phrase / word</td><td>exact word forms, in sequence</td></tr>
           <tr><td>character</td><td>word forms containing a string: <i>fear</i> finds <i>fearful</i>, <i>fearless</i>…</td></tr>
-          <tr><td>CQL</td><td>full query language (above)</td></tr>
+          <tr><td>CQL</td><td>full query language (below)</td></tr>
+        </table>
+      </div>
+      <div class="card pad help">
+        <h2>Token attributes</h2>
+        <table class="cheat">
+        <tr><td><code>word</code></td><td>word form, as in the text</td></tr>
+        <tr><td><code>lc</code></td><td>word form, lowercased</td></tr>
+        <tr><td><code>lemma</code></td><td>lemma</td></tr>
+        <tr><td><code>tag</code></td><td>fine-grained tag of the annotation (for English, Penn Treebank: NN, NNS, VBD, JJ…)</td></tr>
+        <tr><td><code>pos</code></td><td>Universal POS: NOUN, VERB, ADJ…</td></tr>
         </table>
       </div>
     </div>
-    <div id="info-meta"></div>
+    <div class="card pad help cql-help">
+      <h2>CQL cheat sheet</h2>
+      <h3>Tokens and attributes</h3>
+      <table class="cheat">
+        <tr><td><code>"fear"</code></td><td>bare string: regex on the default attribute</td></tr>
+        <tr><td><code>[lemma="fear"]</code></td><td>attribute = regular expression (the whole token must match)</td></tr>
+        <tr><td><code>[lc="terror(ism|ist)?"]</code></td><td>regex alternatives</td></tr>
+        <tr><td><code>"Fear"%c</code></td><td><code>%c</code>: ignore case</td></tr>
+        <tr><td><code>[lemma="fear" &amp; tag="N.*"]</code></td><td>and; also <code>|</code>, <code>!</code>, parentheses</td></tr>
+        <tr><td><code>[lemma!="the"]</code></td><td>does not match</td></tr>
+        <tr><td><code>[lc=="u.s."]</code></td><td>literal comparison, no regex</td></tr>
+        <tr><td><code>[]</code></td><td>any token</td></tr>
+      </table>
+      <h3>Sequences and repetition</h3>
+      <table class="cheat">
+        <tr><td><code>X? X* X+ X{2} X{1,3}</code></td><td>repetition of a token or (group)</td></tr>
+        <tr><td><code>[lemma="be"] [lc="afraid"]</code></td><td>sequence</td></tr>
+        <tr><td><code>([lc="fear"] | [lc="terror"]) [lc="of"]</code></td><td>alternative sequences</td></tr>
+        <tr><td><code>[lemma="fear"] []{0,3} [pos="NOUN"]</code></td><td>gap of 0–3 tokens</td></tr>
+      </table>
+      <h3>Structures and metadata</h3>
+      <table class="cheat">
+        <tr><td><code>… within s</code></td><td>no crossing of sentence boundaries</td></tr>
+        <tr><td><code>… within &lt;doc author="Hugo|Sand" year="18[56]."/&gt;</code></td><td>restrict by metadata (regex)</td></tr>
+      </table>
+      <h3>Labels and global conditions</h3>
+      <table class="cheat">
+        <tr><td><code>1:[tag="N.*"] []{0,3} 2:[tag="V.*"] &amp; 1.lemma=2.lemma</code></td><td>labels and a global condition: same lemma (<code>!=</code>: different); <code>::</code> also works</td></tr>
+        <tr><td><code>(1:[] 2:[] within s) &amp; 1.tag=2.tag &amp; 2.lemma="be"</code></td><td>label vs regex; <code>&amp;</code> <code>|</code> <code>!</code> <code>-&gt;</code> and parentheses</td></tr>
+        <tr><td><code>1:[] 2:[] &amp; f(1.lemma)&gt;10000 &amp; f(2.lemma)&lt;50</code></td><td>corpus frequency of a label's value</td></tr>
+        <tr><td><code>1:[] []* 2:[] &amp; distabs(1,2)&lt;=3</code></td><td>distance between labels (<code>distance</code> is signed); <code>match</code>, <code>matchend</code> are labels too</td></tr>
+        <tr><td><code>a:[pos="ADJ"] [pos=a.pos]{2}</code></td><td>label reference inside a token</td></tr>
+      </table>
+      <h3>How matching works</h3>
+      <ul class="help-notes">
+        <li>Matches never cross documents.</li>
+        <li>The longest match per start position is kept.</li>
+        <li><code>*</code> and <code>+</code> stop after 25 tokens.</li>
+        <li>A comparison with an undefined label (e.g. on an optional token <code>1:[]?</code>) is false; test it with <code>1 -&gt; …</code>.</li>
+      </ul>
+    </div>
   </section>
 </main>
 
