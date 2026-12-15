@@ -1,0 +1,19 @@
+{
+ "attributes": {
+  "president": {
+   "label": "President"
+  },
+  "year": {
+   "label": "Year",
+   "bin_origin": 2001
+  },
+  "date": {
+   "label": "Date",
+   "bin_origin": 2001
+  }
+ },
+ "levels": [],
+ "default_group": "president",
+ "default_time": "date",
+ "version": 1
+}

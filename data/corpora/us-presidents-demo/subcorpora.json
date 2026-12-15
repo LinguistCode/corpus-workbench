@@ -1,0 +1,22 @@
+[
+ {
+  "id": "527d12d9",
+  "name": "president: Bush",
+  "filters": {
+   "president": [
+    "Bush"
+   ]
+  },
+  "ranges": {}
+ },
+ {
+  "id": "b3286d8c",
+  "name": "president: Obama",
+  "filters": {
+   "president": [
+    "Obama"
+   ]
+  },
+  "ranges": {}
+ }
+]

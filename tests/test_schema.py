@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -157,9 +157,9 @@ def test_no_time_attribute(tmp_path):
 
 
 def test_presidents_metadata_unchanged(tmp_path):
-    """The sample corpus's real metadata with its schema.json: same defaults, time axes and bins
+    """The demo corpus's real metadata with its schema.json: same defaults, time axes and bins
     (4-year bins = 2001-2004, ...) as before schemas existed."""
-    src = ROOT / "data" / "corpora" / "21st-century-presidents"
+    src = ROOT / "data" / "corpora" / "us-presidents-demo"
     meta = json.loads((src / "index" / "docs.json").read_text(encoding="utf-8"))
     tiny = [[("a", "a", "DT", "DET")]]
     docs = [{"file": m["file"], "meta": {k: v for k, v in m.items() if k != "file"}, "sents": tiny} for m in meta]
@@ -217,13 +217,16 @@ def test_enrich_year_from_csv_date_and_switch():
 
 def test_presidents_filenames_give_the_same_dates_as_before():
     """Old rules (years 1900-2099, no guard against a preceding letter) vs new ones on the
-    3,326 file names of the sample corpus."""
+    file names of the former 3,326-speech sample corpus. The fixture keeps their digits and
+    punctuation and replaces every run of letters with `w` (3,122 distinct stems): neither rule
+    depends on which letters surround a number, only on whether there is one, so the dates
+    found are the same as on the original names."""
     from annotation.metadata import filename_date
     od = re.compile(r"(19\d{2}|20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])")
     oy = re.compile(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)")
-    meta = json.loads((ROOT / "data/corpora/21st-century-presidents/index/docs.json").read_text(encoding="utf-8"))
-    for m in meta:
-        stem = PurePosixPath(m["file"].replace("\\", "/")).stem
+    stems = (ROOT / "tests/fixtures/sample_filename_stems.txt").read_text(encoding="utf-8").splitlines()
+    assert len(stems) == 3122
+    for stem in stems:
         d = od.search(stem)
         old = (f"{d.group(1)}-{d.group(2)}-{d.group(3)}", None) if d else (None, (oy.search(stem) or [None, None])[1])
         assert filename_date(stem) == old, stem
