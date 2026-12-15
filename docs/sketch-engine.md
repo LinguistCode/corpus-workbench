@@ -104,17 +104,45 @@ python build_corpus.py --input ~/corpus --data data --name "Corpus (TT)" \
 
 ### 3.1 Installation (on the laptop; the NAS is not involved)
 
-- **TreeTagger**
-  ([download](https://www.cis.uni-muenchen.de/~schmid/tools/TreeTagger/)): the binary for your
-  system (Linux, Windows, macOS Intel or M1, ARM64) and `english.par` and/or `french.par` in
-  `lib/`. The licence allows research, teaching and evaluation; commercial use needs a licence
-  from the author. The tagger cannot be redistributed, so it is not bundled here.
+- **TreeTagger** ([download page](https://www.cis.uni-muenchen.de/~schmid/tools/TreeTagger/)):
+  the package for your system, plus the parameter files, which are downloaded separately:
+  - `english.par.gz` (Penn tagset, UTF-8) and/or `french.par.gz` (UTF-8);
+  - unpack each into the package's `lib/` folder as `english.par` and `french.par`.
+
+  The licence allows research, teaching and evaluation; commercial use needs a licence from the
+  author. TreeTagger cannot be redistributed, so it is not bundled here.
 - **unitok 4.0** (`unitok-4.0.tar.gz` from [corpus.tools](https://corpus.tools/wiki/Downloads),
-  Mozilla Public License 2.0). The pipeline runs
-  `python uninorm.py | python unitok.py --trim 100 configs/<language>.py`, the usage documented
-  on [corpus.tools](https://corpus.tools/wiki/Unitok). If there is no `configs/french.py`,
-  `configs/other.py` is used and a warning is printed. **The PyPI package named `unitok` is an
-  unrelated project: do not `pip install unitok`.**
+  Mozilla Public License 2.0):
+  - It contains `uninorm.py`, `unitok.py` and `configs/` (`english.py`, `french.py`, …).
+  - The pipeline runs `python uninorm.py | python unitok.py --trim 100 configs/<language>.py`.
+    This is the usage given in unitok's README.
+  - **The PyPI package named `unitok` is an unrelated project: do not `pip install unitok`.**
+
+**Windows** (the Linux TreeTagger binary does not run there):
+
+1. Download `tree-tagger-windows-3.2.3a.zip` from the TreeTagger page and unpack it to
+   `C:\TreeTagger`, so that `C:\TreeTagger\bin\tree-tagger.exe` exists. Whatever `INSTALL.txt` says
+   about `PATH` is optional here, because the folder is passed with `--treetagger`.
+2. Download `english.par.gz` and `french.par.gz`, decompress them with 7-Zip (Windows' built-in `tar`
+   cannot open a lone `.gz` file), and put `english.par` and
+   `french.par` in `C:\TreeTagger\lib\`.
+3. Unpack unitok in a terminal (`tar` is built into Windows 10 and 11):
+   `mkdir C:\tools` then `tar -xzf unitok-4.0.tar.gz -C C:\tools`. This gives `C:\tools\unitok-4.0\unitok.py`.
+4. In the app folder, with the environment created by `build_index_windows.bat`
+   (`uv pip install -r requirements-build.txt` is enough: spaCy is not used by this pipeline):
+
+   ```bat
+   .venv\Scripts\python build_corpus.py --input C:\corpus --data data --name "Corpus (TT)" ^
+       --folder-attr president --pipeline treetagger --language en ^
+       --treetagger C:\TreeTagger --unitok C:\tools\unitok-4.0
+   ```
+
+   Use `--language fr` for French. unitok and uninorm are run with `PYTHONUTF8=1`. Without it,
+   Python reads and writes the pipes in the Windows ANSI code page, and non-ASCII characters
+   fail.
+
+**Linux and macOS:** unpack the TreeTagger package and the parameter files the same way, then
+pass the folders with `--treetagger ~/treetagger --unitok ~/unitok-4.0`.
 
 ### 3.2 Steps
 
@@ -125,7 +153,11 @@ python build_corpus.py --input ~/corpus --data data --name "Corpus (TT)" \
    - English: *it's* → *it* *'s*, *don't* → *do* *n't*, *can't* → *ca* *n't*, *taxpayers'* →
      *taxpayers* *'*.
    - French: *l'homme* → *l'* *homme*, *qu'il* → *qu'* *il*.
-4. Tagging runs `tree-tagger -token -lemma -sgml -no-unknown <language>.par`.
+
+   unitok 4.0 already splits English clitics and French elisions, so this step only matters
+   with a configuration that does not. In French, *aujourd ' hui* (three tokens from unitok's
+   French configuration) is re-joined as *aujourd'hui*.
+4. Tagging runs `tree-tagger -quiet -token -lemma -sgml -no-unknown <language>.par`.
 5. SkE conventions are applied (table below). For both languages, an unknown lemma becomes the
    word form, and an ambiguous lemma `a|b` becomes `a`.
 6. A sentence ends after `SENT` and at each paragraph end.
@@ -136,31 +168,66 @@ python build_corpus.py --input ~/corpus --data data --name "Corpus (TT)" \
 | other `POS` → `Z`; `PP$` → `PPZ`; `WP$` → `WPZ` | tagset page (2016 changelog) |
 | lemma of *an* (DT) → *a* | tagset page; in the export, 21,496/21,496 *an* → *a*, but *An* → *an* (324), so the rule is case-sensitive |
 | lemma of *would*, *'d* (MD) → *would* | tagset page; in the export, 13,326 and 4,287 tokens |
+| lemma of the en dash *–* → *-* | in the export, 38,804/38,804 tokens (uninorm maps every dash to the en dash) |
 | lemma `@card@`/`@ord@` → `[number]` when the token has a digit | in the export, all 56,487 `[number]` lemmas are on tokens with a digit, and the 15 Roman numerals tagged CD keep `@card@` |
 
-### 3.3 Status of verification
+### 3.3 Verification with the real tools (2026-12-15)
 
-- **Tested here.** The plumbing (markup, files, glue, document order, metadata), the clitic
-  splitting, every post-processing rule and the index. These tests use stand-ins for unitok and
-  TreeTagger (`tests/fake_tools`).
-- **Not tested here.** The real tools: corpus.tools and the TreeTagger site cannot be reached
-  from the build environment.
-- **Unverified assumptions about unitok 4.0.** That it passes the `<doc>`/`<p>` markup through
-  unchanged, and that it marks missing spaces with `<g/>`. If it does not pass the markup through,
-  the build stops with a message rather than producing a misaligned index.
+The tools were unitok 4.0 and TreeTagger 3.2.5 for Linux, with the copies supplied by the user.
+`english.par` and `french.par` were not available. To run the real tagger, a test model was
+trained with `train-tree-tagger` on the user's own Sketch Engine export:
+
+- the training data were the export's tokens with SkE's tags, converted back to TreeTagger's
+  form (NNZ → NN + POS, Z → POS, PPZ → PP$, `[number]` → `@card@`);
+- the model was trained on about 3 M tokens taken from 90 % of the documents;
+- the other 10 % (333 documents, 1,018,386 tokens) were held out for evaluation;
+- for each held-out document, the text was rebuilt from the export (tokens joined according to
+  `<g/>`), annotated with `build_corpus.py --pipeline treetagger`, and aligned token by token
+  with the export (`difflib`).
+
+| | English (333 documents) | French (5 documents) |
+|---|---|---|
+| Tokens identical to SkE | 99.92 % of 1,018,386 | 99.69 % of 44,079 |
+| Tags identical, on aligned tokens | 97.14 % | (not meaningful, see below) |
+| Lemmas identical, on aligned tokens | 99.39 % | (not meaningful) |
+
+How to read these figures:
+
+- **Tokenisation is the figure that holds** for the real `english.par`, since it does not depend
+  on the tagger.
+- **English differences.** The remaining English token differences are almost all possessives
+  (*Nation's* vs *Nation 's*): the merge depends on the tagger tagging *'s* as `POS`.
+- **French differences.** The remaining French differences follow FreeLing's tokenisation, not
+  unitok's: *« »* kept (uninorm turns them into `"`), *l'on*, *jusqu'à*, *est-il* kept whole.
+- **Tags and lemmas are an optimistic bound.** The test model was trained on SkE annotation of
+  the same genre and speakers, so these figures overestimate what the public `english.par` will
+  give.
+- **French tags and lemmas are not measured.** The French export is tagged with FreeLing, so the
+  French test model is not a TreeTagger French model.
+
+Also tested:
+
+- `tests/test_annotation.py` covers the plumbing (markup, glue, document order, metadata), the
+  clitic splitting and every post-processing rule, using stand-ins for the tools
+  (`tests/fake_tools`).
+- `test_real_unitok` checks the tokens produced by the real unitok. It runs when
+  `CORPUS_TEST_UNITOK` points to an unpacked unitok-4.0, and is skipped in CI.
+
+Not verified: the Windows build of TreeTagger. Its options are the same as on Linux, but no
+Windows machine was available.
 
 ### 3.4 Known differences from SkE
 
 - **English.**
   - The SkE parameter file was retrained ("updated model", 2020 changelog) and is not public.
-    With the public `english.par`, tags and lemmas therefore differ on some tokens.
+    With the public `english.par`, tags and lemmas therefore differ on some tokens. The
+    proportion is not measured yet: run the comparison above with `english.par` to obtain it.
   - In SkE, *to* is `IN` when it is a preposition and `TO` only before an infinitive. The public
     parameter file tags every *to* `TO`.
-  - The proportion of differing tokens has not been measured. It needs the same texts annotated
-    by both pipelines: compile a sample in SkE, export it, and compare token by token.
 - **French.** SkE's current French corpora use FreeLing, so the TreeTagger French tagset (Stein)
-  is a different tagset (`NOM`, `VER:pres`, `DET:ART`, …), not an approximation of it. For
-  French, the import (§2) is the only way to obtain SkE's tags and lemmas.
+  is a different tagset (`NOM`, `VER:pres`, `DET:ART`, …), not an approximation of it.
+  Tokenisation also differs slightly (§3.3). For French, the import (§2) is the only way to
+  obtain SkE's tags and lemmas.
 - **Sentence segmentation.** SkE has its own sentence-segmentation step. Here, a sentence ends
   after `SENT` and at paragraph ends.
 

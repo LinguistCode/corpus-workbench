@@ -18,7 +18,7 @@ LEX = {
            "que": ("KON", "que"), "est": ("VER:pres", "être"), ".": ("SENT", ".")},
 }
 lang = "fr" if sys.argv[-1].endswith("french.par") else "en"
-assert sys.argv[1:-1] == ["-token", "-lemma", "-sgml", "-no-unknown"], sys.argv
+assert sys.argv[1:-1] == ["-quiet", "-token", "-lemma", "-sgml", "-no-unknown"], sys.argv
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8", newline="\n")
 prev = None

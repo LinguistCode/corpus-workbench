@@ -10,12 +10,12 @@ Steps (all files are written to a temporary folder)
   1. text -> <doc>/<p> markup, one paragraph per non-empty line (as in build_corpus.py)
   2. uninorm (if present) | unitok <language config>   -> one token per line, <g/> glue
   3. clitic splitting, if the tokeniser left clitics attached (it's -> it 's; l'homme -> l' homme)
-  4. tree-tagger -token -lemma -sgml -no-unknown <language>.par
+  4. tree-tagger -quiet -token -lemma -sgml -no-unknown <language>.par
   5. Sketch Engine conventions (English), as documented on the tagset page or observed in a
      Sketch Engine export (see docs/sketch-engine.md for the evidence of each rule):
        noun/number + possessive 's or ' -> one token, tag + Z (NNZ, NNSZ, NPZ, NPSZ, CDZ)
        other possessive POS -> Z; PP$ -> PPZ; WP$ -> WPZ
-       lemma of "an" (DT) -> "a"; lemma of would / 'd (MD) -> "would"
+       lemma of "an" (DT) -> "a"; lemma of would / 'd (MD) -> "would"; lemma of the en dash -> "-"
        lemma @card@ / @ord@ of a token with a digit -> [number]
      and for both languages: unknown lemma -> the word form; ambiguous lemma a|b -> a.
   6. the resulting vertical file is indexed by annotation.vertical.
@@ -23,6 +23,7 @@ Steps (all files are written to a temporary folder)
 from __future__ import annotations
 
 import html
+import os
 import re
 import subprocess
 import sys
@@ -97,11 +98,14 @@ def write_markup(paragraphs_per_doc, path: Path):
 def run_pipeline(cmds: list[list[str]], src: Path, dst: Path):
     """src | cmd1 | cmd2 ... > dst, without a shell."""
     procs = []
+    # unitok and uninorm read stdin and write stdout with Python's default encoding, which is the
+    # ANSI code page on Windows (e.g. cp1252): force UTF-8 for the child processes.
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     with open(src, "rb") as fin, open(dst, "wb") as fout:
         prev = fin
         for k, cmd in enumerate(cmds):
             last = k == len(cmds) - 1
-            p = subprocess.Popen(cmd, stdin=prev, stdout=fout if last else subprocess.PIPE)
+            p = subprocess.Popen(cmd, stdin=prev, stdout=fout if last else subprocess.PIPE, env=env)
             if prev is not fin:
                 prev.close()
             prev = p.stdout
@@ -126,13 +130,47 @@ def _split_token(tok: str, lang: str) -> list[str]:
     return [tok]
 
 
+# words that unitok's French configuration splits at the apostrophe although they are one word
+FR_REJOIN = [("aujourd", "'", "hui")]
+
+
+def _rejoin(lines, lang):
+    """Re-join glued token sequences listed in FR_REJOIN (aujourd ' hui -> aujourd'hui)."""
+    if lang != "fr":
+        yield from lines
+        return
+    seqs = [[p.lower() for p in seq] for seq in FR_REJOIN]
+    span = max(2 * len(seq) - 1 for seq in seqs)
+    buf: list[str] = []
+    for line in lines:
+        buf.append(line.rstrip("\n").rstrip("\r"))
+        if len(buf) < span:
+            continue
+        yield from _flush_rejoin(buf, seqs, keep=span - 1)
+    yield from _flush_rejoin(buf, seqs, keep=0)
+
+
+def _flush_rejoin(buf, seqs, keep):
+    while len(buf) > keep:
+        for seq in seqs:
+            n = 2 * len(seq) - 1
+            win = buf[:n]
+            if len(win) == n and all(win[2 * k].lower() == seq[k] for k in range(len(seq))) \
+                    and all(win[2 * k + 1] == "<g/>" for k in range(len(seq) - 1)):
+                del buf[:n]
+                yield "".join(win[0::2])
+                break
+        else:
+            yield buf.pop(0)
+
+
 def prepare_tagger_input(tok_path: Path, out_path: Path, lang: str) -> int:
     """Tokeniser output -> TreeTagger input: decode entities, split clitics (glued), protect
     tokens that look like markup. Returns the number of <doc> structures seen."""
     n_docs = 0
     with open(tok_path, encoding="utf-8", errors="replace") as fin, \
             open(out_path, "w", encoding="utf-8", newline="\n") as fout:
-        for line in fin:
+        for line in _rejoin(fin, lang):
             line = line.rstrip("\n").rstrip("\r")
             if not line.strip():
                 continue
@@ -193,6 +231,8 @@ def ske_postprocess(lines, lang: str):
                     glued = False
                     continue
             tag = {"POS": "Z", "PP$": "PPZ", "WP$": "WPZ"}.get(tag, tag)
+            if word == "–":       # en dash (uninorm maps all dashes to it): lemma "-" in SkE
+                lemma = "-"
             if tag == "DT" and word == "an":
                 lemma = "a"
             elif tag == "MD" and word.lower() in ("would", "'d", "’d"):
@@ -220,7 +260,7 @@ def build(paragraphs_per_doc, docs_meta, lang: str, treetagger: Path, unitok: Pa
             sys.exit(f"The tokeniser returned {n} <doc> structures for {len(docs_meta)} documents: "
                      "it must pass XML markup through unchanged")
         print(f"Tagging with TreeTagger ({par.name}) ...", flush=True)
-        run_pipeline([[str(exe), "-token", "-lemma", "-sgml", "-no-unknown", str(par)]],
+        run_pipeline([[str(exe), "-quiet", "-token", "-lemma", "-sgml", "-no-unknown", str(par)]],
                      tmp / "tagger_in.txt", tmp / "tagged.vert")
         with open(tmp / "tagged.vert", encoding="utf-8", errors="replace") as f:
             final = ske_postprocess(f, lang)

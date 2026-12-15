@@ -319,11 +319,11 @@ def test_clitic_split():
 def test_ske_postprocess_english():
     lines = ["<s>", "America\tNP\tAmerica", "<g/>", "'s\tPOS\t's", "our\tPP$\tour", "an\tDT\tan", "An\tDT\tan",
              "would\tMD\twill", "'d\tMD\twill", "2\tCD\t@card@", "V\tCD\t@card@", "Xyz\tNN\t<unknown>",
-             "left\tVVD\tleave|left", "whose\tWP$\twhose", "it\tPP\tit", "<g/>", "'s\tPOS\t's", "</s>"]
+             "left\tVVD\tleave|left", "whose\tWP$\twhose", "it\tPP\tit", "<g/>", "'s\tPOS\t's", "–\t:\t–", "</s>"]
     assert ske_postprocess(lines, "en") == [
         "<s>", "America's\tNPZ\tAmerica", "our\tPPZ\tour", "an\tDT\ta", "An\tDT\tan", "would\tMD\twould",
         "'d\tMD\twould", "2\tCD\t[number]", "V\tCD\t@card@", "Xyz\tNN\tXyz", "left\tVVD\tleave",
-        "whose\tWPZ\twhose", "it\tPP\tit", "<g/>", "'s\tZ\t's", "</s>"]
+        "whose\tWPZ\twhose", "it\tPP\tit", "<g/>", "'s\tZ\t's", "–\t:\t-", "</s>"]
 
 
 def test_ske_postprocess_possessive_needs_glue():
@@ -404,3 +404,30 @@ def test_treetagger_pipeline_requires_tools(tmp_path):
 
 def test_tagsets_module_constants():
     assert set(tagsets.TAGSETS) == set(tagsets.LANGUAGE)
+
+
+# ----------------------------------------------------------------------------- real unitok (optional)
+REAL_UNITOK = os.environ.get("CORPUS_TEST_UNITOK")
+
+
+@pytest.mark.skipif(not REAL_UNITOK or os.name == "nt",
+                    reason="set CORPUS_TEST_UNITOK to an unpacked unitok-4.0 folder to run")
+@pytest.mark.parametrize("lang,text,expected", [
+    ("en", "It's America's idea. We don't know.",
+     ["It", "'s", "America's", "idea", ".", "We", "do", "n't", "know", "."]),
+    ("fr", "Aujourd'hui, l'homme est-il « là » ?",
+     ["Aujourd'hui", ",", "l'", "homme", "est", "-il", '"', "là", '"', "?"]),
+])
+def test_real_unitok(tmp_path, lang, text, expected):
+    """Real unitok 4.0 (uninorm + language config) with the TreeTagger stand-in."""
+    src = tmp_path / "t"
+    src.mkdir()
+    (src / "a.txt").write_text(text + "\n", encoding="utf-8")
+    out = tmp_path / "o" / "index"
+    r = subprocess.run([sys.executable, str(ROOT / "build_corpus.py"), "--input", str(src), "--output", str(out),
+                        "--pipeline", "treetagger", "--language", lang,
+                        "--treetagger", str(FAKE / "treetagger"), "--unitok", REAL_UNITOK],
+                       capture_output=True, text=True, cwd=ROOT)
+    assert r.returncode == 0, r.stderr + r.stdout
+    from app.corpus import Corpus
+    assert _tokens(Corpus(out.parent)) == expected
