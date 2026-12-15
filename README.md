@@ -7,6 +7,8 @@ The corpus is annotated **once**, on your laptop, with spaCy (tokens, lemmas, Pe
 ```
 corpusapp/
 ├── build_corpus.py          # laptop: text files -> index
+├── import_vertical.py       # laptop: Sketch Engine vertical export -> index
+├── annotation/              # vertical reader, TreeTagger pipeline, tag -> UPOS mapping
 ├── build_index_*.{bat,sh}   # one-click index build (Windows / Linux)
 ├── run_*.{bat,sh}           # one-click local start (Windows / Linux)
 ├── requirements-build.txt   # laptop: spaCy + numpy
@@ -89,6 +91,16 @@ uv pip install -r requirements.txt
 CORPUS_DATA=./data uvicorn app.main:app --port 8765
 # open http://localhost:8765
 ```
+
+### Sketch Engine annotation (English, French)
+
+To query a corpus with Sketch Engine's own tokens, tags and lemmas, compile it in Sketch Engine, download it as a vertical file (*Manage corpus › Download › vertical*) and import it:
+
+```bash
+python import_vertical.py --input corpus.vert --data data --name "My corpus (SkE)" [--metadata metadata.csv]
+```
+
+Without Sketch Engine, `build_corpus.py --pipeline treetagger --language en|fr --treetagger DIR --unitok DIR` annotates the texts locally with unitok + TreeTagger and Sketch Engine's documented conventions; this approximates Sketch Engine's English annotation but does not reproduce it. See [docs/sketch-engine.md](docs/sketch-engine.md) for what each option copies or derives, the tag-to-UPOS mapping, known differences and references.
 
 ## 3. Deploy on the NAS
 

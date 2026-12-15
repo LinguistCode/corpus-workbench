@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Stand-in for TreeTagger in tests: a fixed lexicon, word<TAB>tag<TAB>lemma, SGML lines kept.
+Unknown words get NN and <unknown>, as TreeTagger does without -no-unknown."""
+import sys
+
+LEX = {
+    "en": {"It": ("PP", "it"), "it": ("PP", "it"), "'s": ("VBZ", "be"), "America": ("NP", "America"),
+           "nation": ("NN", "nation"), "people": ("NNS", "people"), "an": ("DT", "an"), "An": ("DT", "an"),
+           "a": ("DT", "a"), "idea": ("NN", "idea"), "would": ("MD", "will"), "'d": ("MD", "will"),
+           "we": ("PP", "we"), "We": ("PP", "we"), "have": ("VHP", "have"), "seen": ("VVN", "see"),
+           "our": ("PP$", "our"), "whose": ("WP$", "whose"), "2": ("CD", "@card@"), "V": ("CD", "@card@"),
+           "children": ("NNS", "child"), "Children": ("NNS", "child"), "taxpayers": ("NNS", "taxpayer"), "do": ("VVP", "do"), "n't": ("RB", "not"), "know": ("VV", "know"),
+           "to": ("TO", "to"), "lead": ("VV", "lead"), "that": ("IN/that", "that"), "is": ("VBZ", "be"),
+           "good": ("JJ", "good"), "left": ("VVD", "leave|left"), ".": ("SENT", "."), ",": (",", ","),
+           "!": ("SENT", "!"), "<": ("SYM", "<"), "&": ("CC", "&")},
+    "fr": {"L'": ("DET:ART", "le"), "l'": ("DET:ART", "le"), "homme": ("NOM", "homme"), "a": ("VER:pres", "avoir"),
+           "mangé": ("VER:pper", "manger"), "un": ("DET:ART", "un"), "rôle": ("NOM", "rôle"), "et": ("KON", "et"),
+           "que": ("KON", "que"), "est": ("VER:pres", "être"), ".": ("SENT", ".")},
+}
+lang = "fr" if sys.argv[-1].endswith("french.par") else "en"
+assert sys.argv[1:-1] == ["-token", "-lemma", "-sgml", "-no-unknown"], sys.argv
+sys.stdin.reconfigure(encoding="utf-8")
+sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+prev = None
+for line in sys.stdin:
+    w = line.rstrip("\n")
+    if w.startswith("<") and w.endswith(">"):
+        print(w)
+        continue
+    tag, lemma = LEX[lang].get(w, ("NN", "<unknown>"))
+    if w in ("'s", "'") and prev in ("NN", "NNS", "NP", "NPS", "PP"):
+        tag, lemma = ("POS", "'s") if prev != "PP" else (tag, lemma)
+    prev = tag
+    print(f"{w}\t{tag}\t{lemma}")

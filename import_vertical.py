@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""
+Build a corpus index from vertical files, e.g. a Sketch Engine user corpus exported with
+Manage corpus > Download > vertical. Tokens, tags and lemmas are kept exactly as in the file,
+so queries and counts use Sketch Engine's own tokenisation and annotation.
+
+The `tag` attribute holds the original tag (English TreeTagger tagset with Sketch Engine
+modifications, French TreeTagger or FreeLing tags); `pos` holds Universal POS derived from it
+(see docs/sketch-engine.md), which the app uses for punctuation, numbers and word classes.
+
+Example:
+  python import_vertical.py --input corpus.vert --data data --name "Presidents (SkE)"
+  python import_vertical.py --input exports/ --data data --name "Mon corpus" --metadata meta.csv
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import time
+import unicodedata
+from pathlib import Path
+
+from annotation.index_writer import IndexBuilder
+from annotation.metadata import load_metadata_csv
+from annotation.tagsets import TAGSETS
+from annotation.vertical import VerticalReader, language_of, parse_columns, sniff
+
+VERT_SUFFIXES = {".vert", ".vrt", ".vertical", ".txt", ".tsv"}
+
+
+def slugify(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    s = re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-").lower()
+    return s or "corpus"
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--input", required=True, type=Path,
+                   help="a vertical file, or a folder of them (.vert, .vrt, .vertical, .txt, .tsv)")
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--data", type=Path, help="the app's data folder: the index goes to DATA/corpora/<id>/index")
+    g.add_argument("--output", type=Path, help="exact index folder to create (advanced)")
+    p.add_argument("--id", help="folder name of the corpus inside data/corpora (default: from --name)")
+    p.add_argument("--name", default="My corpus", help="display name of the corpus")
+    p.add_argument("--columns", help="column names in order, comma-separated: word, tag, lemma, lempos, _ "
+                                     "(default: detected; Sketch Engine exports are word,tag,lempos)")
+    p.add_argument("--tagset", choices=("auto",) + TAGSETS, default="auto",
+                   help="tagset of the tag column, used to derive Universal POS (default: detected)")
+    p.add_argument("--metadata", type=Path, help="optional CSV with a `file` column (matched against the "
+                                                  "document's filename or id attribute)")
+    p.add_argument("--folder-attr", help="attribute names for the folder levels of each document's filename, "
+                                         "comma-separated (e.g. president,year)")
+    p.add_argument("--unescape", action="store_true",
+                   help="decode XML entities (&amp; &lt; ...) in tokens; Sketch Engine exports do not need it")
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    a = parse_args(argv)
+    if a.input.is_dir():
+        paths = sorted(p for p in a.input.rglob("*") if p.is_file() and p.suffix.lower() in VERT_SUFFIXES)
+    else:
+        paths = [a.input]
+    if not paths or not all(p.exists() for p in paths):
+        sys.exit(f"No vertical file found at {a.input}")
+    if a.output is None:
+        a.output = a.data / "corpora" / (a.id or slugify(a.name)) / "index"
+
+    sn = sniff(paths)
+    columns = parse_columns(a.columns, sn)
+    tagset = sn["tagset"] if a.tagset == "auto" else a.tagset
+    if "tag" in columns and tagset is None:
+        top = sorted(sn["tags"], key=sn["tags"].get, reverse=True)[:15]
+        sys.exit(f"Could not recognise the tagset (most frequent tags: {' '.join(top)}). "
+                 f"Give it with --tagset ({', '.join(TAGSETS)}).")
+    print(f"Columns: {', '.join(columns)}; tagset: {tagset or '-'}")
+
+    t0 = time.time()
+    csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
+    reader = VerticalReader(columns, tagset, folder_attr=a.folder_attr, csv_meta=csv_meta, unescape=a.unescape)
+    b = reader.build(paths)
+    if not b.n_tokens:
+        sys.exit("No tokens found")
+    r = reader.report
+    if r.bad_lines:
+        print(f"warning: {r.bad_lines:,} line(s) with missing columns or an empty word", file=sys.stderr)
+    if r.lempos_unsplit:
+        print(f"warning: {r.lempos_unsplit:,} lempos value(s) without a -x suffix, kept whole", file=sys.stderr)
+    for ex in r.examples:
+        print(f"  {ex}", file=sys.stderr)
+    if csv_meta:
+        unmatched = sum(1 for d in b.docs_meta if not any(k in csv_meta for k in
+                                                          (d["file"], Path(d["file"]).name, Path(d["file"]).stem)))
+        if unmatched:
+            print(f"warning: {unmatched} document(s) have no row in {a.metadata.name}", file=sys.stderr)
+
+    if (a.output / "meta.json").exists():
+        print(f"Note: replacing the existing index in {a.output} (its subcorpora are kept)")
+    meta = b.write(a.output, {
+        "name": a.name,
+        "model": f"vertical import ({tagset or 'no tags'})",
+        "annotation": "vertical",
+        "tagset": tagset,
+        "language": language_of(tagset),
+        "source_files": [p.name for p in paths],
+        "columns": columns,
+        "hyphenated_words": "kept",
+    })
+    print(f"Corpus id: {a.output.parent.name}")
+    print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences "
+          f"in {time.time() - t0:.0f}s -> {a.output}")
+    return meta
+
+
+if __name__ == "__main__":
+    main()

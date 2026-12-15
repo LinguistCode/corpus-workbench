@@ -1,0 +1,274 @@
+# Sketch Engine tokenisation, tags and lemmas
+
+There are two ways to give a corpus the tokenisation, tags and lemmas of Sketch Engine (SkE):
+
+| | `import_vertical.py` (recommended) | `build_corpus.py --pipeline treetagger` |
+|---|---|---|
+| Source | the corpus exported from SkE as a vertical file | your `.txt` files, annotated on your machine |
+| Tokens, tags, lemmas | **identical** to SkE (copied) | approximation (see §3.4) |
+| Languages | any language SkE annotates | English, French |
+| Needs | a SkE account; the corpus compiled in SkE | TreeTagger and unitok installed locally |
+
+spaCy remains the default of `build_corpus.py`.
+
+## 1. What Sketch Engine uses (checked 2026-12-15)
+
+- **Pipeline.** Normalisation (uninorm), tokenisation (unitok), sentence segmentation, then a
+  language-specific tagger and lemmatiser (Kostka & Medveď 2023).
+- **English.** enTenTen21 and the other current English corpora use the "TreeTagger pipeline
+  version 3.1" ([enTenTen page](https://www.sketchengine.eu/ententen-corpus/)). The tagset is
+  TreeTagger's Penn-based English tagset with SkE modifications
+  ([tagset page](https://www.sketchengine.eu/?p=11808)):
+  - possessive tags `NNZ`, `NNSZ`, `NPZ`, `NPSZ`, `CDZ`, and `Z` for `POS`;
+  - `PPZ` for `PP$` and `WPZ` for `WP$`;
+  - *a*/*an* → lemma *a*, and *would* → lemma *would*.
+
+  The SkE parameter file is not distributed.
+- **French.** frTenTen17, frTenTen20 and frTenTen23 are annotated with **FreeLing** (pipeline v2,
+  then v3), using FreeLing's EAGLES-based positional tags (`NCFS000`, `VMIP3S0`, `Fc`, …). Only
+  frTenTen12 used TreeTagger ([frTenTen page](https://www.sketchengine.eu/frtenten-french-corpus/);
+  [French FreeLing tagset](https://www.sketchengine.eu/french-freeling-part-of-speech-tagset/)).
+- **Export.** User corpora, but not preloaded corpora, can be downloaded as a vertical file with
+  tags and lemmas: *Manage corpus › Download › vertical*
+  ([SkE guide](https://www.sketchengine.eu/?p=13959)).
+
+## 2. Importing a Sketch Engine export
+
+```bash
+python import_vertical.py --input corpus.vert --data data --name "Presidents (SkE)" \
+    [--metadata metadata.csv] [--folder-attr president,year]
+```
+
+### 2.1 Format
+
+Observed in two exports (English, French), 2026-12-15:
+
+- **English token lines.** Three columns: `word`, `tag`, `lempos`.
+- **French token lines.** Eight columns. The first three are again `word`, `tag`, `lempos`; the
+  other five are ignored.
+- **Lempos.** A lempos is a lemma followed by `-` and one letter (`nation-n`, `the-x`,
+  `de+le-i`). The columns and the lempos suffix are detected automatically. `--columns`
+  overrides the detection, for example `--columns word,lemma,tag`.
+- **Structures.**
+  - `<doc>` is the document unit. Its attributes become metadata.
+  - `<archive_file>`: SkE puts one inside `<doc>` for each file of an uploaded `.zip`. In that
+    case each `<archive_file>` is a document, and the outer attributes are kept with a `doc.`
+    prefix.
+  - `<s>` is the sentence unit.
+  - `<g/>` (glue) means no space between two tokens.
+  - `<p>` and `<head>` end a line.
+- **Metadata.** A date in the document's `filename` gives `date` and `year`. `--metadata` and
+  `--folder-attr` work as in `build_corpus.py`, and are matched against `filename` (or `id`).
+
+### 2.2 What is copied, what is derived
+
+| Attribute | Source |
+|---|---|
+| `word`, `tag`, `lemma` | copied verbatim; the lemma is the lempos minus its last `-x` |
+| `lc` | `word.lower()` (Python's Unicode lower-casing) |
+| `pos` | Universal POS derived from `tag` (§4); the app needs it for punctuation, numbers and word classes |
+
+### 2.3 Validation on the English export
+
+The export is `corpus_these_v3.vert`: 177 MB, the three presidents, built 2026-12-15.
+
+- **Size.** 3,326 documents and 10,037,548 tokens: the 1,796 `<doc>` and 1,540 `<archive_file>`
+  structures give 3,326 documents, and every token line is imported. The import takes 24 s.
+- **Sentences.** 574,243, against 574,241 `<s>`. In two places an `<s>` in the export runs across
+  an `</archive_file><archive_file>` boundary, so it spans two speeches. The importer splits it
+  there, because a sentence cannot span documents.
+- **App.** Every API endpoint answers on this index. The pattern analyses give the same counts
+  through the Python path and through the CQL they display (for example *decision* N to-inf:
+  302 and 302).
+
+### 2.4 Points to know
+
+- **Lemma rules are SkE's.**
+  - Lemmas are not lower-cased: *American* JJ → *American*, *I* → *I*.
+  - Unknown words keep their form as lemma.
+  - Tokens containing a digit have the lemma `[number]`. Roman numerals keep TreeTagger's
+    `@card@`.
+- **Possessives are one token.** *America's* is one token tagged `NPZ`, with lemma *America*.
+  A query for the lemma *nation* therefore also finds *nation's*, while `[word="'s"]` finds only
+  clitic *'s* (*it 's*, 86,994 × `VBZ`) and 863 `Z` tokens.
+- **`+` in French lemmas.** FreeLing lemmas of contracted forms contain `+` (*du* → *de+le*). In
+  CQL, `=` is a regular expression, so use `[lemma=="de+le"]` (literal match) or
+  `[lemma="de\+le"]`.
+
+## 3. Local pipeline: unitok + TreeTagger
+
+```bash
+python build_corpus.py --input ~/corpus --data data --name "Corpus (TT)" \
+    --pipeline treetagger --language en --treetagger ~/treetagger --unitok ~/unitok-4.0
+```
+
+### 3.1 Installation (on the laptop; the NAS is not involved)
+
+- **TreeTagger**
+  ([download](https://www.cis.uni-muenchen.de/~schmid/tools/TreeTagger/)): the binary for your
+  system (Linux, Windows, macOS Intel or M1, ARM64) and `english.par` and/or `french.par` in
+  `lib/`. The licence allows research, teaching and evaluation; commercial use needs a licence
+  from the author. The tagger cannot be redistributed, so it is not bundled here.
+- **unitok 4.0** (`unitok-4.0.tar.gz` from [corpus.tools](https://corpus.tools/wiki/Downloads),
+  Mozilla Public License 2.0). The pipeline runs
+  `python uninorm.py | python unitok.py --trim 100 configs/<language>.py`, the usage documented
+  on [corpus.tools](https://corpus.tools/wiki/Unitok). If there is no `configs/french.py`,
+  `configs/other.py` is used and a warning is printed. **The PyPI package named `unitok` is an
+  unrelated project: do not `pip install unitok`.**
+
+### 3.2 Steps
+
+1. Each text becomes `<doc>`, with one `<p>` per non-empty line, as in the spaCy pipeline.
+   `<` and `>` in the text are escaped as entities.
+2. The text goes through `uninorm | unitok`.
+3. Clitics that unitok left attached are split, glued to the previous token:
+   - English: *it's* → *it* *'s*, *don't* → *do* *n't*, *can't* → *ca* *n't*, *taxpayers'* →
+     *taxpayers* *'*.
+   - French: *l'homme* → *l'* *homme*, *qu'il* → *qu'* *il*.
+4. Tagging runs `tree-tagger -token -lemma -sgml -no-unknown <language>.par`.
+5. SkE conventions are applied (table below). For both languages, an unknown lemma becomes the
+   word form, and an ambiguous lemma `a|b` becomes `a`.
+6. A sentence ends after `SENT` and at each paragraph end.
+
+| Rule (English) | Evidence |
+|---|---|
+| noun/number + glued possessive `'s`/`'` tagged `POS` → one token, tag `NNZ`, `NNSZ`, `NPZ`, `NPSZ`, `CDZ`, lemma of the noun | tagset page (tags); in the export, 22,943 such tokens, e.g. *Nation's* NNZ *nation*, *taxpayers'* NNSZ *taxpayer*, *Let's* NPZ *Let* (a TreeTagger NP error merged the same way) |
+| other `POS` → `Z`; `PP$` → `PPZ`; `WP$` → `WPZ` | tagset page (2016 changelog) |
+| lemma of *an* (DT) → *a* | tagset page; in the export, 21,496/21,496 *an* → *a*, but *An* → *an* (324), so the rule is case-sensitive |
+| lemma of *would*, *'d* (MD) → *would* | tagset page; in the export, 13,326 and 4,287 tokens |
+| lemma `@card@`/`@ord@` → `[number]` when the token has a digit | in the export, all 56,487 `[number]` lemmas are on tokens with a digit, and the 15 Roman numerals tagged CD keep `@card@` |
+
+### 3.3 Status of verification
+
+- **Tested here.** The plumbing (markup, files, glue, document order, metadata), the clitic
+  splitting, every post-processing rule and the index. These tests use stand-ins for unitok and
+  TreeTagger (`tests/fake_tools`).
+- **Not tested here.** The real tools: corpus.tools and the TreeTagger site cannot be reached
+  from the build environment.
+- **Unverified assumptions about unitok 4.0.** That it passes the `<doc>`/`<p>` markup through
+  unchanged, and that it marks missing spaces with `<g/>`. If it does not pass the markup through,
+  the build stops with a message rather than producing a misaligned index.
+
+### 3.4 Known differences from SkE
+
+- **English.**
+  - The SkE parameter file was retrained ("updated model", 2020 changelog) and is not public.
+    With the public `english.par`, tags and lemmas therefore differ on some tokens.
+  - In SkE, *to* is `IN` when it is a preposition and `TO` only before an infinitive. The public
+    parameter file tags every *to* `TO`.
+  - The proportion of differing tokens has not been measured. It needs the same texts annotated
+    by both pipelines: compile a sample in SkE, export it, and compare token by token.
+- **French.** SkE's current French corpora use FreeLing, so the TreeTagger French tagset (Stein)
+  is a different tagset (`NOM`, `VER:pres`, `DET:ART`, …), not an approximation of it. For
+  French, the import (§2) is the only way to obtain SkE's tags and lemmas.
+- **Sentence segmentation.** SkE has its own sentence-segmentation step. Here, a sentence ends
+  after `SENT` and at paragraph ends.
+
+## 4. Universal POS derived from the tags (`annotation/tagsets.py`)
+
+UPOS values follow Universal Dependencies (Petrov, Das & McDonald 2012; de Marneffe et al. 2021).
+The mapping uses tags only, with closed-class lemmas and the next tokens for auxiliaries. It is
+therefore an approximation of what a UD annotator would assign.
+
+### English TreeTagger tagset (public and SkE)
+
+| Tags | UPOS |
+|---|---|
+| NN, NNS, NNZ, NNSZ | NOUN |
+| NP, NPS, NPZ, NPSZ | PROPN |
+| VV* | VERB |
+| VB* (*be*) | AUX |
+| VH* (*have*) | AUX before a past participle (VVN, VBN, VHN), up to 3 adverbs, pronouns or EX in between; otherwise VERB |
+| MD | AUX |
+| JJ* | ADJ |
+| RB*, WRB | ADV |
+| DT, PDT | DET |
+| PP, PPZ, PP$, WP, WPZ, WP$, WDT, EX | PRON |
+| IN | ADP |
+| IN/that | SCONJ |
+| RP | ADP |
+| TO, Z, POS | PART |
+| CC | CCONJ |
+| CD, CDZ | NUM |
+| UH | INTJ |
+| SYM, $, # | SYM |
+| SENT and punctuation tags | PUNCT |
+| FW, LS | X |
+
+Departures from the automatic Penn → UPOS table of UD (Zeman 2008):
+
+- MD and *be* are AUX, as in the UD English guidelines ([AUX](https://universaldependencies.org/en/pos/AUX_.html)).
+- PP$ and WDT are PRON, as in UD English (possessive and relative pronouns).
+- Auxiliary *do* cannot be told from main *do* by the tag (both VV), so it is VERB.
+
+### French TreeTagger tagset
+
+| Tags | UPOS |
+|---|---|
+| NOM | NOUN |
+| NAM | PROPN |
+| VER:* | VERB |
+| *être* (VER:*) | AUX |
+| *avoir* (VER:*) | AUX before VER:pper (adverbs and personal pronouns may intervene); otherwise VERB |
+| KON | CCONJ for *et, ou, mais, ni, car, or*; otherwise SCONJ |
+| DET:* | DET |
+| PRO:* | PRON |
+| PRP, PRP:det | ADP |
+| ADJ | ADJ |
+| ADV | ADV |
+| NUM | NUM |
+| INT | INTJ |
+| PUN, PUN:cit, SENT | PUNCT |
+| SYM | SYM |
+| ABR | X |
+
+*donc* is not in the CCONJ list: UD French treats it as an adverb.
+
+### French FreeLing tagset (positional; first letter, then type)
+
+| Tags | UPOS |
+|---|---|
+| NC | NOUN |
+| NP | PROPN |
+| VM | VERB |
+| VS (*être*) | AUX |
+| VA (*avoir*) | AUX before a participle (V?P), otherwise VERB, because FreeLing tags main-verb *avoir* VA too (*a un rôle*) |
+| A | ADJ |
+| R | ADV |
+| D | DET |
+| P | PRON |
+| S (also SP+D, SP+DA, SP+PR) | ADP |
+| CC | CCONJ |
+| CS | SCONJ |
+| Z, W (dates) | NUM |
+| I | INTJ |
+| Ft (%), Fz | SYM |
+| other F* | PUNCT |
+
+## 5. Effects in the app
+
+- **Corpus information.** It shows the tagset and the language.
+- **Pattern profile (Hunston & Francis 2000) and shell-noun patterns (Schmid 2000).** These are
+  defined for English. On a corpus with `tagset: tt-en` they use the TreeTagger equivalents of
+  the Penn tags they need:
+  - *that* as subordinator `IN/that|WDT`;
+  - base-form verbs `VB|VH|VV`;
+  - *-ing* forms `VBG|VHG|VVG`.
+
+  On a French corpus they return an error instead of counts that would be meaningless.
+- **Counting units.** "Words" excludes PUNCT and SYM. Possessives are one token in SkE corpora,
+  so token and word counts are slightly lower than with spaCy's tokenisation of the same texts.
+
+## References
+
+- de Marneffe, M.-C., Manning, C. D., Nivre, J. & Zeman, D. (2021). Universal Dependencies. *Computational Linguistics*, 47(2), 255–308.
+- Hunston, S. & Francis, G. (2000). *Pattern Grammar: A Corpus-Driven Approach to the Lexical Grammar of English*. Amsterdam: John Benjamins.
+- Kilgarriff, A., Baisa, V., Bušta, J., Jakubíček, M., Kovář, V., Michelfeit, J., Rychlý, P. & Suchomel, V. (2014). The Sketch Engine: ten years on. *Lexicography*, 1(1), 7–36.
+- Kostka, M. & Medveď, M. (2023). *Sketch Engine pre-processing pipelines: towards on-the-fly tokenization of user queries*. Presentation, eLex 2023, Brno. https://elex.link/elex2023/wp-content/uploads/14_00-Sketch-Engine-pre-processing-pipelines-towards-on-the-fly-tokenization-of-user-queries.pdf
+- Michelfeit, J., Pomikálek, J. & Suchomel, V. (2014). Text tokenisation using unitok. In A. Horák & P. Rychlý (Eds.), *Proceedings of Recent Advances in Slavonic Natural Language Processing, RASLAN 2014* (pp. 71–75). Brno.
+- Padró, L. & Stanilovsky, E. (2012). FreeLing 3.0: Towards wider multilinguality. In *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC 2012)* (pp. 2473–2479). Istanbul: ELRA.
+- Petrov, S., Das, D. & McDonald, R. (2012). A universal part-of-speech tagset. In *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC 2012)* (pp. 2089–2096). Istanbul: ELRA.
+- Schmid, H. (1994). Probabilistic part-of-speech tagging using decision trees. In *Proceedings of the International Conference on New Methods in Language Processing* (pp. 44–49). Manchester.
+- Schmid, H. (1995). Improvements in part-of-speech tagging with an application to German. In *Proceedings of the ACL SIGDAT-Workshop* (pp. 47–50). Dublin.
+- Schmid, H.-J. (2000). *English Abstract Nouns as Conceptual Shells: From Corpus to Cognition*. Berlin: Mouton de Gruyter.
+- Zeman, D. (2008). Reusable tagset conversion using tagset drivers. In *Proceedings of the Sixth International Conference on Language Resources and Evaluation (LREC 2008)* (pp. 213–218). Marrakech: ELRA.

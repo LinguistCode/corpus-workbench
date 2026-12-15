@@ -11,8 +11,11 @@ this order (later wins):
      column holding the file name (with or without .txt, or the path relative
      to --input). A `date` column (YYYY-MM-DD) also sets `year`.
 
-Tokenisation, lemmatisation and tagging use spaCy. Run this on a fast machine
-(your laptop), then copy the output folder to the NAS.
+Tokenisation, lemmatisation and tagging use spaCy by default. With --pipeline treetagger
+they use unitok + TreeTagger with Sketch Engine's conventions instead (English or French; see
+docs/sketch-engine.md). To use Sketch Engine's own annotation, export the corpus from Sketch
+Engine as a vertical file and run import_vertical.py. Run this on a fast machine (your laptop),
+then copy the output folder to the NAS.
 
 Example:
   python build_corpus.py --input ~/corpus --output ./data/index \
@@ -54,6 +57,11 @@ def parse_args():
     p.add_argument("--n-process", type=int, default=1, help="spaCy worker processes")
     p.add_argument("--batch-size", type=int, default=256)
     p.add_argument("--name", default="My corpus", help="display name of the corpus")
+    p.add_argument("--pipeline", choices=("spacy", "treetagger"), default="spacy",
+                   help="annotation: spaCy (default) or unitok + TreeTagger with Sketch Engine's conventions")
+    p.add_argument("--language", choices=("en", "fr"), default="en", help="language for --pipeline treetagger")
+    p.add_argument("--treetagger", type=Path, help="TreeTagger folder (with bin/ and lib/), for --pipeline treetagger")
+    p.add_argument("--unitok", type=Path, help="unitok folder (with unitok.py and configs/), for --pipeline treetagger")
     p.add_argument("--split-hyphens", action="store_true",
                    help="split hyphenated words (God-fearing -> God - fearing) as spaCy does by default. "
                         "Without this option they stay one token, as in Sketch Engine.")
@@ -126,10 +134,14 @@ def read_paragraphs(path: Path) -> list[str]:
 
 def main():
     a = parse_args()
-    try:
-        import spacy
-    except ImportError:
-        sys.exit("spaCy is not installed: pip install -r requirements-build.txt")
+    if a.pipeline == "treetagger":
+        if not a.treetagger or not a.unitok:
+            sys.exit("--pipeline treetagger needs --treetagger DIR and --unitok DIR")
+    else:
+        try:
+            import spacy
+        except ImportError:
+            sys.exit("spaCy is not installed: pip install -r requirements-build.txt")
 
     if a.output is None:
         a.output = a.data / "corpora" / (a.id or slugify(a.name)) / "index"
@@ -144,6 +156,9 @@ def main():
         unmatched = sum(1 for d in docs_meta if not any(k in csv_meta for k in (d["file"], Path(d["file"]).name, Path(d["file"]).stem)))
         if unmatched:
             print(f"warning: {unmatched} file(s) have no row in {a.metadata.name}", file=sys.stderr)
+
+    if a.pipeline == "treetagger":
+        return build_treetagger(a, files, docs_meta)
 
     nlp = spacy.load(a.model, exclude=["parser", "ner"])
     if "senter" in nlp.disabled:
@@ -237,6 +252,15 @@ def main():
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {len(files)} documents, {len(ws):,} tokens, {sent_id + 1:,} sentences "
           f"in {time.time() - t0:.0f}s -> {out}")
+
+
+def build_treetagger(a, files, docs_meta):
+    from annotation.treetagger import build
+    b, extra = build([read_paragraphs(p) for p in files], docs_meta, a.language, a.treetagger, a.unitok)
+    meta = b.write(a.output, {"name": a.name, **extra})
+    print(f"Corpus id: {a.output.parent.name}")
+    print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences -> {a.output}")
+    return meta
 
 
 if __name__ == "__main__":

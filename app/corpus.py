@@ -199,6 +199,8 @@ class Corpus:
             "sizes": sizes,
             "built": self.meta.get("built"),
             "model": self.meta.get("model"),
+            "tagset": self.meta.get("tagset"),
+            "language": self.meta.get("language"),
             "subcorpora": self.list_subcorpora(),
             "excluded": {"docs": int(self.excluded.sum()), "tokens": int(self.doc_len[self.excluded].sum()),
                          "units": {u: int(v[self.excluded].sum()) for u, v in self.unit_doc.items()}},
@@ -208,12 +210,34 @@ class Corpus:
     # ------------------------------------------------------------------ patterns
     WH = {"whether", "if", "why", "how", "what", "when", "where", "who", "whom", "which"}
     NODE_POS = {"NOUN": "N", "VERB": "V", "ADJ": "ADJ", "PROPN": "N", "AUX": "V"}
+    # Tags that the English pattern analyses rely on, by tagset: Penn Treebank (spaCy) and the
+    # English TreeTagger tagset (Sketch Engine), where "that" as a subordinator is IN/that and
+    # base-form verbs are VB (be), VH (have) and VV (other verbs).
+    PATTERN_TAGS = {
+        "penn": {"that": ("IN", "WDT"), "base": ("VB",), "ing": ("VBG",)},
+        "tt-en": {"that": ("IN/that", "WDT"), "base": ("VB", "VH", "VV"), "ing": ("VBG", "VHG", "VVG")},
+    }
+
+    def _pattern_tags(self):
+        """Tag classes for the English pattern analyses; refuses corpora in other languages."""
+        lang = self.meta.get("language") or "en"
+        if lang != "en":
+            raise ValueError("Pattern analyses are defined for English only "
+                             f"(this corpus is annotated as {lang!r})")
+        pt = self.PATTERN_TAGS["tt-en" if self.meta.get("tagset") == "tt-en" else "penn"]
+        return {k: (set(v), "|".join(v)) for k, v in pt.items()}
+
+    def _pattern_cql(self, tmpl):
+        pt = self._pattern_tags()
+        return tmpl.replace("%THAT%", pt["that"][1]).replace("%BASE%", pt["base"][1]).replace("%ING%", pt["ing"][1])
 
     def _pattern_of(self, p, end, sent_id):
         """Hunston & Francis-style label for what follows a node ending at p (exclusive), and the CQL
         of that continuation. Up to two adverbs are skipped."""
         lc, pos, tag = self._lex["lc"], self._lex["pos"], self._lex["tag"]
         L, P_, T = self._cols["lc"], self._cols["pos"], self._cols["tag"]
+        pt = self._pattern_tags()
+        THAT, BASE, ING = pt["that"], pt["base"], pt["ing"]
         q = p
         skipped = 0
         while q < end and skipped < 2 and pos[P_[q]] == "ADV" and lc[L[q]] not in self.WH and lc[L[q]] != "not" \
@@ -224,21 +248,22 @@ class Corpus:
         if q >= end or self.sent[q] != sent_id:
             return "(end)", None
         w, ps, tg = lc[L[q]], pos[P_[q]], tag[T[q]]
-        if w == "that" and tg in ("IN", "WDT"):
-            return "that", adv + '[lc="that" & tag="IN|WDT"]'
+        if w == "that" and tg in THAT[0]:
+            return "that", adv + f'[lc="that" & tag="{THAT[1]}"]'
         if w in self.WH:
             return "wh", adv + '[lc="whether|if|why|how|what|when|where|who|whom|which"]'
-        if w == "to" and q + 1 < end and self.sent[q + 1] == sent_id and tag[T[q + 1]] == "VB":
-            return "to-inf", adv + '[lc="to"] [tag="VB"]'
-        if tg == "VBG":
-            return "-ing", adv + '[tag="VBG"]'
+        if w == "to" and q + 1 < end and self.sent[q + 1] == sent_id and tag[T[q + 1]] in BASE[0]:
+            return "to-inf", adv + f'[lc="to"] [tag="{BASE[1]}"]'
+        if tg in ING[0]:
+            return "-ing", adv + f'[tag="{ING[1]}"]'
         if ps == "ADP" or (w == "to"):
             ww = w.replace('"', '')
-            return f"{ww} n", adv + (f'[lc=="{ww}"] [tag!="VB"]' if ww == "to" else f'[lc=="{ww}"]')
+            return f"{ww} n", adv + (f'[lc=="{ww}"] [tag!="{BASE[1]}"]' if ww == "to" else f'[lc=="{ww}"]')
         if ps in ("NOUN", "PROPN", "PRON", "DET", "NUM", "ADJ"):
-            return "n", adv + '[pos="NOUN|PROPN|PRON|DET|NUM|ADJ" & tag!="VBG" & lc!="whether|if|why|how|what|when|where|who|whom|which" & !(lc="that" & tag="IN|WDT")]'
+            return "n", adv + (f'[pos="NOUN|PROPN|PRON|DET|NUM|ADJ" & tag!="{ING[1]}" & lc!="whether|if|why|how|what|when|where|who|whom|which" '
+                               f'& !(lc="that" & tag="{THAT[1]}")]')
         if ps in ("VERB", "AUX"):
-            return "+ verb", adv + '[pos="VERB|AUX" & tag!="VBG"]'
+            return "+ verb", adv + f'[pos="VERB|AUX" & tag!="{ING[1]}"]'
         if ps == "PUNCT" or ps == "CCONJ":
             return "(end)", None
         return f"other ({ps})", None
@@ -249,6 +274,7 @@ class Corpus:
         lemma = lemma.strip()
         if not lemma:
             raise ValueError("Type a lemma")
+        self._pattern_tags()
         node_q = f'[lemma=="{lemma.replace(chr(34), "")}"%c]'
         s, e = self.hits(node_q, sid)
         if not len(s):
@@ -303,13 +329,13 @@ class Corpus:
         return out
 
     SHELL_PATTERNS = [
-        ("N-cl (that)", "N-cl", 'NODE [lc="that" & tag="IN|WDT"]', "the fear that …"),
-        ("N-cl (to)", "N-cl", 'NODE [lc="to"] [tag="VB"]', "the decision to …"),
+        ("N-cl (that)", "N-cl", 'NODE [lc="that" & tag="%THAT%"]', "the fear that …"),
+        ("N-cl (to)", "N-cl", 'NODE [lc="to"] [tag="%BASE%"]', "the decision to …"),
         ("N-cl (wh)", "N-cl", 'NODE [lc="whether|if|why|how|what|when|where|who"]', "the question whether …"),
         ("N-be-cl", "N-be-cl", 'NODE [lemma="be"] [pos="ADV|PART"]{0,2} [lc="that|to|whether|why|how|what|when|where"]',
          "the fear is that …"),
-        ("th-N", "th-N", '[lc="this|that|these|those|such" & tag!="IN|WDT"] [pos="ADJ|ADV"]{0,2} NODE', "this fear …"),
-        ("th-be-N", "th-be-N", '[lc="this|that|these|those|it" & tag!="IN|WDT"] [lemma="be"] [pos="ADV|PART"]{0,2} '
+        ("th-N", "th-N", '[lc="this|that|these|those|such" & tag!="%THAT%"] [pos="ADJ|ADV"]{0,2} NODE', "this fear …"),
+        ("th-be-N", "th-be-N", '[lc="this|that|these|those|it" & tag!="%THAT%"] [lemma="be"] [pos="ADV|PART"]{0,2} '
          '[pos="DET|PRON" & lc!="no"]? [pos="ADJ|ADV"]{0,2} NODE', "this is the fear …"),
     ]
 
@@ -318,6 +344,7 @@ class Corpus:
         nouns = [n.strip().replace('"', "") for n in nouns if n.strip()]
         if not nouns:
             raise ValueError("Type one or more noun lemmas")
+        self._pattern_tags()
         dm = self.doc_mask(sid)
         grp = self._doc_groups(dm, group_attr, None, max_groups=40) if group_attr else []
         gi = np.full(self.n_docs, -1)
@@ -332,7 +359,7 @@ class Corpus:
             nall = int(len(s_all))
             g_all = np.bincount(gi[self.doc_id[s_all]][gi[self.doc_id[s_all]] >= 0], minlength=len(grp)) if grp else []
             for label, family, tmpl, example in self.SHELL_PATTERNS:
-                cql = tmpl.replace("NODE", node) + " within s"
+                cql = self._pattern_cql(tmpl).replace("NODE", node) + " within s"
                 s, _ = self.hits(cql, sid)
                 r = {"noun": noun, "pattern": label, "family": family, "example": example, "cql": cql, "n": int(len(s)),
                      "noun_total": nall, "pct_noun": len(s) / nall if nall else None,
