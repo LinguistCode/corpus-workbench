@@ -52,6 +52,15 @@ def test_association_measures():
     assert r["ll"][0] == approx(g2, rel=1e-6)
 
 
+def test_association_ll_undefined_when_the_table_has_a_negative_cell():
+    # f_AB counts window positions: it can exceed f_A (collocate twice around one node) or f_B
+    # (one collocate token in the windows of two nodes). G² of such a "table" is not defined.
+    r = stats.association([12, 30, 5], 10, [40, 20, 5], 1000)
+    assert np.isnan(r["ll"][0]) and np.isnan(r["ll"][1])       # f_AB > f_A; f_AB > f_A and > f_B
+    assert np.isfinite(r["ll"][2])                               # f_AB = f_B: boundary, still a valid table
+    assert np.isfinite(r["mi"]).all() and np.isfinite(r["logdice"]).all()
+
+
 # --------------------------------------------------------------------------- frequency
 def test_goodness_of_fit_matches_scipy():
     obs, sizes = [30, 10, 25], [1000, 800, 1200]
@@ -129,6 +138,28 @@ def test_bootstrap_pair_symmetry():
     ra, rb = rng.normal(1.0, 0.1, 2000), rng.normal(1.0, 0.1, 2000)
     assert stats.bootstrap_pair(ra, rb)["boot_p"] > 0.05
     assert stats.bootstrap_pair(ra + 1, rb)["boot_p"] < 0.01
+    assert stats.bootstrap_pair(ra, rb)["boot_p"] == approx(stats.bootstrap_pair(rb, ra)["boot_p"])
+
+
+def test_bootstrap_pair_follows_lijffijt_et_al_2016():
+    # Lijffijt et al. (2016: eqs 5-7): P = mean H(r_A - r_B), H = 1 / 0.5 / 0 (mid-P);
+    # p = 2 min(P, 1 - P); reported p* = (p N + 1) / (N + 1)
+    ra = np.array([5, 5, 5, 5, 5, 5, 5, 5, 2, 1.0])
+    rb = np.array([1, 1, 1, 1, 1, 1, 1, 1, 2, 3.0])           # 8 greater, 1 tie, 1 smaller
+    P = (8 + 0.5) / 10
+    assert stats.bootstrap_pair(ra, rb)["boot_p"] == approx((2 * min(P, 1 - P) * 10 + 1) / 11)
+    assert stats.bootstrap_pair(ra[:8], rb[:8])["boot_p"] == approx(1 / 9)    # smallest possible value
+    same = np.ones(50)
+    assert stats.bootstrap_pair(same, same)["boot_p"] == approx(1.0)         # all ties: P = 0.5
+
+
+def test_bootstrap_pair_ci_with_zero_frequencies():
+    ra = np.full(100, 2.0)
+    rb = np.r_[np.zeros(10), np.full(90, 1.0)]                 # 10% of the replicates have no hit in B
+    r = stats.bootstrap_pair(ra, rb)
+    assert r["boot_lr_lo"] == approx(1.0)
+    assert r["boot_lr_hi"] is None                              # upper bound: +infinity
+    assert stats.bootstrap_pair(np.zeros(20), np.zeros(20))["boot_lr_lo"] is None
 
 
 # --------------------------------------------------------------------------- time
@@ -140,6 +171,27 @@ def test_lowess_reproduces_a_line_and_resists_an_outlier():
     y2[10] += 100
     fit = stats.lowess(x, y2)
     assert abs(fit[9] - y[9]) < 1.0                                 # robustness iterations (Cleveland 1979)
+
+
+def test_lowess_matches_statsmodels():
+    # Reference values from statsmodels 0.14 (nonparametric.lowess, frac = 0.5, delta = 0), an independent
+    # implementation of Cleveland (1979). Here the window holds frac·n = 10 points in both programs.
+    x = np.arange(20.0)
+    y = np.array([3.1, 2.4, 4.0, 3.6, 5.2, 4.9, 6.3, 5.8, 7.5, 7.1, 15.0, 8.4, 9.6, 9.1, 10.7, 10.2, 11.9, 11.3, 12.8, 12.6])
+    no_rob = [2.591912, 3.112657, 3.634466, 4.156464, 4.68629, 5.26552, 5.96407, 6.95163, 7.892787, 8.63721,
+              9.209276, 9.730874, 10.079956, 10.239075, 10.346991, 10.749547, 11.277101, 11.802167, 12.325838, 12.849377]
+    rob2 = [2.61107, 3.128681, 3.647582, 4.166929, 4.694014, 5.270915, 5.827624, 6.36576, 6.896513, 7.459101,
+            8.001219, 8.551679, 9.085969, 9.658358, 10.209976, 10.751139, 11.27634, 11.798911, 12.32013, 12.841313]
+    assert stats.lowess(x, y, 0.5, iters=0) == approx(no_rob, abs=1e-4)
+    assert stats.lowess(x, y, 0.5, iters=2) == approx(rob2, abs=1e-4)
+
+
+def test_trend_and_spearman_constant_series():
+    # tau and rho are undefined for a constant series: None (JSON has no NaN), not an exception
+    x = np.arange(6.0)
+    r = stats.trend(x, np.zeros(6))
+    assert r["tau"] is None and r["slope"] == 0.0
+    assert stats.spearman(x, np.ones(6))["rho"] is None
 
 
 def test_trend_and_spearman_match_scipy():
@@ -165,6 +217,10 @@ def test_uber():
 def test_wilson_interval():
     lo, hi = stats.wilson(5, 10)
     assert (float(lo), float(hi)) == (approx(0.2366, abs=1e-4), approx(0.7634, abs=1e-4))
+    # Newcombe (1998): worked examples for the score interval without continuity correction
+    for k, n, l, h in [(81, 263, 0.2553, 0.3662), (15, 148, 0.0624, 0.1605), (0, 20, 0.0, 0.1611), (1, 29, 0.0061, 0.1718)]:
+        lo, hi = stats.wilson(k, n)
+        assert (float(lo), float(hi)) == (approx(l, abs=5e-5), approx(h, abs=5e-5))
 
 
 def test_crosstab_matches_scipy():
@@ -201,6 +257,16 @@ def test_cochran_armitage_equals_n_r_squared():
     res = stats.cochran_armitage(k, n, s)
     assert res["z"] ** 2 == approx(n.sum() * r ** 2)
     assert res["z"] > 0
+
+
+def test_cochran_armitage_malformation_data():
+    # Graubard & Korn (1987): malformation by maternal alcohol consumption (0, <1, 1-2, 3-5, >=6 drinks a day),
+    # midpoint scores 0, 0.5, 1.5, 4, 7. Agresti (2013) reports the linear-trend statistic M² = (N-1) r² = 6.57.
+    k = np.array([48, 38, 5, 1, 1])
+    n = np.array([17066, 14464, 788, 126, 37]) + k
+    res = stats.cochran_armitage(k, n, [0, 0.5, 1.5, 4.0, 7.0])
+    assert res["z"] ** 2 * (n.sum() - 1) / n.sum() == approx(6.57, abs=5e-3)
+    assert res["p"] == approx(2 * st.norm.sf(res["z"]))
 
 
 def test_agreement_krippendorff_binary_example():

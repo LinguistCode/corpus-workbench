@@ -536,10 +536,10 @@ async function runColl() {
       { key: "left", label: "L", num: true, fmt: r => fmtInt(r.left) },
       { key: "right", label: "R", num: true, fmt: r => fmtInt(r.right) },
       { key: "logdice", label: "logDice", num: true, fmt: r => fmtNum(r.logdice, 2), title: "Rychlý (2008); max 14" },
-      { key: "mi", label: "MI", num: true, fmt: r => fmtNum(r.mi, 2), title: "Church & Hanks (1990)" },
-      { key: "mi3", label: "MI3", num: true, fmt: r => fmtNum(r.mi3, 2) },
-      { key: "t", label: "T-score", num: true, fmt: r => fmtNum(r.t, 2) },
-      { key: "ll", label: "Log-likelihood", num: true, fmt: r => fmtNum(r.ll, 1), title: "Dunning (1993)" },
+      { key: "mi", label: "MI", num: true, fmt: r => fmtNum(r.mi, 2), title: "Church & Hanks (1990); expected frequency f_A·f_B/N as in Sketch Engine (no window-span factor)" },
+      { key: "mi3", label: "MI3", num: true, fmt: r => fmtNum(r.mi3, 2), title: "Daille (1994)" },
+      { key: "t", label: "T-score", num: true, fmt: r => fmtNum(r.t, 2), title: "Church, Gale, Hanks & Hindle (1991)" },
+      { key: "ll", label: "Log-likelihood", num: true, fmt: r => fmtNum(r.ll, 1), title: "Dunning (1993). – = undefined: the co-occurrences exceed the frequency of the node or of the collocate, so the 2×2 table has a negative cell" },
     ];
     renderTable("c-table", cols, res.rows, { empty: "No collocates above the thresholds" });
     $("#c-csv").disabled = !res.rows.length;
@@ -982,7 +982,7 @@ function renderCmp(res) {
       el("td", { class: "num sep" }, fmtNum(r.ll, 2)), pcell(r.ll_p_adj), el("td", { class: "num" }, ci(r.lr, r.lr_lo, r.lr_hi)),
       el("td", { class: "num sep" }, fmtNum(r.mw_u, 0)), pcell(r.mw_p_adj), el("td", { class: "num" }, fmtNum(r.r_rb, 2)),
       pcell(r.welch_p_adj), el("td", { class: "num" }, fmtNum(r.cohen_d, 2)), el("td", { class: "num" }, fmtNum(r.mean_a - r.mean_b, 1)),
-      boot ? el("td", { class: "num" }, `[${fmtNum(r.boot_lr_lo, 2)}, ${fmtNum(r.boot_lr_hi, 2)}]`) : null,
+      boot ? el("td", { class: "num" }, `[${fmtNum(r.boot_lr_lo ?? -Infinity, 2)}, ${fmtNum(r.boot_lr_hi ?? Infinity, 2)}]`) : null,
       boot ? pcell(r.boot_p_adj) : null))));
   S.cmpRes = res;
   $("#cmp-csv").disabled = false;
@@ -1225,8 +1225,8 @@ function renderTime(res) {
   const tr = res.trend;
   const unitT = res.granularity === "month" || res.granularity === "quarter" ? "year" : (res.time_attr === "date" ? "year" : res.time_attr);
   if (tr) {
-    card(`Kendall's τ (periods, n = ${tr.n})`, `τ = ${fmtNum(tr.tau, 2)} · p = ${fmtP(tr.tau_p)}`, "Monotonic trend of the per-period frequency (Mann-Kendall test).");
-    card("Theil-Sen slope", `${fmtNum(tr.slope, 2)} pm per ${unitT} [${fmtNum(tr.slope_lo, 2)}, ${fmtNum(tr.slope_hi, 2)}]`, "Median of pairwise slopes, with a 95% confidence interval (Sen 1968).");
+    card(`Kendall's τ (periods, n = ${tr.n})`, `τ = ${fmtNum(tr.tau, 2)} · p = ${fmtP(tr.tau_p)}`, "Monotonic trend of the per-period frequency (Mann-Kendall test: Mann 1945; Kendall 1938).");
+    card("Theil-Sen slope", `${fmtNum(tr.slope, 2)} pm per ${unitT} [${fmtNum(tr.slope_lo, 2)}, ${fmtNum(tr.slope_hi, 2)}]`, "Median of pairwise slopes (Theil 1950; Sen 1968), with a 95% confidence interval.");
   }
   const sp = res.spearman_docs;
   if (sp) card(`Spearman ρ (documents, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, "Text level: date of each document vs its frequency per million.");

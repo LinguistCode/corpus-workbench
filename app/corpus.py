@@ -44,6 +44,12 @@ def _narrow(col: np.ndarray, n_types: int) -> np.ndarray:
     return col
 
 
+def _fin(x):
+    """float, or None for NaN / infinity (undefined statistics; JSON has no NaN)."""
+    x = float(x)
+    return x if np.isfinite(x) else None
+
+
 def _num(v):
     try:
         return float(v)
@@ -1173,7 +1179,7 @@ class Corpus:
             i = cand[j]
             rows.append({"item": lex[i], "f_ab": int(f_ab[i]), "f_b": int(f_b[i]),
                          "left": int(lcount[i]), "right": int(rcount[i]),
-                         **{k: float(v[j]) for k, v in st.items()}})
+                         **{k: _fin(v[j]) for k, v in st.items()}})
         return {"f_a": int(f_a), "n": n, "rows": rows, "attr": attr}
 
     # ------------------------------------------------------------------ keywords
@@ -1327,7 +1333,9 @@ class Corpus:
         if direction == "negative":
             order = j[np.argsort(key if sort in ("ll", "log_ratio", "pct_diff", "simple_maths") else -key, kind="stable")]
         elif direction == "both":
-            order = j[np.argsort(-np.abs(key), kind="stable")]
+            # simple maths is a ratio (1 = no difference): distance from 1 on a log scale
+            mag = np.abs(np.log(key)) if sort == "simple_maths" else np.abs(key)
+            order = j[np.argsort(-mag, kind="stable")]
         else:
             order = j[np.argsort(-key, kind="stable")]
         order = order[:limit]
@@ -1405,7 +1413,9 @@ class Corpus:
         if direction == "negative":
             order = j[np.argsort(key if sort in ("ll", "log_ratio", "pct_diff", "simple_maths") else -key, kind="stable")]
         elif direction == "both":
-            order = j[np.argsort(-np.abs(key), kind="stable")]
+            # simple maths is a ratio (1 = no difference): distance from 1 on a log scale
+            mag = np.abs(np.log(key)) if sort == "simple_maths" else np.abs(key)
+            order = j[np.argsort(-mag, kind="stable")]
         else:
             order = j[np.argsort(-key, kind="stable")]
         order = order[:limit]
@@ -1756,6 +1766,7 @@ class Corpus:
                     st = stats.association(fab[cand], len(ps), fb[cand], n)
                     sc = np.nan_to_num(st.get(stat, st["logdice"]), nan=-np.inf)
                     order = np.argsort(-sc, kind="stable")[:top_n]
+                    order = order[np.isfinite(sc[order])]       # undefined scores are not ranked
                     info["collocates"] = [{"item": lex[cand[j]], "f_ab": int(fab[cand[j]]), "score": float(sc[j])}
                                           for j in order]
             periods.append(info)
@@ -1903,8 +1914,8 @@ class Corpus:
                 fab = int(g["fab"][i])
                 rows[j]["groups"].append({
                     "f_ab": fab, "left": int(g["lc"][i]), "right": int(g["rc"][i]), "f_b": int(g["fb"][i]),
-                    "score": float(st[sort][j]) if st is not None and fab > 0 else None,
-                    "logdice": float(st["logdice"][j]) if st is not None and fab > 0 else None,
+                    "score": _fin(st[sort][j]) if st is not None and fab > 0 else None,
+                    "logdice": _fin(st["logdice"][j]) if st is not None and fab > 0 else None,
                     "ll": float(k["ll"][j]) if k is not None else None,
                     "p": float(k["p"][j]) if k is not None else None,
                     "log_ratio": float(k["log_ratio"][j]) if k is not None else None,
@@ -1919,7 +1930,7 @@ class Corpus:
             present = [g["f_ab"] >= max(1, min_fab) for g in r["groups"]]
             r["shared"] = int(sum(present))
             sc = [g["score"] if g["score"] is not None else -np.inf for g in r["groups"]]
-            r["max_score"] = float(max(sc))
-        rows.sort(key=lambda r: -r["max_score"])
+            r["max_score"] = _fin(max(sc))
+        rows.sort(key=lambda r: np.inf if r["max_score"] is None else -r["max_score"])
         return {"groups": [{"label": g["label"], "f_a": g["f_a"], "n": g["n"], "window": g["w"]} for g in G],
                 "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n}

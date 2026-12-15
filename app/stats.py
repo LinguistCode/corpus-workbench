@@ -19,6 +19,12 @@ References
   information, and lexicography. Computational Linguistics 16(1), 22-29.
 - Rychly, P. (2008). A lexicographer-friendly association score. In
   Proceedings of RASLAN 2008, 6-9.
+- Church, K., Gale, W., Hanks, P. & Hindle, D. (1991). Using statistics in lexical
+  analysis. In U. Zernik (ed.), Lexical Acquisition, 115-164. Hillsdale, NJ: Erlbaum.
+- Daille, B. (1994). Approche mixte pour l'extraction automatique de terminologie :
+  statistiques lexicales et filtres linguistiques. Doctoral thesis, Universite Paris 7.  (MI3)
+- Evert, S. (2008). Corpora and collocations. In A. Ludeling & M. Kyto (eds), Corpus
+  Linguistics: An International Handbook, vol. 2, 1212-1248. Berlin: Mouton de Gruyter.
 - Gries, S. Th. (2008). Dispersions and adjusted frequencies in corpora.
   International Journal of Corpus Linguistics 13(4), 403-437.
 - Lijffijt, J. & Gries, S. Th. (2012). Correction to Stefan Th. Gries'
@@ -29,6 +35,12 @@ from __future__ import annotations
 
 import numpy as np
 from scipy.stats import chi2
+
+
+def _fin(x):
+    """float, or None when undefined (NaN or infinite: JSON has neither)."""
+    x = float(x)
+    return x if np.isfinite(x) else None
 
 
 def _xlogx(x):
@@ -81,7 +93,13 @@ def keyness(a, b, c, d, sm_n=1.0):
 
 # --------------------------------------------------------------------- collocations
 def association(f_ab, f_a, f_b, n):
-    """Sketch Engine definitions: f_a node freq, f_b collocate freq, f_ab co-occurrences."""
+    """Sketch Engine definitions: f_a node freq, f_b collocate freq, f_ab co-occurrences.
+    T-score (Church et al. 1991), MI (Church & Hanks 1990), MI3, logDice (Rychly 2008) and the
+    log-likelihood G² of the 2×2 table [[f_ab, f_a - f_ab], [f_b - f_ab, n - f_a - f_b + f_ab]]
+    (Dunning 1993). As in Sketch Engine, the expected co-occurrence frequency is f_a f_b / n, without
+    the factor for the window span of Evert (2008). f_ab counts window positions, so it can exceed
+    f_a (a collocate seen more than once around the same node) or f_b (one collocate token in the
+    windows of several nodes): the 2×2 table then has a negative cell and G² is undefined (NaN)."""
     f_ab = np.asarray(f_ab, float)
     f_b = np.asarray(f_b, float)
     f_a = float(f_a)
@@ -94,6 +112,8 @@ def association(f_ab, f_a, f_b, n):
     ll = 2 * (_xlogx(f_ab) + _xlogx(f_a - f_ab) + _xlogx(f_b - f_ab) + _xlogx(n)
               + _xlogx(n + f_ab - f_a - f_b) - _xlogx(f_a) - _xlogx(f_b)
               - _xlogx(n - f_a) - _xlogx(n - f_b))
+    valid = (f_ab <= f_a) & (f_ab <= f_b) & (n + f_ab - f_a - f_b >= 0)
+    ll = np.where(valid, ll, np.nan)
     return {"t": t, "mi": mi, "mi3": mi3, "logdice": logdice, "ll": ll}
 
 
@@ -153,6 +173,8 @@ def dispersion(hits_per_part, part_sizes):
 #   Trends in Sport Sciences 1(21), 19-25.   (epsilon squared for Kruskal-Wallis)
 # - Lijffijt, J. et al. (2016). Significance testing of word frequencies in corpora.
 #   Digital Scholarship in the Humanities 31(2), 374-397.   (bootstrap test over texts)
+# - Berry, G. & Armitage, P. (1995). Mid-P confidence intervals: A brief review. Journal of the Royal
+#   Statistical Society D (The Statistician) 44(4), 417-423.
 from scipy import stats as _st
 
 
@@ -234,21 +256,37 @@ def bootstrap_rel(hits, sizes, n_boot, rng):
 
 
 def bootstrap_pair(ra, rb):
-    """Two-sided bootstrap test (Lijffijt et al. 2016) and percentile 95% CI of log2(ra/rb)."""
+    """Two-tailed bootstrap test of Lijffijt et al. (2016: section 3.7, eqs 5-7) and percentile 95% CI of
+    log2(ra/rb). ra[i], rb[i]: the i-th bootstrap replicates of the two groups (texts resampled).
+    p = (1/N) sum H(ra_i - rb_i), H(x) = 1 if x > 0, 0.5 if x = 0, 0 if x < 0 (mid-P; Berry & Armitage 1995);
+    p2 = 2 min(p, 1 - p); reported p* = (p2 N + 1) / (N + 1), so the smallest possible value is 1/(N + 1).
+    A replicate with a zero frequency gives an infinite log ratio: a CI bound that falls on such
+    replicates is unbounded and returned as None (minus or plus infinity)."""
+    ra = np.asarray(ra, float)
+    rb = np.asarray(rb, float)
     n = len(ra)
-    p1 = (1 + np.sum(ra <= rb)) / (1 + n)
-    p2 = (1 + np.sum(ra >= rb)) / (1 + n)
-    p = min(1.0, 2 * min(p1, p2))
-    eps = 1e-12
-    lr = np.log2((ra + eps) / (rb + eps))
-    lo, hi = np.percentile(lr, [2.5, 97.5])
-    return {"boot_p": float(p), "boot_lr_lo": float(lo), "boot_lr_hi": float(hi)}
+    h = np.where(ra > rb, 1.0, np.where(ra == rb, 0.5, 0.0))
+    p1 = h.mean()
+    p2 = 2 * min(p1, 1 - p1)
+    p = (p2 * n + 1) / (n + 1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lr = np.log2(ra) - np.log2(rb)
+    lr = lr[~np.isnan(lr)]                       # 0/0: no information on the ratio
+    if not len(lr):
+        return {"boot_p": float(p), "boot_lr_lo": None, "boot_lr_hi": None}
+    # order statistics (no interpolation, which would mix finite and infinite values)
+    lo, hi = np.percentile(lr, [2.5, 97.5], method="inverted_cdf")
+    fin = lambda v: float(v) if np.isfinite(v) else None
+    return {"boot_p": float(p), "boot_lr_lo": fin(lo), "boot_lr_hi": fin(hi)}
 
 
 # --------------------------------------------------------------------- change over time
 # - Cleveland, W. S. (1979). Robust locally weighted regression and smoothing scatterplots.
 #   Journal of the American Statistical Association 74(368), 829-836.
 # - Kendall, M. G. (1938). A new measure of rank correlation. Biometrika 30(1-2), 81-93.
+# - Mann, H. B. (1945). Nonparametric tests against trend. Econometrica 13(3), 245-259.
+# - Theil, H. (1950). A rank-invariant method of linear and polynomial regression analysis, I-III.
+#   Proceedings of the Koninklijke Nederlandse Akademie van Wetenschappen 53, 386-392, 521-525, 1397-1412.
 # - Sen, P. K. (1968). Estimates of the regression coefficient based on Kendall's tau.
 #   Journal of the American Statistical Association 63(324), 1379-1389.
 def lowess(x, y, frac=0.5, iters=2):
@@ -291,10 +329,13 @@ def trend(x, y):
     y = np.asarray(y, float)
     if len(x) < 3:
         return None
-    tau, p = _st.kendalltau(x, y)
-    slope, intercept, lo, hi = _st.theilslopes(y, x)
-    return {"tau": float(tau), "tau_p": float(p), "slope": float(slope), "slope_lo": float(lo),
-            "slope_hi": float(hi), "intercept": float(intercept), "n": int(len(x))}
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tau, p = _st.kendalltau(x, y)          # tau-b; NaN when x or y is constant
+        slope, intercept, lo, hi = _st.theilslopes(y, x)
+    return {"tau": _fin(tau), "tau_p": _fin(p), "slope": _fin(slope), "slope_lo": _fin(lo),
+            "slope_hi": _fin(hi), "intercept": _fin(intercept), "n": int(len(x))}
 
 
 def spearman(x, y):
@@ -302,8 +343,11 @@ def spearman(x, y):
     y = np.asarray(y, float)
     if len(x) < 3:
         return None
-    rho, p = _st.spearmanr(x, y)
-    return {"rho": float(rho), "p": float(p), "n": int(len(x))}
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rho, p = _st.spearmanr(x, y)           # NaN when x or y is constant
+    return {"rho": _fin(rho), "p": _fin(p), "n": int(len(x))}
 
 
 # --------------------------------------------------------------------- average reduced frequency

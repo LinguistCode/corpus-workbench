@@ -93,3 +93,77 @@ def test_unloaded_corpus_is_freed(tmp_path):
     del c
     gc.collect()
     assert ref() is None
+
+
+def test_similar_words_model_is_ppmi_cosine(random_corpus):
+    """Distributional thesaurus against a dense brute-force computation of Levy, Goldberg & Dagan (2015):
+    PPMI(w, c) = max(0, ln(P(w, c) / (P(w) P_alpha(c)))), P_alpha(c) = f(c)^0.75 / sum f^0.75, rows L2-normalised."""
+    c = random_corpus
+    W, mf = 3, 5
+    model = c._dist_model(c.doc_mask(None), W, mf)
+    lmap, _ = c._lemma_lc()
+    keep = c.doc_mask(None)[c.doc_id] & (c._pclass >= 0) & c.is_alpha
+    lem = lmap[c._cols["lemma"]][keep]
+    item = lem * 4 + c._pclass[keep]
+    sent = c.sent[keep]
+    it_u, it_n = np.unique(item, return_counts=True)
+    cx_u, cx_n = np.unique(lem, return_counts=True)
+    cand, ctx = it_u[it_n >= mf], cx_u[cx_n >= mf]
+    ci = {int(k): i for i, k in enumerate(cand)}
+    cx = {int(k): i for i, k in enumerate(ctx)}
+    C = np.zeros((len(cand), len(ctx)))
+    n = len(item)
+    for i in range(n):
+        if int(item[i]) not in ci:
+            continue
+        for j in range(max(0, i - W), min(n, i + W + 1)):
+            if j != i and sent[j] == sent[i] and int(lem[j]) in cx:
+                C[ci[int(item[i])], cx[int(lem[j])]] += 1
+    T = C.sum()
+    pa = C.sum(0) ** 0.75
+    pa /= pa.sum()
+    with np.errstate(all="ignore"):
+        P = np.log((C / T) / ((C.sum(1, keepdims=True) / T) * pa[None, :]))
+    P[~np.isfinite(P) | (P < 0)] = 0
+    norm = np.linalg.norm(P, axis=1, keepdims=True)
+    P /= np.where(norm > 0, norm, 1)
+    assert np.array_equal(model["cand"], cand)
+    M = model["M"].toarray()
+    assert M == approx(P, abs=1e-12)
+    assert M @ M.T == approx(P @ P.T, abs=1e-12)               # cosine similarities
+
+
+def test_collocations_with_undefined_log_likelihood_are_json_safe(random_corpus):
+    import json
+    c = random_corpus
+    r = c.collocations('[pos="NOUN"]', attr="lemma", min_fab=1, min_fb=1, sort="ll", limit=1000)
+    json.dumps(r, allow_nan=False)                              # what the API serialises
+    bad = [x for x in r["rows"] if x["ll"] is None]
+    assert bad, "a broad node should give co-occurrence counts above f_B"
+    assert all(x["f_ab"] > r["f_a"] or x["f_ab"] > x["f_b"] for x in bad)
+    assert all(x["ll"] is not None for x in r["rows"][:len(r["rows"]) - len(bad)])   # undefined values sort last
+    g = c.collocations_by_group('[pos="NOUN"]', attr="lemma", group_attr="speaker", sort="ll", min_fab=1, min_fb=1)
+    json.dumps(g, allow_nan=False)
+    f = c.fluctuation('[pos="NOUN"]', time_attr="year", stat="ll", min_fab=1, min_node=1)
+    json.dumps(f, allow_nan=False)
+
+
+def test_keywords_both_directions_sorted_by_simple_maths(random_corpus):
+    c = random_corpus
+    sid = c.save_subcorpus("speaker B", {"speaker": ["B"]}, {})["id"]
+    try:
+        r = c.keywords(focus=sid, min_freq=1, p_max=1.0, bonferroni=False, direction="both", sort="simple_maths")
+        mag = [abs(np.log(x["simple_maths"])) for x in r["rows"]]
+        assert mag == sorted(mag, reverse=True)                 # distance from 1 on a log scale, both sides
+        assert any(x["simple_maths"] < 1 for x in r["rows"]) and any(x["simple_maths"] > 1 for x in r["rows"])
+    finally:
+        c.delete_subcorpus(sid)
+
+
+def test_over_time_and_compare_are_json_safe_for_a_flat_series(hand_corpus):
+    import json
+    c = hand_corpus
+    r = c.over_time('[lemma="zzz"]', time_attr="year", n_boot=200)     # no hits: every period at 0 pm
+    json.dumps(r, allow_nan=False)
+    assert r["trend"]["tau"] is None
+    json.dumps(c.compare('[lemma="fear"]', group_attr="speaker", n_boot=200), allow_nan=False)
