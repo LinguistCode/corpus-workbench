@@ -1311,7 +1311,7 @@ async function runKw() {
       { key: "arf_focus", label: "ARF focus", num: true, fmt: r => fmtNum(r.arf_focus, 1), title: "Average reduced frequency in the focus corpus (Savický & Hlaváčová 2002): low compared with the frequency = the item clusters in a few places" },
       { key: "ref", label: "Freq ref.", num: true, fmt: r => fmtInt(r.ref) },
       { key: "pmw_ref", label: "pm ref.", num: true, fmt: r => fmtNum(r.pmw_ref, 1) },
-      { key: "ll", label: "LL", num: true, fmt: r => fmtNum(r.ll, 2), title: "Log-likelihood (Dunning 1993; Rayson & Garside 2000); negative = underused in focus" },
+      { key: "ll", label: "LL", num: true, fmt: r => fmtNum(r.ll, 2), title: "Log-likelihood G² (Dunning 1993); negative = underused in focus" },
       { key: "p", label: "p", num: true, fmt: r => fmtP(r.p) },
       { key: "log_ratio", label: "Log Ratio", num: true, fmt: r => fmtNum(r.log_ratio, 2), title: "Hardie (2014)" },
       { key: "pct_diff", label: "%DIFF", num: true, fmt: r => fmtNum(r.pct_diff, 1), title: "Gabrielatos & Marchi (2012)" },

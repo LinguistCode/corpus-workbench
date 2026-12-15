@@ -51,12 +51,14 @@ def _olog(o, e):
 
 # --------------------------------------------------------------------- keywords
 def keyness(a, b, c, d, sm_n=1.0):
-    """a, b: frequencies in focus and reference; c, d: corpus sizes."""
+    """a, b: frequencies in focus and reference; c, d: corpus sizes.
+    Log-likelihood: G² over all four cells of the 2×2 table (item / other items × focus / reference),
+    as in Dunning (1993); not the two-cell shortcut 2 (a ln(a/E1) + b ln(b/E2)) of Rayson & Garside (2000)."""
     a = np.asarray(a, float)
     b = np.asarray(b, float)
     e1 = c * (a + b) / (c + d)
     e2 = d * (a + b) / (c + d)
-    ll = 2 * (_olog(a, e1) + _olog(b, e2))
+    ll = 2 * (_olog(a, e1) + _olog(b, e2) + _olog(c - a, c - e1) + _olog(d - b, d - e2))
     p = chi2.sf(ll, 1)
     nfa = a / c
     nfb = b / d

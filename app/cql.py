@@ -22,8 +22,9 @@ match is kept. Unbounded repetitions (* and +) stop after MAX_REPEAT tokens.
 from __future__ import annotations
 
 import re
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
-from functools import lru_cache
 
 import numpy as np
 
@@ -293,11 +294,31 @@ def parse(q: str, attrs: set[str], default_attr: str = "word") -> Query:
 class Matcher:
     """Evaluates a parsed Query against a Corpus (see corpus.py)."""
 
+    TABLE_CACHE_SIZE = 512
+
     def __init__(self, corpus):
         self.c = corpus
+        # Per-instance cache of lexicon truth tables. (functools.lru_cache on the method
+        # would be shared by the class and keep every corpus alive after it is unloaded.)
+        self._tables: OrderedDict[tuple, np.ndarray] = OrderedDict()
+        self._tables_lock = threading.Lock()
 
-    @lru_cache(maxsize=512)
     def _table(self, attr: str, op: str, value: str, icase: bool) -> np.ndarray:
+        key = (attr, op, value, icase)
+        with self._tables_lock:
+            hit = self._tables.get(key)
+            if hit is not None:
+                self._tables.move_to_end(key)
+                return hit
+        hit = self._compute_table(attr, op, value, icase)
+        hit.flags.writeable = False
+        with self._tables_lock:
+            self._tables[key] = hit
+            while len(self._tables) > self.TABLE_CACHE_SIZE:
+                self._tables.popitem(last=False)
+        return hit
+
+    def _compute_table(self, attr: str, op: str, value: str, icase: bool) -> np.ndarray:
         lexicon = self.c.lexicon(attr)
         if op in ("==", "!=="):
             if icase:

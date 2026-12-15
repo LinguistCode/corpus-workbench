@@ -7,4 +7,4 @@ command -v uv >/dev/null || { echo "uv is not installed: https://docs.astral.sh/
 [ -d .venv ] || uv venv --python 3.12
 uv pip install -q -r requirements.txt
 (sleep 3 && xdg-open http://localhost:8765 >/dev/null 2>&1 || true) &
-CORPUS_DATA="$PWD/data" exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
+CORPUS_DATA="$PWD/data" MALLOC_MMAP_THRESHOLD_=131072 exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
