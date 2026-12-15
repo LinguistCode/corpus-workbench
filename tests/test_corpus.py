@@ -207,5 +207,13 @@ def test_span_counting_in_every_collocation_view(random_corpus):
     json.dumps(g, allow_nan=False)
     f = c.fluctuation('[lemma="fear"]', time_attr="year", stat="ll", min_fab=1, min_node=1, expected="span")
     json.dumps(f, allow_nan=False)
+    # span-based counting must rank collocates in each period as Sketch Engine counting does
+    # (it used to compute the scores and then list none)
+    fs = c.fluctuation('[lemma="fear"]', time_attr="year", stat="ll", min_fab=1, min_node=1)
+    for p, q in zip(f["periods"], fs["periods"]):
+        assert bool(p["collocates"]) == bool(q["collocates"])
+        sc = [x["score"] for x in p["collocates"]]
+        assert sc == sorted(sc, reverse=True)
+    assert any(p["collocates"] for p in f["periods"]) and f["classes"]
     with pytest.raises(ValueError):
         c.collocations('[lemma="fear"]', expected="other")

@@ -82,7 +82,7 @@
       <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata.</span></a>
       <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, documents per attribute, and the metadata settings.</span></a>
       <a class="tile" href="#corpora"><i data-icon="db"></i><b>Corpora</b><span>Create a corpus from text files or a Sketch Engine export, rename or delete corpora, settings.</span></a>
-      <a class="tile" href="#help"><i data-icon="help"></i><b>Help</b><span>Query types, attributes and the CQL cheat sheet.</span></a>
+      <a class="tile" href="#help"><i data-icon="help"></i><b>Help</b><span>The user manual: every tool, its options and its statistics.</span></a>
     </div>
     <h2 class="section-title">Recent searches</h2>
     <div id="history" class="history"></div>
@@ -122,7 +122,7 @@
             <div class="adv-opts">
               <label id="opt-case"><input type="checkbox" id="match-case"> match case</label>
               <label id="opt-default" hidden>Default attribute <select id="default-attr"><option>word</option><option>lc</option><option>lemma</option></select></label>
-              <a href="#help" class="small" id="cql-help-link" hidden>CQL cheat sheet</a>
+              <a href="#help/cql-cheat-sheet" class="small" id="cql-help-link" hidden>CQL cheat sheet</a>
             </div>
             <p class="hint" id="qtype-hint"></p>
 
@@ -366,7 +366,7 @@
     <div class="card opts-card">
       <label>Groups <select id="cmp-by"></select></label>
       <div id="cmp-subcs" class="vchips" hidden></div>
-      <label title="Documents shorter than this (counted in the unit chosen in the top bar: tokens, words…) are left out of the text-level tests">Min. document size <input id="cmp-min" type="number" min="0" value="0"></label>
+      <label title="Documents shorter than this (counted in the unit chosen in the top bar: tokens, words…) are left out of the comparison (token-level and text-level tests)">Min. document size <input id="cmp-min" type="number" min="0" value="0"></label>
       <label title="Unit of observation of the text-level tests. Documents by default; when the corpus declares a hierarchy (Corpus info → Metadata, e.g. author › work for chapters), the outermost level nested in the groups, so that documents of the same work are not counted as independent observations.">Units <select id="cmp-units"><option value="auto">automatic</option></select></label>
       <label title="Number of bootstrap replicates of each group, and of random relabellings for the permutation test (all relabellings are enumerated when there are no more than this)">Bootstrap / permutations <select id="cmp-boot"><option value="0">off</option><option value="1000">1,000 samples</option><option value="2000" selected>2,000 samples</option><option value="5000">5,000 samples</option></select></label>
       <button type="button" id="cmp-run" class="btn primary">Go</button>
@@ -402,7 +402,7 @@
       <div class="stat-line" id="pt-summary"></div>
       <div class="cards" id="pt-stats"></div>
       <div class="card table-card"><table class="data ct" id="pt-table"></table></div>
-      <p class="hint">Every use of the lemma, split by its part of speech (N, V, ADJ), labelled by what comes next, in the notation of pattern grammar (Hunston &amp; Francis 2000): <i>that</i> = <i>that</i>-clause, <i>wh</i> = <i>wh</i>-clause, <i>to-inf</i>, <i>-ing</i>, <i>of n</i> (or any other preposition), <i>n</i> = a noun group (object of a verb, or a noun after a noun), <i>+ verb</i> = a verb follows (e.g. the noun is a subject), <i>(end)</i> = punctuation, a conjunction or the end of the sentence. Up to two adverbs in between are skipped (<i>afraid not only of</i>…). This is surface pattern-matching on spaCy's tags, not a parse: <i>N that</i> includes relative clauses (<i>the fear that they spread</i>), and <i>V n</i> includes adverbial noun groups. P shows the lines; Code starts a coding project on them to sort such cases out. With "compare by", each cell is the share of the lemma's uses (of that part of speech) in the group; green / red = adjusted residual beyond ±1.96.</p>
+      <p class="hint">Every use of the lemma, split by its part of speech (N, V, ADJ), labelled by what comes next, in the notation of pattern grammar (Hunston &amp; Francis 2000): <i>that</i> = <i>that</i>-clause, <i>wh</i> = <i>wh</i>-clause, <i>to-inf</i>, <i>-ing</i>, <i>of n</i> (or any other preposition), <i>n</i> = a noun group (object of a verb, or a noun after a noun), <i>+ verb</i> = a verb follows (e.g. the noun is a subject), <i>(end)</i> = punctuation, a conjunction or the end of the sentence. Up to two adverbs in between are skipped (<i>afraid not only of</i>…). This is surface pattern-matching on spaCy's tags, not a parse: <i>N that</i> includes relative clauses (<i>the fear that they spread</i>), and <i>V n</i> includes adverbial noun groups. P shows the lines; Code starts a coding project on them to sort such cases out. With "compare by", each cell is the share of the group's uses of the lemma (patterns shown, all parts of speech together) that have the pattern; green / red = adjusted residual beyond ±1.96.</p>
     </div>
     <div id="pt-shell" hidden>
       <div class="card opts-card">
@@ -834,70 +834,13 @@
 
   <!-- ================================================================ HELP -->
   <section class="page" id="page-help">
-    <h1>Help</h1>
-    <div class="help-grid">
-      <div class="card pad help">
-        <h2>Query types</h2>
-        <table class="cheat qtypes-help">
-          <tr><td>simple</td><td>word form <i>or</i> lemma, in any case (as in Sketch Engine), with <code>*</code> and <code>?</code> wildcards</td></tr>
-          <tr><td>lemma</td><td>each word is a lemma: <i>be afraid</i> finds <i>was afraid</i>, <i>are afraid</i>…</td></tr>
-          <tr><td>phrase / word</td><td>exact word forms, in sequence</td></tr>
-          <tr><td>character</td><td>word forms containing a string: <i>fear</i> finds <i>fearful</i>, <i>fearless</i>…</td></tr>
-          <tr><td>CQL</td><td>full query language (below)</td></tr>
-        </table>
-      </div>
-      <div class="card pad help">
-        <h2>Token attributes</h2>
-        <table class="cheat">
-        <tr><td><code>word</code></td><td>word form, as in the text</td></tr>
-        <tr><td><code>lc</code></td><td>word form, lowercased</td></tr>
-        <tr><td><code>lemma</code></td><td>lemma</td></tr>
-        <tr><td><code>tag</code></td><td>fine-grained tag of the annotation (for English, Penn Treebank: NN, NNS, VBD, JJ…)</td></tr>
-        <tr><td><code>pos</code></td><td>Universal POS: NOUN, VERB, ADJ…</td></tr>
-        </table>
+    <div class="row between help-head">
+      <h1>User manual</h1>
+      <div class="row">
+        <a class="btn small" id="help-pdf" href="/static/manual/corpus-workbench-manual.pdf" download="Corpus Workbench manual.pdf"><i data-icon="download"></i> PDF</a>
       </div>
     </div>
-    <div class="card pad help cql-help">
-      <h2>CQL cheat sheet</h2>
-      <h3>Tokens and attributes</h3>
-      <table class="cheat">
-        <tr><td><code>"fear"</code></td><td>bare string: regex on the default attribute</td></tr>
-        <tr><td><code>[lemma="fear"]</code></td><td>attribute = regular expression (the whole token must match)</td></tr>
-        <tr><td><code>[lc="terror(ism|ist)?"]</code></td><td>regex alternatives</td></tr>
-        <tr><td><code>"Fear"%c</code></td><td><code>%c</code>: ignore case</td></tr>
-        <tr><td><code>[lemma="fear" &amp; tag="N.*"]</code></td><td>and; also <code>|</code>, <code>!</code>, parentheses</td></tr>
-        <tr><td><code>[lemma!="the"]</code></td><td>does not match</td></tr>
-        <tr><td><code>[lc=="u.s."]</code></td><td>literal comparison, no regex</td></tr>
-        <tr><td><code>[]</code></td><td>any token</td></tr>
-      </table>
-      <h3>Sequences and repetition</h3>
-      <table class="cheat">
-        <tr><td><code>X? X* X+ X{2} X{1,3}</code></td><td>repetition of a token or (group)</td></tr>
-        <tr><td><code>[lemma="be"] [lc="afraid"]</code></td><td>sequence</td></tr>
-        <tr><td><code>([lc="fear"] | [lc="terror"]) [lc="of"]</code></td><td>alternative sequences</td></tr>
-        <tr><td><code>[lemma="fear"] []{0,3} [pos="NOUN"]</code></td><td>gap of 0–3 tokens</td></tr>
-      </table>
-      <h3>Structures and metadata</h3>
-      <table class="cheat">
-        <tr><td><code>… within s</code></td><td>no crossing of sentence boundaries</td></tr>
-        <tr><td><code>… within &lt;doc author="Hugo|Sand" year="18[56]."/&gt;</code></td><td>restrict by metadata (regex)</td></tr>
-      </table>
-      <h3>Labels and global conditions</h3>
-      <table class="cheat">
-        <tr><td><code>1:[tag="N.*"] []{0,3} 2:[tag="V.*"] &amp; 1.lemma=2.lemma</code></td><td>labels and a global condition: same lemma (<code>!=</code>: different); <code>::</code> also works</td></tr>
-        <tr><td><code>(1:[] 2:[] within s) &amp; 1.tag=2.tag &amp; 2.lemma="be"</code></td><td>label vs regex; <code>&amp;</code> <code>|</code> <code>!</code> <code>-&gt;</code> and parentheses</td></tr>
-        <tr><td><code>1:[] 2:[] &amp; f(1.lemma)&gt;10000 &amp; f(2.lemma)&lt;50</code></td><td>corpus frequency of a label's value</td></tr>
-        <tr><td><code>1:[] []* 2:[] &amp; distabs(1,2)&lt;=3</code></td><td>distance between labels (<code>distance</code> is signed); <code>match</code>, <code>matchend</code> are labels too</td></tr>
-        <tr><td><code>a:[pos="ADJ"] [pos=a.pos]{2}</code></td><td>label reference inside a token</td></tr>
-      </table>
-      <h3>How matching works</h3>
-      <ul class="help-notes">
-        <li>Matches never cross documents.</li>
-        <li>The longest match per start position is kept.</li>
-        <li><code>*</code> and <code>+</code> stop after 25 tokens.</li>
-        <li>A comparison with an undefined label (e.g. on an optional token <code>1:[]?</code>) is false; test it with <code>1 -&gt; …</code>.</li>
-      </ul>
-    </div>
+    <iframe id="help-frame" class="help-frame" title="User manual" src="about:blank"></iframe>
   </section>
 </main>
 

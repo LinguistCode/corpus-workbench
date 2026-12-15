@@ -332,7 +332,45 @@ function renderQbars() {
 
 // ------------------------------------------------------------------ navigation
 const NO_CORPUS_PAGES = new Set(["corpora", "help"]);
+// the manual's chapter for each page ("?" next to the page title)
+const HELP_OF = { dash: "tour", kwic: "concordance", freq: "frequency", coll: "collocations", pat: "patterns", code: "coding",
+  kw: "keywords", cmp: "compare-groups", time: "over-time", div: "lexical-diversity", lex: "lexicons", thes: "similar-words",
+  subc: "subcorpora", dup: "duplicates", info: "metadata", corpora: "corpora" };
+const MANUAL = "/static/manual/index.html";
+function showManual(sec) {
+  const f = $("#help-frame");
+  // The section is opened by the manual's own manualGoTo, not by a #fragment in the URL: a
+  // fragment jump inside the iframe would also scroll this page.
+  const go = () => { const w = f.contentWindow; if (sec && w && w.manualGoTo) w.manualGoTo(sec); };
+  if (!f.dataset.loaded) {
+    f.dataset.loaded = "1";
+    f.addEventListener("load", go, { once: true });
+    f.src = MANUAL;
+    return;
+  }
+  go();
+}
+// The PDF of the manual ships with the Windows app; without it (running from the source), the
+// button prints the manual, whose print style sheet gives the same document.
+function manualPdfButton(hasPdf) {
+  const b = $("#help-pdf");
+  if (hasPdf || b.dataset.print) return;
+  b.dataset.print = "1";
+  b.removeAttribute("download");
+  b.setAttribute("href", "#help");
+  b.title = "Print the manual, or save it as a PDF from the print dialog";
+  b.lastChild.textContent = " Print / PDF";
+  b.addEventListener("click", ev => {
+    ev.preventDefault();
+    const f = $("#help-frame");
+    const print = () => f.contentWindow.print();
+    if (f.dataset.loaded && f.contentWindow.manualGoTo) print();
+    else { f.addEventListener("load", print, { once: true }); if (!f.dataset.loaded) showManual(null); }
+  });
+}
 function setPage(p, push = true) {
+  let sec = null;                                   // #help/<section of the manual>
+  if (p.startsWith("help/")) { sec = p.slice(5); p = "help"; }
   if (!$("#page-" + p)) p = "dash";
   if (!S.info && !NO_CORPUS_PAGES.has(p)) p = "corpora";   // no corpus yet (or it failed to load)
   S.page = p;
@@ -341,7 +379,9 @@ function setPage(p, push = true) {
   $("#sidebar").classList.remove("open");
   closeMenus();
   showError("");
-  if (push && location.hash !== "#" + p) history.pushState(null, "", "#" + p);
+  const hash = "#" + (sec ? `help/${sec}` : p);
+  if (push && location.hash !== hash) history.pushState(null, "", hash);
+  if (p === "help") showManual(sec);
   if (p === "kwic") showKwicView();
   if (p === "dash") renderHistory();
   if (p === "div" && S.info && S.dvKey !== dvKey()) runDiv();
@@ -889,7 +929,7 @@ function netSelect(n) {
   else {
     const e = links.find(l => l.a === n.parent || l.b === n.parent) || links[0];
     const par = NET.byKey.get(n.parent);
-    kv.push(["Collocate of", par ? par.label : "–"], [e.stat, fmtNum(e.score, 2)], ["Co-frequency", fmtInt(e.f_ab)], ["Left / right", `${fmtInt(e.left)} / ${fmtInt(e.right)}`]);
+    kv.push(["Collocate of", par ? par.label : "–"], [{ logdice: "logDice", ll: "Log-likelihood", mi: "MI", mi3: "MI3", t: "T-score" }[e.stat] || e.stat, fmtNum(e.score, 2)], ["Co-frequency", fmtInt(e.f_ab)], ["Left / right", `${fmtInt(e.left)} / ${fmtInt(e.right)}`]);
     if (links.length > 1) kv.push(["Linked to", links.map(l => NET.byKey.get(l.a === n.key ? l.b : l.a).label).join(", ")]);
   }
   const conc = () => {
@@ -1539,6 +1579,7 @@ async function loadRefCorpusSubs() {
 async function loadCorpora() {
   const r = await api("/api/corpora");
   S.corpora = r.corpora;
+  manualPdfButton(r.manual_pdf);
   const saved = store.get("corpus", null);
   S.corpus = r.corpora.some(c => c.id === saved) ? saved : r.default;
   $("#corpus-chip").classList.toggle("empty", !r.corpora.length);
@@ -1760,9 +1801,12 @@ function init() {
   paintIcons();
   $("#menu-btn").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
   window.addEventListener("popstate", () => setPage(location.hash.slice(1) || "dash", false));
+  for (const [pg, ch] of Object.entries(HELP_OF)) {
+    for (const h of $$(`#page-${pg} h1`)) h.append(el("a", { class: "help-q", href: `#help/${ch}`, title: "Help on this page", "aria-label": `Help: ${h.textContent.trim()}` }, "?"));
+  }
   $$("a[href^='#']").forEach(a => a.addEventListener("click", e => {
     const p = a.getAttribute("href").slice(1);
-    if ($("#page-" + p)) {
+    if ($("#page-" + p.split("/")[0])) {
       e.preventDefault();
       if (p === "kwic" && S.page === "kwic") S.showForm = true;
       setPage(p);

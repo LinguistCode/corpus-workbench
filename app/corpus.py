@@ -2029,6 +2029,7 @@ class Corpus:
                     st = stats.association_span(fab[cand], r1, c1[cand], n_s, len(ps), fb[cand])
                 elif len(cand):
                     st = stats.association(fab[cand], len(ps), fb[cand], n)
+                if len(cand):
                     sc = np.nan_to_num(st.get(stat, st["logdice"]), nan=-np.inf)
                     order = np.argsort(-sc, kind="stable")[:top_n]
                     order = order[np.isfinite(sc[order])]       # undefined scores are not ranked

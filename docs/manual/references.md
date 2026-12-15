@@ -1,0 +1,157 @@
+# References
+
+References follow the [Unified Style Sheet for Linguistics](https://www.linguisticsociety.org/resource/unified-style-sheet).
+
+<a id="agresti2013"></a>Agresti, Alan. 2013. *Categorical data analysis*, 3rd edn. Hoboken, NJ: Wiley.
+
+<a id="armitage1955"></a>Armitage, Peter. 1955. Tests for linear trends in proportions and frequencies. *Biometrics* 11(3). 375–386.
+
+<a id="artstein2008"></a>Artstein, Ron & Massimo Poesio. 2008. Inter-coder agreement for computational linguistics. *Computational Linguistics* 34(4). 555–596.
+
+<a id="brezina2018"></a>Brezina, Vaclav. 2018. *Statistics in corpus linguistics: A practical guide*. Cambridge: Cambridge University Press.
+
+<a id="brezina2015"></a>Brezina, Vaclav, Tony McEnery & Stephen Wattam. 2015. Collocations in context: A new perspective on collocation networks. *International Journal of Corpus Linguistics* 20(2). 139–173.
+
+<a id="broder1997"></a>Broder, Andrei Z. 1997. On the resemblance and containment of documents. In *Proceedings of Compression and Complexity of Sequences 1997*, 21–29. Los Alamitos, CA: IEEE Computer Society.
+
+<a id="chung2013"></a>Chung, EunYi & Joseph P. Romano. 2013. Exact and asymptotically robust permutation tests. *The Annals of Statistics* 41(2). 484–507.
+
+<a id="church1990"></a>Church, Kenneth Ward & Patrick Hanks. 1990. Word association norms, mutual information, and lexicography. *Computational Linguistics* 16(1). 22–29.
+
+<a id="church1991"></a>Church, Kenneth, William Gale, Patrick Hanks & Donald Hindle. 1991. Using statistics in lexical analysis. In Uri Zernik (ed.), *Lexical acquisition: Exploiting on-line resources to build a lexicon*, 115–164. Hillsdale, NJ: Lawrence Erlbaum.
+
+<a id="cleveland1979"></a>Cleveland, William S. 1979. Robust locally weighted regression and smoothing scatterplots. *Journal of the American Statistical Association* 74(368). 829–836.
+
+<a id="cochran1954"></a>Cochran, William G. 1954. Some methods for strengthening the common χ² tests. *Biometrics* 10(4). 417–451.
+
+<a id="cochran1977"></a>Cochran, William G. 1977. *Sampling techniques*, 3rd edn. New York: Wiley.
+
+<a id="cohen1960"></a>Cohen, Jacob. 1960. A coefficient of agreement for nominal scales. *Educational and Psychological Measurement* 20(1). 37–46.
+
+<a id="cohen1988"></a>Cohen, Jacob. 1988. *Statistical power analysis for the behavioral sciences*, 2nd edn. Hillsdale, NJ: Lawrence Erlbaum.
+
+<a id="covington2010"></a>Covington, Michael A. & Joe D. McFall. 2010. Cutting the Gordian knot: The moving-average type–token ratio (MATTR). *Journal of Quantitative Linguistics* 17(2). 94–100.
+
+<a id="cramer1946"></a>Cramér, Harald. 1946. *Mathematical methods of statistics*. Princeton, NJ: Princeton University Press.
+
+<a id="daille1994"></a>Daille, Béatrice. 1994. *Approche mixte pour l'extraction automatique de terminologie : statistiques lexicales et filtres linguistiques*. Paris: Université Paris 7 doctoral dissertation.
+
+<a id="davison1997"></a>Davison, Anthony C. & David V. Hinkley. 1997. *Bootstrap methods and their application*. Cambridge: Cambridge University Press.
+
+<a id="demarneffe2021"></a>de Marneffe, Marie-Catherine, Christopher D. Manning, Joakim Nivre & Daniel Zeman. 2021. Universal Dependencies. *Computational Linguistics* 47(2). 255–308.
+
+<a id="dugast1979"></a>Dugast, Daniel. 1979. *Vocabulaire et stylistique. I : Théâtre et dialogue*. Geneva: Slatkine.
+
+<a id="dunn1961"></a>Dunn, Olive Jean. 1961. Multiple comparisons among means. *Journal of the American Statistical Association* 56(293). 52–64.
+
+<a id="dunning1993"></a>Dunning, Ted. 1993. Accurate methods for the statistics of surprise and coincidence. *Computational Linguistics* 19(1). 61–74.
+
+<a id="efron1993"></a>Efron, Bradley & Robert J. Tibshirani. 1993. *An introduction to the bootstrap*. New York: Chapman & Hall.
+
+<a id="egbert2019"></a>Egbert, Jesse & Douglas Biber. 2019. Incorporating text dispersion into keyword analyses. *Corpora* 14(1). 77–104.
+
+<a id="evert2008"></a>Evert, Stefan. 2008. Corpora and collocations. In Anke Lüdeling & Merja Kytö (eds.), *Corpus linguistics: An international handbook*, vol. 2, 1212–1248. Berlin: Mouton de Gruyter.
+
+<a id="gablasova2017"></a>Gablasova, Dana, Vaclav Brezina & Tony McEnery. 2017. Collocations in corpus-based language learning research: Identifying, comparing, and interpreting the evidence. *Language Learning* 67(S1). 155–179.
+
+<a id="gabrielatos2012"></a>Gabrielatos, Costas & Anna Marchi. 2012. Keyness: Appropriate metrics and practical issues. Paper presented at the CADS International Conference 2012, University of Bologna.
+
+<a id="gabrielatos2012b"></a>Gabrielatos, Costas, Tony McEnery, Peter J. Diggle & Paul Baker. 2012. The peaks and troughs of corpus-based contextual analysis. *International Journal of Corpus Linguistics* 17(2). 151–175.
+
+<a id="gries2008"></a>Gries, Stefan Th. 2008. Dispersions and adjusted frequencies in corpora. *International Journal of Corpus Linguistics* 13(4). 403–437.
+
+<a id="gries2015"></a>Gries, Stefan Th. 2015. The most under-used statistical method in corpus linguistics: Multi-level (and mixed-effects) models. *Corpora* 10(1). 95–125.
+
+<a id="haberman1973"></a>Haberman, Shelby J. 1973. The analysis of residuals in cross-classified tables. *Biometrics* 29(1). 205–220.
+
+<a id="hardie2014"></a>Hardie, Andrew. 2014. Log Ratio: An informal introduction. Lancaster: ESRC Centre for Corpus Approaches to Social Science (CASS), Lancaster University. Blog post.
+
+<a id="honnibal2020"></a>Honnibal, Matthew, Ines Montani, Sofie Van Landeghem & Adriane Boyd. 2020. spaCy: Industrial-strength natural language processing in Python. Software, Zenodo. https://doi.org/10.5281/zenodo.1212303
+
+<a id="hope1968"></a>Hope, Adery C. A. 1968. A simplified Monte Carlo significance test procedure. *Journal of the Royal Statistical Society: Series B* 30(3). 582–598.
+
+<a id="hunston2000"></a>Hunston, Susan & Gill Francis. 2000. *Pattern grammar: A corpus-driven approach to the lexical grammar of English*. Amsterdam: John Benjamins.
+
+<a id="hurlbert1984"></a>Hurlbert, Stuart H. 1984. Pseudoreplication and the design of ecological field experiments. *Ecological Monographs* 54(2). 187–211.
+
+<a id="janssen1997"></a>Janssen, Arnold. 1997. Studentized permutation tests for non-i.i.d. hypotheses and the generalized Behrens–Fisher problem. *Statistics & Probability Letters* 36(1). 9–21.
+
+<a id="kendall1938"></a>Kendall, Maurice G. 1938. A new measure of rank correlation. *Biometrika* 30(1–2). 81–93.
+
+<a id="kilgarriff2005"></a>Kilgarriff, Adam. 2005. Language is never, ever, ever, random. *Corpus Linguistics and Linguistic Theory* 1(2). 263–276.
+
+<a id="kilgarriff2009"></a>Kilgarriff, Adam. 2009. Simple maths for keywords. In *Proceedings of the Corpus Linguistics Conference 2009*. Liverpool: University of Liverpool.
+
+<a id="kilgarriff2014"></a>Kilgarriff, Adam, Vít Baisa, Jan Bušta, Miloš Jakubíček, Vojtěch Kovář, Jan Michelfeit, Pavel Rychlý & Vít Suchomel. 2014. The Sketch Engine: Ten years on. *Lexicography* 1(1). 7–36.
+
+<a id="kish1965"></a>Kish, Leslie. 1965. *Survey sampling*. New York: Wiley.
+
+<a id="krippendorff2004"></a>Krippendorff, Klaus. 2004. *Content analysis: An introduction to its methodology*, 2nd edn. Thousand Oaks, CA: Sage.
+
+<a id="kruskal1952"></a>Kruskal, William H. & W. Allen Wallis. 1952. Use of ranks in one-criterion variance analysis. *Journal of the American Statistical Association* 47(260). 583–621.
+
+<a id="levy2015"></a>Levy, Omer, Yoav Goldberg & Ido Dagan. 2015. Improving distributional similarity with lessons learned from word embeddings. *Transactions of the Association for Computational Linguistics* 3. 211–225.
+
+<a id="lijffijt2012"></a>Lijffijt, Jefrey & Stefan Th. Gries. 2012. Correction to Stefan Th. Gries' "Dispersions and adjusted frequencies in corpora". *International Journal of Corpus Linguistics* 17(1). 147–149.
+
+<a id="lijffijt2016"></a>Lijffijt, Jefrey, Terttu Nevalainen, Tanja Säily, Panagiotis Papapetrou, Kai Puolamäki & Heikki Mannila. 2016. Significance testing of word frequencies in corpora. *Digital Scholarship in the Humanities* 31(2). 374–397.
+
+<a id="lin1998"></a>Lin, Dekang. 1998. Automatic retrieval and clustering of similar words. In *Proceedings of the 36th Annual Meeting of the Association for Computational Linguistics and 17th International Conference on Computational Linguistics (COLING-ACL 1998)*, vol. 2, 768–774. Montreal: Association for Computational Linguistics.
+
+<a id="mann1945"></a>Mann, Henry B. 1945. Nonparametric tests against trend. *Econometrica* 13(3). 245–259.
+
+<a id="mann1947"></a>Mann, Henry B. & Donald R. Whitney. 1947. On a test of whether one of two random variables is stochastically larger than the other. *The Annals of Mathematical Statistics* 18(1). 50–60.
+
+<a id="mcenery2019"></a>McEnery, Tony, Vaclav Brezina & Helen Baker. 2019. Usage fluctuation analysis: A new way of analysing shifts in historical discourse. *International Journal of Corpus Linguistics* 24(4). 413–444.
+
+<a id="michelfeit2014"></a>Michelfeit, Jan, Jan Pomikálek & Vít Suchomel. 2014. Text tokenisation using unitok. In Aleš Horák & Pavel Rychlý (eds.), *Proceedings of Recent Advances in Slavonic Natural Language Processing (RASLAN 2014)*, 71–75. Brno: Tribun EU.
+
+<a id="mohammad2013"></a>Mohammad, Saif M. & Peter D. Turney. 2013. Crowdsourcing a word–emotion association lexicon. *Computational Intelligence* 29(3). 436–465.
+
+<a id="padro2012"></a>Padró, Lluís & Evgeny Stanilovsky. 2012. FreeLing 3.0: Towards wider multilinguality. In *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC 2012)*, 2473–2479. Istanbul: European Language Resources Association.
+
+<a id="pearson1900"></a>Pearson, Karl. 1900. On the criterion that a given system of deviations from the probable in the case of a correlated system of variables is such that it can be reasonably supposed to have arisen from random sampling. *Philosophical Magazine*, 5th series, 50(302). 157–175.
+
+<a id="petrov2012"></a>Petrov, Slav, Dipanjan Das & Ryan McDonald. 2012. A universal part-of-speech tagset. In *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC 2012)*, 2089–2096. Istanbul: European Language Resources Association.
+
+<a id="phipson2010"></a>Phipson, Belinda & Gordon K. Smyth. 2010. Permutation p-values should never be zero: Calculating exact p-values when permutations are randomly drawn. *Statistical Applications in Genetics and Molecular Biology* 9(1). Article 39.
+
+<a id="raftery1995"></a>Raftery, Adrian E. 1995. Bayesian model selection in social research. *Sociological Methodology* 25. 111–163.
+
+<a id="rayson2000"></a>Rayson, Paul & Roger Garside. 2000. Comparing corpora using frequency profiling. In *Proceedings of the Workshop on Comparing Corpora, 38th Annual Meeting of the Association for Computational Linguistics*, 1–6. Hong Kong: Association for Computational Linguistics.
+
+<a id="ren2010"></a>Ren, S., H. Lai, W. Tong, M. Aminzadeh, X. Hou & S. Lai. 2010. Nonparametric bootstrapping for hierarchical data. *Journal of Applied Statistics* 37(9). 1487–1498.
+
+<a id="rothman2008"></a>Rothman, Kenneth J., Sander Greenland & Timothy L. Lash. 2008. *Modern epidemiology*, 3rd edn. Philadelphia: Lippincott Williams & Wilkins.
+
+<a id="rychly2008"></a>Rychlý, Pavel. 2008. A lexicographer-friendly association score. In Petr Sojka & Aleš Horák (eds.), *Proceedings of Recent Advances in Slavonic Natural Language Processing (RASLAN 2008)*, 6–9. Brno: Masaryk University.
+
+<a id="rychly2007"></a>Rychlý, Pavel & Adam Kilgarriff. 2007. An efficient algorithm for building a distributional thesaurus (and other Sketch Engine developments). In *Proceedings of the 45th Annual Meeting of the Association for Computational Linguistics: Companion Volume, Demo and Poster Sessions*, 41–44. Prague: Association for Computational Linguistics.
+
+<a id="savicky2002"></a>Savický, Petr & Jaroslava Hlaváčová. 2002. Measures of word commonness. *Journal of Quantitative Linguistics* 9(3). 215–231.
+
+<a id="schmid1994"></a>Schmid, Helmut. 1994. Probabilistic part-of-speech tagging using decision trees. In *Proceedings of the International Conference on New Methods in Language Processing*, 44–49. Manchester.
+
+<a id="schmid2000"></a>Schmid, Hans-Jörg. 2000. *English abstract nouns as conceptual shells: From corpus to cognition*. Berlin: Mouton de Gruyter.
+
+<a id="sen1968"></a>Sen, Pranab Kumar. 1968. Estimates of the regression coefficient based on Kendall's tau. *Journal of the American Statistical Association* 63(324). 1379–1389.
+
+<a id="spearman1904"></a>Spearman, Charles. 1904. The proof and measurement of association between two things. *The American Journal of Psychology* 15(1). 72–101.
+
+<a id="theil1950"></a>Theil, Henri. 1950. A rank-invariant method of linear and polynomial regression analysis, I, II, III. *Proceedings of the Koninklijke Nederlandse Akademie van Wetenschappen* 53. 386–392, 521–525, 1397–1412.
+
+<a id="thompson1987"></a>Thompson, Steven K. 1987. Sample size for estimating multinomial proportions. *The American Statistician* 41(1). 42–46.
+
+<a id="tomczak2014"></a>Tomczak, Maciej & Ewa Tomczak. 2014. The need to report effect size estimates revisited: An overview of some recommended measures of effect size. *Trends in Sport Sciences* 1(21). 19–25.
+
+<a id="turney2010"></a>Turney, Peter D. & Patrick Pantel. 2010. From frequency to meaning: Vector space models of semantics. *Journal of Artificial Intelligence Research* 37. 141–188.
+
+<a id="tweedie1998"></a>Tweedie, Fiona J. & R. Harald Baayen. 1998. How variable may a constant be? Measures of lexical richness in perspective. *Computers and the Humanities* 32(5). 323–352.
+
+<a id="welch1947"></a>Welch, Bernard L. 1947. The generalization of "Student's" problem when several different population variances are involved. *Biometrika* 34(1–2). 28–35.
+
+<a id="wendt1972"></a>Wendt, Hans W. 1972. Dealing with a common problem in social science: A simplified rank-biserial coefficient of correlation based on the U statistic. *European Journal of Social Psychology* 2(4). 463–465.
+
+<a id="wilson1927"></a>Wilson, Edwin B. 1927. Probable inference, the law of succession, and statistical inference. *Journal of the American Statistical Association* 22(158). 209–212.
+
+<a id="wilson2013"></a>Wilson, Andrew. 2013. Embracing Bayes factors for key item analysis in corpus linguistics. In Markus Bieswanger & Amei Koll-Stobbe (eds.), *New approaches to the study of linguistic variability*, 3–11. Frankfurt am Main: Peter Lang.

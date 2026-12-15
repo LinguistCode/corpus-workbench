@@ -9,3 +9,5 @@ __pycache__/
 # user corpora stay local (indexes are hundreds of MB); only the small demo corpus is tracked
 /data/corpora/*
 !/data/corpora/us-presidents-demo/
+# the PDF of the manual is printed from app/static/manual/index.html when the app is built (docs/manual/pdf.py)
+/app/static/manual/corpus-workbench-manual.pdf

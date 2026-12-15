@@ -44,6 +44,7 @@ APP_DIRS = ["app", "annotation", "docs"]
 TRIM = ["python/include", "python/libs", "python/Lib/ensurepip", "python/Lib/site-packages/numpy/_core/tests",
         "python/Lib/site-packages/numpy/tests"]
 DEMO_ID = "us-presidents-demo"
+MANUAL_PDF = ROOT / "app" / "static" / "manual" / "corpus-workbench-manual.pdf"   # docs/manual/pdf.py
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache")
 
 
@@ -123,6 +124,8 @@ def main(argv=None):
         return
     if os.name != "nt":
         sys.exit("The Windows app is built on Windows (use --stage-only elsewhere)")
+    if not MANUAL_PDF.is_file():
+        sys.exit("No PDF of the user manual: run python docs/manual/pdf.py first")
     fetch_python(app / "python", a.out / "cache")
     py = app / "python" / "python.exe"
     run([py, "-E", "-s", "-m", "pip", "install", "--no-warn-script-location", "--disable-pip-version-check",
