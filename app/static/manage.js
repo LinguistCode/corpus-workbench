@@ -19,7 +19,8 @@ async function mgRefresh() {
   $$("#page-corpora [data-desktop]").forEach(x => { x.hidden = !st.desktop; });
   $("#mg-quit").hidden = !(st.desktop && !hasBridge());
   $$("#page-corpora .browse").forEach(b => { b.hidden = !hasBridge(); });
-  $("#mg-first").hidden = S.corpora.length > 0;
+  $("#mg-first").hidden = S.corpora.length > 0 || !!(st.misplaced || []).length;
+  mgRenderMisplaced();
   mgFillSettings();
   mgRenderTable();
   mgFillCompare();
@@ -108,6 +109,45 @@ async function mgCorporaChanged(deleted) {
 async function mgInvindex(r) {
   try { await api("/api/manage/invindex", { corpus: r.id }); await mgRefresh(); mgScrollToJobs(); }
   catch (e) { showError(e.message); }
+}
+
+// ------------------------------------------------------------------ corpora in the wrong place
+// After the data folder is changed, the old data folder is easily moved *into* the new one
+// (<new>\data\corpora\<corpus>) instead of its contents; the server finds such folders
+// (app/relocate.py) and can move them into <data folder>\corpora.
+const MISPLACED_KIND = { corpus: "Corpus", lexicons: "Lexicons", reference: "Reference lists" };
+function mgRenderMisplaced() {
+  const st = MG.status || {};
+  const items = st.misplaced || [];
+  $("#mg-misplaced").hidden = !items.length;
+  if (!items.length) return;
+  const sep = st.data_dir.includes("\\") ? "\\" : "/";
+  $("#mg-misplaced-where").textContent = `${st.data_dir}${sep}corpora${sep}<corpus folder>`;
+  const t = $("#mg-misplaced-table");
+  t.replaceChildren(
+    el("thead", {}, el("tr", {}, ["What", "Where it is now", "Moves to", ""].map(h => el("th", {}, h)))),
+    el("tbody", {}, items.map(it => el("tr", {},
+      el("td", {}, el("b", {}, it.kind === "corpus" ? it.name : MISPLACED_KIND[it.kind]), it.kind === "corpus" ? "" : ` (${it.name})`),
+      el("td", { class: "mg-path" }, it.path, it.where === "old" ? el("span", { class: "dim" }, " (the previous data folder)") : ""),
+      el("td", { class: "mg-path" }, it.target),
+      el("td", {}, it.blocked && it.kind === "corpus"
+        ? el("span", { class: "hint bad" }, `Cannot be moved: ${it.blocked}.`)
+        : [el("button", { type: "button", class: "btn small", onclick: () => mgRelocate(it.path) }, "Move"),
+           it.blocked ? el("span", { class: "hint" }, ` ${it.blocked}`) : ""])))));
+  $("#mg-misplaced-all").hidden = items.filter(it => !(it.blocked && it.kind === "corpus")).length < 2;
+}
+async function mgRelocate(path) {
+  showError("");
+  try {
+    const r = await api("/api/manage/relocate", path ? { path } : {});
+    const parts = [];
+    if (r.moved.length) parts.push(`Moved: ${r.moved.join(", ")}.`);
+    if (r.kept.length) parts.push(`Left where they are (same name already in the data folder): ${r.kept.join(", ")}.`);
+    if (r.errors.length) parts.push(`Not moved: ${r.errors.join("; ")}.`);
+    await mgCorporaChanged();
+    $("#mg-misplaced-msg").textContent = parts.join(" ");
+    if (r.errors.length) showError(parts.join("\n"));
+  } catch (e) { showError(e.message); }
 }
 
 // ------------------------------------------------------------------ tasks (jobs)
@@ -274,7 +314,8 @@ function mgFillSettings() {
   $("#mg-version").textContent = `Corpus Workbench ${st.version} · data folder: ${st.data_dir}`;
   $("#mg-nproc-auto").textContent = `0 = automatic (${st.auto_processes} on this computer)`;
   const pending = st.desktop && s.data_dir && s.data_dir !== st.data_dir;
-  $("#mg-data-msg").textContent = pending ? `In use until the app restarts: ${st.data_dir}` : "Changing it takes effect the next time the app starts; move your corpora there first.";
+  $("#mg-data-msg").textContent = (pending ? `In use until the app restarts: ${st.data_dir}. ` : "Changing it takes effect the next time the app starts. ")
+    + "Then move what is inside the current data folder (the folders corpora, lexicons and reference) into the new one; if you move the whole folder instead, this page offers to put the corpora in place.";
   const lang = $("input[name=mg-lang]:checked").value;
   $("#mg-spacy-model").textContent = st.models[lang] ? `(${lang === "fr" ? "fr_core_news_sm" : "en_core_web_sm"}, included)` : "(model not installed)";
   $("input[name=mg-ann][value=spacy]").disabled = !st.models[lang];
@@ -335,6 +376,7 @@ function mgInit() {
   $$("input[name=mg-lang]").forEach(r => r.addEventListener("change", mgFillSettings));
   $$("#page-corpora .browse").forEach(b => b.addEventListener("click", () => mgBrowse(b)));
   $("#mg-save").addEventListener("click", mgSaveSettings);
+  $("#mg-misplaced-all").addEventListener("click", () => mgRelocate(null));
   $("#mg-open").addEventListener("click", async () => { try { await api("/api/manage/open", {}); } catch (e) { showError(e.message); } });
   $("#mg-quit").addEventListener("click", async () => {
     try { await api("/api/manage/quit", {}); } catch (e) { showError(e.message); return; }

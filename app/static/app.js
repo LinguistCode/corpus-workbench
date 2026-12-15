@@ -1582,7 +1582,7 @@ async function loadCorpora() {
   manualPdfButton(r.manual_pdf);
   const saved = store.get("corpus", null);
   S.corpus = r.corpora.some(c => c.id === saved) ? saved : r.default;
-  $("#corpus-chip").classList.toggle("empty", !r.corpora.length);
+  $("#corpus-chip").classList.toggle("no-corpus", !r.corpora.length);
   if (!r.corpora.length) $("#corpus-size").textContent = "no corpus yet";
   const opts = () => r.corpora.map(c => el("option", { value: c.id }, c.name));
   $("#corpus").replaceChildren(...opts());

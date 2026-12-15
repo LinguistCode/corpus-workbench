@@ -78,6 +78,20 @@ def browser():
         b.close()
 
 
+APPBAR_JS = """() => {
+  const bar = document.querySelector('.appbar').getBoundingClientRect();
+  return [...document.querySelectorAll('.appbar > *')].filter(e => e.offsetParent).map(e => [e, e.getBoundingClientRect()])
+    .filter(([, r]) => r.top < bar.top - 0.5 || r.bottom > bar.bottom + 0.5)
+    .map(([e, r]) => `${e.id || e.className}: ${Math.round(r.top)}-${Math.round(r.bottom)} (bar ${bar.top}-${bar.bottom})`);
+}"""
+
+
+def _outside_appbar(page):
+    """Top-bar items that stick out of the bar (the "no corpus yet" pill once took the 30px padding
+    of the empty-table cell style and overflowed onto the page)."""
+    return page.evaluate(APPBAR_JS)
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_pages_run_and_are_legible(server, browser, scheme):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
@@ -96,6 +110,7 @@ def test_pages_run_and_are_legible(server, browser, scheme):
 
     page.goto(server + "/#kwic")
     page.wait_for_load_state("networkidle")
+    assert _outside_appbar(page) == []
     page.fill("#q-basic", "fear")
     page.press("#q-basic", "Enter")
     page.wait_for_load_state("networkidle")
@@ -522,3 +537,40 @@ def test_window_self_test_check(browser, tmp_path):
     with serve(empty) as url:
         st = wait_state(url + "/", 0)
     assert st["page"] == "page-corpora" and st["corpora"] == 0 and st["fonts"] == "loaded"
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_misplaced_corpus_is_explained_and_moved(browser, tmp_path, scheme):
+    """The old data folder moved *inside* the new one (<data>/data/corpora/<id>): the app shows no
+    corpus, the top-bar pill stays inside the bar, the Corpora page says where the corpus is and
+    moves it into place, after which it opens. Everything stays legible."""
+    data = tmp_path / "data"
+    write_index(data / "data" / "corpora" / "speeches", random_docs(n_docs=6), "My speeches")
+    with serve(data) as server:
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+        page.goto(server + "/")
+        page.wait_for_selector("#page-corpora.on")
+        page.wait_for_selector("#mg-misplaced:not([hidden])")
+        assert page.inner_text("#corpus-size") == "no corpus yet"
+        assert _outside_appbar(page) == []
+        assert page.is_hidden("#mg-first")
+        txt = page.inner_text("#mg-misplaced")
+        assert "My speeches" in txt and str(data / "data" / "corpora" / "speeches") in txt
+        assert str(data / "corpora" / "speeches") in txt
+        page.mouse.move(5, 895)
+        low = page.evaluate(AUDIT)
+        assert not low, low
+        page.click("#mg-misplaced-table button:has-text('Move')")
+        page.wait_for_function("document.querySelector('#corpus').value === 'speeches'")
+        page.wait_for_selector("#mg-misplaced", state="hidden")
+        page.wait_for_function("document.querySelector('#mg-misplaced-msg').textContent.includes('Moved: My speeches')")
+        assert "tokens" in page.inner_text("#corpus-size")
+        assert _outside_appbar(page) == []
+        assert (data / "corpora" / "speeches" / "index" / "meta.json").exists()
+        assert not (data / "data").exists()
+        ctx.close()
+    assert not errors, "\n".join(errors)

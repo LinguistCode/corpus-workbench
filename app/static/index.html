@@ -756,6 +756,13 @@
   <!-- ================================================================ CORPORA (management) -->
   <section class="page" id="page-corpora">
     <h1>Corpora</h1>
+    <div id="mg-misplaced" class="card pad mg-misplaced" hidden>
+      <h2>Corpora in the wrong place</h2>
+      <p>The app looks for each corpus in <code id="mg-misplaced-where"></code>. These folders are somewhere else, so they are not listed yet. Moving them changes nothing in them.</p>
+      <table class="data compact" id="mg-misplaced-table"></table>
+      <div class="row"><button type="button" class="btn primary" id="mg-misplaced-all">Move them all into place</button></div>
+    </div>
+    <p class="hint mg-misplaced-msg" id="mg-misplaced-msg" role="status"></p>
     <div id="mg-first" class="card pad mg-first" hidden>
       <h2>Welcome</h2>
       <p>There is no corpus yet. Create one below from a folder of text files, or import a corpus exported from Sketch Engine.</p>

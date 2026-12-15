@@ -41,8 +41,12 @@ folder is deliberately outside OneDrive: an index takes about 25 bytes per token
 search index), that is about 0.45 GB for 10 million tokens, which is not worth synchronising.
 
 To keep your data elsewhere (another disk, a shared folder), set **Data folder** in
-**Corpora › Settings** and restart the application. Move the `corpora` folder to the new place
-first if you want to keep your corpora. The settings and the log file
+**Corpora › Settings**, click **Save settings**, quit the application, and move what is *inside* the
+old data folder (the folders `corpora`, `lexicons` and `reference`) into the new folder, so that each
+corpus ends up in `<new folder>\corpora\<name>\index`. Then start the application again. If the
+whole `data` folder was moved instead (`<new folder>\data\corpora\…`), or a corpus folder was put
+directly in the new folder, the Corpora page lists it under **Corpora in the wrong place** and
+**Move** puts it where the application looks for it. The settings and the log file
 (`%LOCALAPPDATA%\CorpusWorkbench\logs\app.log`) stay in `%LOCALAPPDATA%\CorpusWorkbench`.
 
 A corpus folder (`data\corpora\<name>`) can be copied as it is to another computer running the
