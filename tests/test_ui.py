@@ -25,7 +25,7 @@ AUDIT = "\n".join(line for line in (Path(__file__).parent / "ui" / "contrast.js"
 
 # page -> buttons clicked in order (each runs an analysis); the query is "fear"
 PAGES = [
-    ("dash", []), ("kwic", []), ("freq", ["#fr-run"]), ("coll", ["#c-run"]), ("pat", ["#pt-run"]),
+    ("dash", []), ("kwic", []), ("freq", ["#fr-run"]), ("wl", ["#wl-run"]), ("coll", ["#c-run"]), ("pat", ["#pt-run"]),
     ("code", []), ("kw", []), ("cmp", ["#cmp-run"]), ("time", ["#t-run", "#u-run"]), ("div", ["#dv-run"]),
     ("lex", []), ("thes", ["#th-run"]), ("subc", []), ("dup", ["#du-run"]), ("info", []), ("corpora", []), ("help", []),
 ]
@@ -191,6 +191,53 @@ def _check_scaled(before, after, scaled, div, header_from=None):
                 assert float(va) == float(vb) / div, (hb[i], vb, va)
             else:
                 assert va == vb, (hb[i], vb, va)
+
+
+def test_word_list_page(server, browser, tmp_path):
+    """Word list: runs when the page opens; n-gram options; pages; whole-list CSV; the P button
+    shows as many concordance lines as the frequency; n-gram size on the Keywords page."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.goto(server + "/#wl")
+    page.wait_for_selector("#wl-table tbody tr td.num")
+    assert page.is_hidden("#wl-skip-l") and page.is_hidden("#wl-sent-l")
+    assert "distinct word forms" in page.text_content("#wl-summary")
+    page.select_option("#wl-n", "2")
+    assert page.is_visible("#wl-skip-l") and page.input_value("#wl-min") == "2"
+    page.select_option("#wl-skip", "1")
+    page.click("#wl-run")
+    page.wait_for_function("() => document.querySelector('#wl-summary').textContent.includes('1-skip-2-grams')")
+    cells = page.locator("#wl-table tbody tr").first.locator("td")
+    item, freq = cells.nth(2).text_content(), int(cells.nth(3).text_content().replace(",", ""))
+    assert " " in item and freq >= 2
+    # next page: ranks go on from 101
+    page.click("#wl-pager button:has-text('Next')")
+    page.wait_for_function("r => document.querySelector('#wl-table tbody tr td:nth-child(2)')?.textContent === r", arg="101")
+    # CSV: the whole list
+    total = int(re.search(r"([\d,]+) listed", page.text_content("#wl-summary")).group(1).replace(",", ""))
+    with page.expect_download() as dl:
+        page.click("#wl-csv")
+    rows = list(csv.reader(io.StringIO(Path(dl.value.path()).read_text(encoding="utf-8"))))
+    assert rows[0][0].startswith("# ") and len(rows) == total + 2
+    assert rows[2][0] == item and int(rows[2][1]) == freq
+    # concordance of the first n-gram
+    page.click("#wl-pager button:has-text('«')")
+    page.wait_for_function("r => document.querySelector('#wl-table tbody tr td:nth-child(2)')?.textContent === r", arg="1")
+    page.locator("#wl-table tbody tr").first.locator(".pn-btn").click()
+    page.wait_for_selector("#page-kwic.on table.kwic td.node")
+    hits = int(re.search(r"([\d,]+) hits?", page.text_content("#k-hits")).group(1).replace(",", ""))
+    assert hits == freq
+    # keywords: n-gram size and skipped tokens
+    page.evaluate("location.hash = 'kw'")
+    page.wait_for_selector("#page-kw.on")
+    assert page.is_hidden("#kw-skip-l")
+    page.select_option("#kw-n", "3")
+    assert page.is_visible("#kw-skip-l")
+    assert errors == []
+    ctx.close()
 
 
 def test_relative_frequency_base(server, browser):

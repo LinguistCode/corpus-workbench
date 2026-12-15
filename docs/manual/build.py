@@ -53,6 +53,7 @@ CHAPTERS = [
     ("cql.md", "cql", "Searching"),
     ("concordance.md", "concordance", "Searching"),
     ("frequency.md", "frequency", "Analysis tools"),
+    ("word-list.md", "word-list", "Analysis tools"),
     ("collocations.md", "collocations", "Analysis tools"),
     ("patterns.md", "patterns", "Analysis tools"),
     ("keywords.md", "keywords", "Analysis tools"),

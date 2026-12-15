@@ -171,6 +171,23 @@ def frequency(s):
     s.shot("frequency")
 
 
+def word_list(s):
+    s.go("wl")
+    s.p.select_option("#wl-n", "1")
+    s.p.evaluate("wlSyncOpts()")
+    s.p.click("#wl-run")
+    s.shot("word-list")
+    s.p.select_option("#wl-n", "3")
+    s.p.evaluate("wlSyncOpts()")
+    s.p.fill("#wl-range", "10")
+    s.p.click("#wl-run")
+    s.shot("word-list-ngrams")
+    s.p.select_option("#wl-n", "1")
+    s.p.evaluate("wlSyncOpts()")
+    s.p.fill("#wl-range", "1")
+    s.p.fill("#wl-min", "1")
+
+
 def collocations(s):
     s.query("freedom")
     s.go("coll")
@@ -334,7 +351,7 @@ def help_page(s):
 
 
 SHOTS = [("dashboard", dashboard), ("topbar", topbar), ("kwic-form", kwic_form), ("kwic-results", kwic_results),
-         ("frequency", frequency), ("collocations", collocations), ("patterns", patterns), ("keywords", keywords),
+         ("frequency", frequency), ("word-list", word_list), ("collocations", collocations), ("patterns", patterns), ("keywords", keywords),
          ("compare", compare), ("over-time", over_time), ("diversity", diversity), ("lexicons", lexicons),
          ("similar", similar), ("coding", coding), ("subcorpora", subcorpora), ("duplicates", duplicates),
          ("info", info), ("corpora", corpora)]

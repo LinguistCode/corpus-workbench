@@ -43,6 +43,7 @@
   <div class="nav-label">Search</div>
   <a href="#kwic" data-page="kwic"><i data-icon="kwic"></i><span>Concordance</span></a>
   <a href="#freq" data-page="freq"><i data-icon="freq"></i><span>Frequency</span></a>
+  <a href="#wl" data-page="wl"><i data-icon="list"></i><span>Word list</span></a>
   <a href="#coll" data-page="coll"><i data-icon="coll"></i><span>Collocations</span></a>
   <a href="#pat" data-page="pat"><i data-icon="pat"></i><span>Patterns</span></a>
   <a href="#code" data-page="code"><i data-icon="tag"></i><span>Coding</span></a>
@@ -71,6 +72,7 @@
     <div class="tiles">
       <a class="tile" href="#kwic"><i data-icon="kwic"></i><b>Concordance</b><span>Find words, lemmas, phrases or CQL patterns and see them in context.</span></a>
       <a class="tile" href="#freq"><i data-icon="freq"></i><b>Frequency</b><span>Distribution of a search across <span class="ex-groups">text types</span>, documents or forms, with tests.</span></a>
+      <a class="tile" href="#wl"><i data-icon="list"></i><b>Word list</b><span>Every word, lemma or tag of the corpus, or its n-grams and skip-grams, with frequency, range, DP and ARF.</span></a>
       <a class="tile" href="#coll"><i data-icon="coll"></i><b>Collocations</b><span>Words that co-occur with your search: logDice, MI, T-score, log-likelihood.</span></a>
       <a class="tile" href="#kw"><i data-icon="key"></i><b>Keywords</b><span>Compare a subcorpus with another or with a reference list.</span></a>
       <a class="tile" href="#cmp"><i data-icon="cmp"></i><b>Compare groups</b><span>Is a search more frequent in one group of documents (<span class="ex-group">text type</span>) than another? Token-level and text-level tests, pair by pair.</span></a>
@@ -256,6 +258,32 @@
     <div class="card table-card"><table class="data" id="fr-table"></table></div>
   </section>
 
+  <!-- ================================================================ WORD LIST -->
+  <section class="page" id="page-wl">
+    <h1>Word list</h1>
+    <div class="card opts-card">
+      <label>Items <select id="wl-attr"><option value="lc">word forms (lowercased)</option><option value="word">word forms (case-sensitive)</option><option value="lemma">lemmas</option><option value="tag">tags</option><option value="pos">POS</option></select></label>
+      <label title="1 = single items; 2 to 6 = sequences of that many items (n-grams)">N-gram size <select id="wl-n"><option value="1">1 (single items)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label>
+      <label id="wl-skip-l" hidden title="Skip-grams (Guthrie et al. 2006): the items of an n-gram may be separated by this many tokens in total">Skipped tokens <select id="wl-skip"><option value="0">0 (contiguous)</option><option value="1">up to 1</option><option value="2">up to 2</option><option value="3">up to 3</option></select></label>
+      <label id="wl-sent-l" hidden title="An n-gram may not cross a sentence boundary"><input type="checkbox" id="wl-sent" checked> within sentence</label>
+      <label title="Which tokens are listed and counted in the size N. Other tokens are left out, and an n-gram cannot contain or skip over them">Count <select id="wl-unit">
+        <option value="tokens">all tokens</option>
+        <option value="words" selected>words (no punctuation)</option>
+        <option value="nopunctnum">words, no numbers</option>
+        <option value="alpha">letters only (is_alpha)</option></select></label>
+      <label>Min. frequency <input id="wl-min" type="number" min="1" value="1"></label>
+      <label title="Minimum number of documents in which the item occurs">Min. range <input id="wl-range" type="number" min="1" value="1"></label>
+      <label>Sort by <select id="wl-sort"><option value="freq">frequency</option><option value="range">range</option><option value="dp">DP (most even first)</option><option value="arf">ARF</option><option value="item">item (A–Z)</option></select></label>
+      <label>Item filter <input id="wl-regex" placeholder="regex, e.g. of .*" spellcheck="false"></label>
+      <button type="button" id="wl-run" class="btn primary">Go</button>
+      <span class="grow"></span>
+      <button type="button" id="wl-csv" class="btn" disabled title="The whole list (all pages), with the settings in its first line"><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="stat-line" id="wl-summary"></div>
+    <div class="card table-card"><table class="data" id="wl-table"></table></div>
+    <div class="pager" id="wl-pager"></div>
+  </section>
+
   <!-- ================================================================ COLLOCATIONS -->
   <section class="page" id="page-coll">
     <h1>Collocations</h1>
@@ -335,6 +363,8 @@
     <div class="card opts-card">
       <label title="Occurrences: classic keyness on frequencies. Texts: text dispersion keyness (Egbert &amp; Biber 2019), on the number of documents that contain the item">Based on <select id="kw-basis"><option value="tokens">occurrences</option><option value="texts">texts (dispersion)</option></select></label>
       <label>Items <select id="kw-attr"><option value="lc">word forms (lowercased)</option><option value="word">word forms (case-sensitive)</option><option value="lemma">lemmas</option></select></label>
+      <label title="1 = keywords; 2 to 6 = key n-grams (sequences of that many items)">N-gram size <select id="kw-n"><option value="1">1 (keywords)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label>
+      <label id="kw-skip-l" hidden title="Key skip-grams: the items may be separated by this many tokens in total (Guthrie et al. 2006). N-grams never cross a sentence boundary here">Skipped tokens <select id="kw-skip"><option value="0">0 (contiguous)</option><option value="1">up to 1</option><option value="2">up to 2</option><option value="3">up to 3</option></select></label>
       <label>Show <select id="kw-dir"><option value="positive">positive keywords</option><option value="negative">negative keywords</option><option value="both">both</option></select></label>
       <label>Sort by <select id="kw-sort"><option value="ll">log-likelihood</option><option value="log_ratio">Log Ratio</option><option value="pct_diff">%DIFF</option><option value="simple_maths">simple maths</option><option value="bic">BIC</option></select></label>
       <label title="Which tokens are listed and counted in the corpus sizes">Count <select id="kw-unit">
@@ -895,6 +925,7 @@
 </aside>
 <div id="busy" class="busy" hidden><div class="spin"></div></div>
 <script src="/static/subcorpora.js"></script>
+<script src="/static/wordlist.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/coding.js"></script>
 <script src="/static/patterns.js"></script>

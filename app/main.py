@@ -254,6 +254,25 @@ class KwReq(BaseModel):
     bonferroni: bool = True
     limit: int = Field(500, le=10000)
     basis: str = "tokens"         # tokens | texts (text dispersion keyness)
+    n: int = Field(1, ge=1, le=6)          # 1 = keywords; 2-6 = key n-grams
+    skip: int = Field(0, ge=0, le=3)       # skip-grams: tokens skipped in total
+    within_s: bool = True                  # n-grams do not cross sentence boundaries
+
+
+class WordlistReq(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    attr: str = "lc"
+    unit: str = "words"           # which tokens are listed and counted: tokens | words | nopunctnum | alpha
+    n: int = Field(1, ge=1, le=6)
+    skip: int = Field(0, ge=0, le=3)
+    within_s: bool = True
+    min_freq: int = Field(1, ge=1)
+    min_range: int = Field(1, ge=1)
+    item_regex: str = ""
+    sort: str = "freq"            # freq | range | dp | arf | item
+    page: int = Field(1, ge=1)
+    page_size: int = Field(100, ge=1, le=1000)
 
 
 class CompareReq(Q):
@@ -477,6 +496,55 @@ def keywords(r: KwReq):
     if ref is not None and ref.cid != c.cid:
         registry.get(c.cid)  # keep the focus corpus as most recently used
     return c.keywords(**args, ref_corpus=ref)
+
+
+@app.post("/api/wordlist")
+def wordlist(r: WordlistReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.wordlist(sid=r.subcorpus, **r.model_dump(exclude={"corpus", "subcorpus"}))
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+UNIT_NAMES = {"tokens": "all tokens", "words": "words (no punctuation)", "nopunctnum": "words, no numbers",
+              "alpha": "letter-only words"}
+
+
+@app.post("/api/wordlist.csv")
+def wordlist_csv(r: WordlistReq):
+    c = registry.get(r.corpus)
+    n = r.n
+    min_freq = max(r.min_freq, 2) if n > 1 else r.min_freq
+    t, order = c.wordlist_order(r.subcorpus, r.attr, r.unit, n, r.skip, r.within_s, min_freq, r.min_range,
+                                r.item_regex, r.sort)
+    what = "items" if n == 1 else (f"{n}-grams" if not r.skip else f"{r.skip}-skip-{n}-grams")
+    note = (f"# {c.meta.get('name', c.cid)} | subcorpus: {c.subcorpus_name(r.subcorpus)} | {what} of {r.attr} | "
+            f"counted: {UNIT_NAMES.get(r.unit, r.unit)} | N = {t['N']} | documents: {t['parts']} | "
+            f"distinct: {t['types']} | occurrences: {t['occurrences']}"
+            + (f" | within sentences: {'yes' if t['within_s'] else 'no'}" if n > 1 else "")
+            + f" | min. frequency {min_freq} | min. range {r.min_range}"
+            + (f" | filter: {r.item_regex}" if r.item_regex else "") + " | relative frequency per million")
+
+    def gen():
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow([note])
+        w.writerow(["item", "frequency", "per_million", "range", "range_pct", "dp", "dp_norm", "arf"])
+        for i in order:
+            row = c.wl_row(t, int(i))
+            w.writerow([row["item"], row["f"], row["pm"], row["range"], row["range_pct"],
+                        "" if row["dp"] is None else row["dp"], "" if row["dp_norm"] is None else row["dp_norm"],
+                        row["arf"]])
+            if buf.tell() > 65536:
+                yield buf.getvalue()
+                buf.seek(0)
+                buf.truncate()
+        yield buf.getvalue()
+
+    name = "wordlist.csv" if n == 1 else "ngrams.csv"
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/compare")

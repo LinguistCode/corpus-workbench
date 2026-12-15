@@ -47,9 +47,10 @@ of the table ([Dunning 1993](references.md#dunning1993)), with $0 \ln 0 = 0$.
 | Measure | Where | Definition | Reference |
 |---|---|---|---|
 | Relative frequency | everywhere | $f / N \times 10^6$ (or $10^5$, $10^4$) | — |
-| Range | Frequency | documents with at least one hit | — |
-| DP, DP<sub>norm</sub> | Frequency | [Dispersion](frequency.md#dispersion) | [Gries 2008](references.md#gries2008); [Lijffijt & Gries 2012](references.md#lijffijt2012) |
-| ARF | Frequency, Keywords | [Average reduced frequency](frequency.md#average-reduced-frequency) | [Savický & Hlaváčová 2002](references.md#savicky2002) |
+| Range | Frequency, Word list | documents with at least one hit | — |
+| DP, DP<sub>norm</sub> | Frequency, Word list | [Dispersion](frequency.md#dispersion) | [Gries 2008](references.md#gries2008); [Lijffijt & Gries 2012](references.md#lijffijt2012) |
+| N-grams, skip-grams | Word list, Keywords | [Word list › How it is counted](word-list.md#how-it-is-counted) | [Biber et al. 1999](references.md#biber1999); [Guthrie et al. 2006](references.md#guthrie2006) |
+| ARF | Frequency, Word list, Keywords | [Average reduced frequency](frequency.md#average-reduced-frequency) | [Savický & Hlaváčová 2002](references.md#savicky2002) |
 | χ², G, Cohen's w | Frequency | [Goodness of fit](frequency.md#goodness-of-fit) | [Pearson 1900](references.md#pearson1900); [Cohen 1988](references.md#cohen1988) |
 
 ### Association (collocations)
@@ -75,6 +76,7 @@ $E_{11} = f_A f_B / N$ with Sketch Engine counting, $R_1 C_1 / N$ with span-base
 | Simple maths | $(\text{pm}_a + n)/(\text{pm}_b + n)$ | [Kilgarriff 2009](references.md#kilgarriff2009) |
 | BIC | $G^2 - \ln(c + d)$ | [Wilson 2013](references.md#wilson2013) |
 | Text dispersion keyness | the same measures on document counts | [Egbert & Biber 2019](references.md#egbert2019) |
+| Key n-grams | the same measures on n-gram counts | [Keywords › Key n-grams](keywords.md#key-n-grams) |
 
 See [Keywords › Statistics](keywords.md#statistics).
 
