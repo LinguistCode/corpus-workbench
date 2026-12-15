@@ -89,6 +89,7 @@ def main(argv=None):
     csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
     reader = VerticalReader(columns, tagset, folder_attr=a.folder_attr, csv_meta=csv_meta, unescape=a.unescape,
                             doc_struct=a.doc_struct, filename_dates=not a.no_filename_dates)
+    print(f"Reading {len(paths)} file(s) ...", flush=True)
     b = reader.build(paths)
     if not b.n_tokens:
         sys.exit("No tokens found")
@@ -109,6 +110,7 @@ def main(argv=None):
 
     if (a.output / "meta.json").exists():
         print(f"Note: replacing the existing index in {a.output} (its subcorpora are kept)")
+    print("Writing the index ...", flush=True)
     meta = b.write(a.output, {
         "name": a.name,
         "model": f"vertical import ({tagset or 'no tags'})",

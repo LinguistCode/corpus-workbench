@@ -74,10 +74,12 @@ let busyCount = 0;
 function busy(on) { busyCount += on ? 1 : -1; $("#busy").hidden = busyCount <= 0; }
 function showError(msg) { const e = $("#error"); e.textContent = msg || ""; e.hidden = !msg; if (msg) window.scrollTo({ top: 0 }); }
 
-async function api(path, body, method) {
-  busy(true);
+// quiet: no busy overlay (background polling). Errors carry .status and the server's .detail.
+async function api(path, body, method, { quiet = false } = {}) {
+  if (!quiet) busy(true);
   try {
-    const opts = { method: method || (body ? "POST" : "GET"), headers: {} };
+    // X-Corpus-App: the desktop app refuses changes without it (a cross-site form cannot send it)
+    const opts = { method: method || (body ? "POST" : "GET"), headers: { "X-Corpus-App": "1" } };
     if (S.corpus && path !== "/api/corpora" && !path.includes("?")) {
       if (body && !(body instanceof FormData)) { if (body.corpus === undefined) body = { ...body, corpus: S.corpus }; }
       else if (!body) path += "?corpus=" + encodeURIComponent(S.corpus);
@@ -86,12 +88,15 @@ async function api(path, body, method) {
     else if (body) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
     const r = await fetch(path, opts);
     if (!r.ok) {
-      let msg = r.statusText;
-      try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch { /* not JSON */ }
-      throw new Error(msg);
+      let msg = r.statusText, detail = null;
+      try {
+        const j = await r.json(); detail = j.detail;
+        msg = typeof detail === "string" ? detail : detail && detail.message ? detail.message : JSON.stringify(detail);
+      } catch { /* not JSON */ }
+      throw Object.assign(new Error(msg), { status: r.status, detail });
     }
     return (r.headers.get("content-type") || "").includes("json") ? r.json() : r.blob();
-  } finally { busy(false); }
+  } finally { if (!quiet) busy(false); }
 }
 function download(blob, name) {
   const a = el("a", { href: URL.createObjectURL(blob), download: name });
@@ -326,8 +331,10 @@ function renderQbars() {
 }
 
 // ------------------------------------------------------------------ navigation
+const NO_CORPUS_PAGES = new Set(["corpora", "help"]);
 function setPage(p, push = true) {
   if (!$("#page-" + p)) p = "dash";
+  if (!S.info && !NO_CORPUS_PAGES.has(p)) p = "corpora";   // no corpus yet (or it failed to load)
   S.page = p;
   $$(".page").forEach(s => s.classList.toggle("on", s.id === "page-" + p));
   $$(".sidebar a").forEach(a => a.classList.toggle("on", a.dataset.page === p));
@@ -341,6 +348,7 @@ function setPage(p, push = true) {
   if (p === "code" && typeof codingEnter === "function") codingEnter();
   if ((p === "pat" || p === "dup") && typeof patEnter === "function") patEnter(p);
   if ((p === "lex" || p === "thes") && typeof lexEnter === "function") lexEnter(p);
+  if (p === "corpora" && typeof mgEnter === "function") mgEnter();
   if (["freq", "coll", "cmp", "time"].includes(p)) {
     renderQbars();
     const extra = p === "freq" ? $("#fr-by").value : p === "cmp" ? cmpKey() : p === "time" ? timeKey() : "";
@@ -1533,6 +1541,8 @@ async function loadCorpora() {
   S.corpora = r.corpora;
   const saved = store.get("corpus", null);
   S.corpus = r.corpora.some(c => c.id === saved) ? saved : r.default;
+  $("#corpus-chip").classList.toggle("empty", !r.corpora.length);
+  if (!r.corpora.length) $("#corpus-size").textContent = "no corpus yet";
   const opts = () => r.corpora.map(c => el("option", { value: c.id }, c.name));
   $("#corpus").replaceChildren(...opts());
   $("#corpus").value = S.corpus;
@@ -1642,7 +1652,8 @@ function renderHistory() {
     : [el("p", { class: "hint" }, "Your searches will appear here.")]));
 }
 async function loadInfo() {
-  try { S.info = await api("/api/info"); } catch (e) { showError(e.message); return; }
+  if (!S.corpus) { S.info = null; return; }
+  try { S.info = await api("/api/info"); } catch (e) { S.info = null; showError(e.message); return; }
   const I = S.info;
   document.title = I.name;
   const ex = I.excluded || { docs: 0, tokens: 0 };
@@ -1679,7 +1690,7 @@ async function loadInfo() {
       .map(([k, v]) => el("div", { class: "stat" }, el("div", { class: "k" }, k), el("div", { class: "v" }, fmtInt(v))))),
     ...(corporaCard ? [corporaCard] : []),
     el("div", { class: "card pad info-about" },
-      el("div", { class: "meta-grid" }, ...[["Corpus id", I.id], ["Annotation", `spaCy ${I.model || ""}`], ["Index built", I.built || "–"], ["Hyphenated words", I.hyphenated_words]]
+      el("div", { class: "meta-grid" }, ...[["Corpus id", I.id], ["Annotation", /^[a-z]{2}_core_/.test(I.model || "") ? `spaCy ${I.model}` : (I.model || "–")], ["Index built", I.built || "–"], ["Hyphenated words", I.hyphenated_words]]
         .flatMap(([k, v]) => [el("span", { class: "k" }, k), el("span", {}, String(v ?? "–"))])),
       el("p", { class: "hint" }, el("b", {}, "Words"), " = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). ",
         el("b", {}, "Letter-only words"), ` = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`)),
@@ -1904,11 +1915,13 @@ function init() {
   $("#corpus").addEventListener("change", () => switchCorpus($("#corpus").value));
   $("#kw-refcorpus").addEventListener("change", loadRefCorpusSubs);
   loadCorpora().then(loadInfo).then(() => {
-    const sc = store.get("subc." + S.corpus, "");
-    if ([...$("#subc").options].some(o => o.value === sc)) setSubc(sc);
-    syncRefType();
-    fillForm();
+    if (S.info) {
+      const sc = store.get("subc." + S.corpus, "");
+      if ([...$("#subc").options].some(o => o.value === sc)) setSubc(sc);
+      syncRefType();
+      fillForm();
+    }
     setPage(location.hash.slice(1) || "dash", false);
-  });
+  }).catch(e => { showError(e.message); setPage("corpora", false); });
 }
 init();

@@ -69,7 +69,7 @@ def build(path: Path, attrs: list[str] | None = None, quiet: bool = False) -> li
     """Write the inverted index of the corpus index at `path` (the corpus folder or its
     index/ folder). Returns the attributes indexed."""
     idx = _index_dir(path)
-    meta = json.loads((idx / "meta.json").read_text())
+    meta = json.loads((idx / "meta.json").read_text(encoding="utf-8"))
     attrs = list(attrs or meta["attrs"])
     for a in attrs:
         if a not in meta["attrs"]:

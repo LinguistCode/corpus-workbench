@@ -195,7 +195,11 @@ def main():
     if a.pipeline == "treetagger":
         return build_treetagger(a, files, docs_meta)
 
-    nlp = spacy.load(a.model, exclude=["parser", "ner"])
+    print(f"Loading the spaCy model {a.model} ...", flush=True)
+    try:
+        nlp = spacy.load(a.model, exclude=["parser", "ner"])
+    except OSError as ex:
+        sys.exit(f"spaCy model {a.model} is not installed ({ex})")
     if "senter" in nlp.disabled:
         nlp.enable_pipe("senter")
     nlp.max_length = 5_000_000
@@ -226,11 +230,13 @@ def main():
     t0 = time.time()
     sent_id = -1
     current_doc = 0
+    every = max(1, min(50, len(files) // 100))   # progress line every `every` documents
+    print(f"Annotating {len(files)} documents ...", flush=True)
     for sdoc, (di, last_para) in nlp.pipe(tasks(), as_tuples=True, batch_size=a.batch_size, n_process=a.n_process):
         while current_doc < di:  # close finished documents (also empty ones)
             doc_starts.append(len(ws))
             current_doc += 1
-            if current_doc % 50 == 0:
+            if current_doc % every == 0:
                 el = time.time() - t0
                 print(f"  {current_doc}/{len(files)} docs, {len(ws):,} tokens, {len(ws)/max(el,1e-9):,.0f} tok/s", flush=True)
         first = True
@@ -259,6 +265,8 @@ def main():
     while len(doc_starts) < len(files) + 1:
         doc_starts.append(len(ws))
 
+    print(f"  {len(files)}/{len(files)} docs, {len(ws):,} tokens", flush=True)
+    print("Writing the index ...", flush=True)
     out = a.output
     out.mkdir(parents=True, exist_ok=True)
     for k in ATTRS:
@@ -279,12 +287,14 @@ def main():
         "n_sentences": sent_id + 1,
         "attrs": ATTRS,
         "model": a.model,
+        "language": nlp.lang,
         "spacy_version": spacy.__version__,
         "hyphenated_words": "split" if a.split_hyphens else "kept",
         "built": time.strftime("%Y-%m-%d %H:%M"),
     }
     (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     if not a.no_inverted_index:
+        print("Building the inverted index ...", flush=True)
         from app.invindex import build as build_inverted_index
         build_inverted_index(out)
     print(f"Corpus id: {a.output.parent.name}")

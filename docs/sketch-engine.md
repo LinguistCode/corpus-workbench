@@ -121,7 +121,12 @@ python build_corpus.py --input ~/corpus --data data --name "Corpus (TT)" \
     This is the usage given in unitok's README.
   - **The PyPI package named `unitok` is an unrelated project: do not `pip install unitok`.**
 
-**Windows** (the Linux TreeTagger binary does not run there):
+**Windows app**: no command line is needed. Download the TreeTagger package, the parameter files
+and unitok, and add the downloaded files on the *Corpora* page (Settings › *Add downloaded
+files…*); the app unpacks them and sets the folders. Then choose *unitok + TreeTagger* when
+creating a corpus. See [windows-app.md](windows-app.md) §5.
+
+**Windows, from the source code** (the Linux TreeTagger binary does not run there):
 
 1. Download `tree-tagger-windows-3.2.3a.zip` from the TreeTagger page and unpack it to
    `C:\TreeTagger`, so that `C:\TreeTagger\bin\tree-tagger.exe` exists. Whatever `INSTALL.txt` says

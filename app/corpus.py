@@ -66,7 +66,7 @@ class Corpus:
         idx = self.data_dir / "index"
         if not (idx / "meta.json").exists():
             raise FileNotFoundError(f"No index found in {idx}. Run build_corpus.py first.")
-        self.meta = json.loads((idx / "meta.json").read_text())
+        self.meta = json.loads((idx / "meta.json").read_text(encoding="utf-8"))
         self.attrs = list(self.meta["attrs"])
         self._lex = {a: json.loads((idx / f"{a}.lex.json").read_text(encoding="utf-8")) for a in self.attrs}
         # Columns are stored as int32; in memory each one gets the narrowest unsigned type
