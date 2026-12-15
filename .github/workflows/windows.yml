@@ -62,7 +62,12 @@ jobs:
           Start-Process -Wait -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/LOG=$env:RUNNER_TEMP\install.log"
           $app = "$env:LOCALAPPDATA\Programs\Corpus Workbench"
           if (-not (Test-Path "$app\CorpusWorkbench.pyw")) { Get-Content "$env:RUNNER_TEMP\install.log"; throw "not installed" }
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Corpus Workbench.lnk")) { throw "no Start menu shortcut" }
+          $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Corpus Workbench.lnk"
+          if (-not (Test-Path $lnk)) { throw "no Start menu shortcut" }
+          $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+          "Shortcut: $($sc.TargetPath) $($sc.Arguments)"
+          if ($sc.TargetPath -ne "$app\python\pythonw.exe") { throw "shortcut target: $($sc.TargetPath)" }
+          if ($sc.Arguments -ne "-E -s -X utf8 `"$app\CorpusWorkbench.pyw`"") { throw "shortcut arguments: $($sc.Arguments)" }
           $size = (Get-ChildItem -Recurse -File $app | Measure-Object -Sum Length).Sum
           "Installed size: $([math]::Round($size / 1MB)) MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           "APP=$app" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV

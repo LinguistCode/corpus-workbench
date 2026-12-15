@@ -14,7 +14,6 @@
 #ifndef OutputDir
   #define OutputDir "..\..\build\windows"
 #endif
-#define Launch "-E -s -X utf8 ""{app}\CorpusWorkbench.pyw"""
 
 [Setup]
 AppId={{6C2D7B5E-8F3A-4E7B-9B0C-3A1F5D2E7C41}
@@ -64,11 +63,11 @@ Type: filesandordirs; Name: "{app}\docs"
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}"; IconFilename: "{app}\packaging\windows\corpus-workbench.ico"; AppUserModelID: "LinguistCode.CorpusWorkbench"; Comment: "Corpus analysis: concordances, frequencies, collocations, keywords"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}"; IconFilename: "{app}\packaging\windows\corpus-workbench.ico"; AppUserModelID: "LinguistCode.CorpusWorkbench"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Parameters: "-E -s -X utf8 ""{app}\CorpusWorkbench.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\packaging\windows\corpus-workbench.ico"; AppUserModelID: "LinguistCode.CorpusWorkbench"; Comment: "Corpus analysis: concordances, frequencies, collocations, keywords"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Parameters: "-E -s -X utf8 ""{app}\CorpusWorkbench.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\packaging\windows\corpus-workbench.ico"; AppUserModelID: "LinguistCode.CorpusWorkbench"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\python\pythonw.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: "-E -s -X utf8 ""{app}\CorpusWorkbench.pyw"""; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; byte-code caches written at run time
