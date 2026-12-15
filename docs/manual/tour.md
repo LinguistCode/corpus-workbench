@@ -26,7 +26,7 @@ You can delete it on the **Corpora** page; it does not come back.
 
 - The **corpus selector** (left) switches between your corpora and shows the size of the current
   one in tokens. Each corpus keeps its own subcorpora, metadata settings and coding projects.
-- **Subcorpus** restricts most tools to a part of the corpus (see [Subcorpora](subcorpora.md)).
+- **Subcorpus** restricts most tools to a part of the corpus; **+** creates one (see [Subcorpora](subcorpora.md)).
   It applies to Concordance, Frequency, Collocations, Compare groups, Over time, Patterns,
   Lexical diversity, Lexicons and Similar words. Keywords has its own focus and reference.
 - **per … / tokens** sets the base of relative frequencies (per million, 100,000 or 10,000) and the

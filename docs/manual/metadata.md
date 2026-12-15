@@ -41,7 +41,7 @@ file) and kept when the corpus is rebuilt.
 
 | Type | Guessed when | Used for |
 |---|---|---|
-| **date** | every value is YYYY, YYYY-MM or YYYY-MM-DD (a valid calendar date, years 0001–9999) | time axis; grouping when its precision is the year |
+| **date** | every value is YYYY, YYYY-MM or YYYY-MM-DD (a valid calendar date, years 0001–9999) | time axis, date ranges in subcorpora; grouping when its precision is the year |
 | **number** | every value is a number | numeric order, from/to ranges in subcorpora, time axis |
 | **category** | at most 300 distinct values | groups, subcorpora, colour bands |
 | **text** | more than 300 distinct values | shown only (titles, identifiers) |

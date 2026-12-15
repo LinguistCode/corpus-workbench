@@ -293,7 +293,22 @@ def coding(s):
 
 def subcorpora(s):
     s.go("subc")
+    s.p.evaluate("scOpen(null)")
+    s.idle()
+    s.p.fill("#sc-name", "Bush, first term")
+    s.p.click("#sc-fields [data-attr=president] label:has-text('Bush')")
+    s.p.fill("#sc-fields [data-attr=date] .lo", "2001")
+    s.p.fill("#sc-fields [data-attr=date] .hi", "2004-12")
+    s.p.wait_for_function("/Selection: /.test(document.querySelector('#sc-size').textContent)")
     s.shot("subcorpora")
+    s.p.click("#sc-mode button[data-m=documents]")
+    s.p.wait_for_selector("#sc-doc-list table")
+    s.p.click("#sc-doc-tt")
+    s.p.fill("#sc-doc-q", "news conference")
+    s.p.wait_for_timeout(400)
+    s.p.wait_for_function("/Selection: /.test(document.querySelector('#sc-size').textContent)")
+    s.shot("subcorpora-documents", "#sc-editor")
+    s.p.evaluate("scOpen(null)")
 
 
 def duplicates(s):

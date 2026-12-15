@@ -300,12 +300,37 @@ class UfaReq(TimeReq):
     min_node: int = Field(10, ge=1)
 
 
-class SubcReq(BaseModel):
+class SubcDef(BaseModel):
+    """A subcorpus definition (see app/subcorpora.py): text types (filters, ranges, dates) or a
+    list of documents, given by their positions in the corpus (documents) or their keys (docs)."""
     corpus: str | None = None
-    id: str | None = None
-    name: str
     filters: dict[str, list[str]] = {}
     ranges: dict[str, list[float | str | None]] = {}
+    dates: dict[str, list[str | int | None]] = {}
+    documents: list[int] | None = None
+    docs: list[str | dict] | None = None
+
+
+class SubcReq(SubcDef):
+    id: str | None = None
+    name: str
+
+
+class SubcPreviewReq(SubcDef):
+    id: str | None = None        # a saved subcorpus (the definition fields are then ignored)
+    with_ids: bool = False
+
+
+class RenameReq(BaseModel):
+    corpus: str | None = None
+    name: str
+
+
+class ValuesReq(BaseModel):
+    corpus: str | None = None
+    attr: str
+    q: str = ""
+    limit: int = Field(200, ge=1, le=5000)
 
 
 class SchemaReq(BaseModel):
@@ -503,7 +528,33 @@ def ufa(r: UfaReq):
 @app.post("/api/subcorpora")
 def save_subcorpus(r: SubcReq):
     c = registry.get(r.corpus)
-    c.save_subcorpus(r.name, r.filters, r.ranges, r.id)
+    e = c.save_subcorpus(r.name, r.filters, r.ranges, r.id, dates=r.dates, documents=r.documents, docs=r.docs)
+    return {"subcorpora": c.list_subcorpora(), "id": e["id"]}
+
+
+@app.post("/api/subcorpora/preview")
+def preview_subcorpus(r: SubcPreviewReq):
+    c = registry.get(r.corpus)
+    defn = {"filters": r.filters, "ranges": r.ranges, "dates": r.dates}
+    if r.documents is not None:
+        defn["documents"] = r.documents
+    elif r.docs is not None:
+        defn["docs"] = r.docs
+    return c.preview_subcorpus(defn, sid=r.id, with_ids=r.with_ids)
+
+
+@app.post("/api/subcorpora/from-concordance")
+def subcorpus_from_concordance(r: KwicReq):
+    """The documents of a concordance (after its filter and sample), for a list subcorpus."""
+    res = registry.get(r.corpus).hit_documents(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.sample)
+    res["cql"] = r.cql()
+    return res
+
+
+@app.post("/api/subcorpora/{sid}/rename")
+def rename_subcorpus(sid: str, r: RenameReq):
+    c = registry.get(r.corpus)
+    c.rename_subcorpus(sid, r.name)
     return {"subcorpora": c.list_subcorpora()}
 
 
@@ -513,12 +564,25 @@ def split_subcorpora(r: SplitReq):
     attr = next((a for a in c.info()["doc_attrs"] if a["name"] == r.attr), None)
     if not attr or not attr["values"]:
         raise ValueError(f"Cannot split on {r.attr}")
-    existing = {s["name"] for s in c.subcorpora}
+    existing = {s["name"].casefold() for s in c.subcorpora}
     for v in attr["values"]:
         name = f"{r.attr}: {v}"
-        if name not in existing:
-            c.save_subcorpus(name, {r.attr: [str(v)]}, {})
+        if name.casefold() not in existing:
+            try:
+                c.save_subcorpus(name, {r.attr: [str(v)]}, {})
+            except ValueError:
+                pass          # every document with this value is excluded (Duplicates page)
     return {"subcorpora": c.list_subcorpora()}
+
+
+@app.get("/api/documents")
+def documents(corpus: str | None = None):
+    return {"documents": registry.get(corpus).documents_table()}
+
+
+@app.post("/api/doc-values")
+def doc_values(r: ValuesReq):
+    return registry.get(r.corpus).attr_values(r.attr, r.q, r.limit)
 
 
 @app.delete("/api/subcorpora/{sid}")

@@ -21,7 +21,7 @@ project](coding.md).
    ([Query types](queries.md), [CQL](cql.md)).
 2. Press **Enter** or **Search**.
 3. Read the results. Click a node (or the document label on the left) to read its wider context.
-4. Use the toolbar to sort, filter, sample, count, or download.
+4. Use the toolbar to sort, filter, sample, count, make a subcorpus of the documents, or download.
 
 ![Concordance of freedom in the demo corpus](../../app/static/manual/img/concordance-results.webp)
 
@@ -106,6 +106,11 @@ time, or by the form, lemma, tag or POS of the node.
 ### Collocations
 
 Opens [Collocations](collocations.md) on the current query.
+
+### Subcorpus
+
+Opens the [Subcorpora](subcorpora.md#from-a-concordance) editor with the documents that contain
+the lines (after the filter, within the sample) ticked, to save them as a subcorpus.
 
 ### View
 
