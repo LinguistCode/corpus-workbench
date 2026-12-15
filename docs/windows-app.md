@@ -14,7 +14,7 @@ and no internet connection (except to download the installer and, optionally, Tr
    your PC*: click **More info**, then **Run anyway**. Your browser may also ask you to confirm
    that you want to keep the download.
 3. No administrator rights are needed. The app is installed for the current user in
-   `%LOCALAPPDATA%\Programs\Corpus Workbench` (about 0.5 GB), with a Start-menu entry and, if
+   `%LOCALAPPDATA%\Programs\Corpus Workbench` (about 370 MB; the installer is about 90 MB), with a Start-menu entry and, if
    you tick it, a desktop shortcut.
 
 To update, run the installer of the new version: it replaces the program files and keeps your

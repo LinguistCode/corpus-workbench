@@ -205,3 +205,42 @@ def test_first_run_create_corpus(browser, tmp_path, scheme):
         ctx.close()
     assert not errors, "\n".join(errors)
     assert not low, "low contrast:\n" + "\n".join(f"{k} on {', '.join(sorted(set(v)))}" for k, v in low.items())
+
+
+def _self_test_state(page):
+    import json
+
+    from app.desktop import SELF_TEST_JS
+    return json.loads(page.evaluate(SELF_TEST_JS))
+
+
+def test_window_self_test_check(browser, tmp_path):
+    """The state read by the Windows app's --self-test (app.desktop.SELF_TEST_JS) is reachable from
+    the page: corpus count, shown page and local fonts, with and without a corpus. (S is a top-level
+    const of app.js, not a property of window: a check through window.S always read -1.)"""
+    def wait_state(url, n):
+        ctx = browser.new_context()
+        page = ctx.new_page()
+        page.goto(url)
+        deadline = time.time() + 30
+        while True:
+            st = _self_test_state(page)
+            if st["page"] and st["corpora"] == n and st["fonts"] == "loaded" or time.time() > deadline:
+                break
+            time.sleep(0.2)
+        ctx.close()
+        return st
+
+    # own servers: serve() reloads app.main, whose module globals the module-wide server shares
+    one = tmp_path / "one"
+    write_index(one / "corpora" / "rand", random_docs(), "Random corpus")
+    with serve(one) as url:
+        st = wait_state(url + "/", 1)
+    assert st["page"] and st["corpora"] == 1
+    assert st["fonts"] == "loaded" and st["manrope"] is True
+    assert st["bridge"] is False                            # no pywebview in a plain browser
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with serve(empty) as url:
+        st = wait_state(url + "/", 0)
+    assert st["page"] == "page-corpora" and st["corpora"] == 0 and st["fonts"] == "loaded"

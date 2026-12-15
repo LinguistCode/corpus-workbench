@@ -329,17 +329,22 @@ def run_window(url: str, cfg: Path, server_app, stop_server, self_test: bool):
     return result["code"], result["shown"]
 
 
+# State read by --self-test in the window (also run in a browser by tests/test_ui.py).
+# S is a top-level const of app.js: in the global scope but not a property of window.
+SELF_TEST_JS = (
+    "JSON.stringify({page: (document.querySelector('.page.on') || {}).id || null, "
+    "corpora: (typeof S !== 'undefined' && S.corpora) ? S.corpora.length : -1, "
+    "fonts: document.fonts.status, manrope: document.fonts.check('16px Manrope'), "
+    "bridge: !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick)})")
+
+
 def check_window(window, timeout: float = 90) -> int:
     """--self-test: the interface loaded in the window, ran its start-up code and reached the
     server (the corpus list or the Corpora page is shown), with the fonts served locally."""
     t0 = time.time()
     while time.time() - t0 < timeout:
         try:
-            state = window.evaluate_js(
-                "JSON.stringify({page: (document.querySelector('.page.on') || {}).id || null, "
-                "corpora: (window.S && S.corpora) ? S.corpora.length : -1, "
-                "fonts: document.fonts.status, manrope: document.fonts.check('16px Manrope'), "
-                "bridge: !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick)})")
+            state = window.evaluate_js(SELF_TEST_JS)
             st = json.loads(state) if state else {}
             log.info("self-test: %s", st)
             if st.get("page") and st.get("corpora", -1) >= 0 and st.get("fonts") == "loaded" and st.get("bridge"):
