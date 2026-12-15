@@ -1,0 +1,508 @@
+"""
+Statistics. All functions are vectorised over numpy arrays.
+
+References
+- Dunning, T. (1993). Accurate methods for the statistics of surprise and
+  coincidence. Computational Linguistics 19(1), 61-74.
+- Rayson, P. & Garside, R. (2000). Comparing corpora using frequency profiling.
+  In Proceedings of the Workshop on Comparing Corpora (ACL 2000), 1-6.
+- Hardie, A. (2014). Log Ratio - an informal introduction. ESRC Centre for
+  Corpus Approaches to Social Science (CASS), Lancaster University [blog post].
+- Gabrielatos, C. & Marchi, A. (2012). Keyness: appropriate metrics and
+  practical issues. CADS International Conference, University of Bologna.
+- Kilgarriff, A. (2009). Simple maths for keywords. In Proceedings of the
+  Corpus Linguistics Conference 2009, University of Liverpool.
+- Wilson, A. (2013). Embracing Bayes factors for key item analysis in corpus
+  linguistics. In M. Bieswanger & A. Koll-Stobbe (eds), New Approaches to the
+  Study of Linguistic Variability, 3-11. Frankfurt: Peter Lang.
+- Church, K. W. & Hanks, P. (1990). Word association norms, mutual
+  information, and lexicography. Computational Linguistics 16(1), 22-29.
+- Rychly, P. (2008). A lexicographer-friendly association score. In
+  Proceedings of RASLAN 2008, 6-9.
+- Gries, S. Th. (2008). Dispersions and adjusted frequencies in corpora.
+  International Journal of Corpus Linguistics 13(4), 403-437.
+- Lijffijt, J. & Gries, S. Th. (2012). Correction to Stefan Th. Gries'
+  "Dispersions and adjusted frequencies in corpora". International Journal of
+  Corpus Linguistics 17(1), 147-149.
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy.stats import chi2
+
+
+def _xlogx(x):
+    x = np.asarray(x, dtype=float)
+    out = np.zeros_like(x)
+    m = x > 0
+    out[m] = x[m] * np.log(x[m])
+    return out
+
+
+def _olog(o, e):
+    o = np.asarray(o, dtype=float)
+    e = np.asarray(e, dtype=float)
+    out = np.zeros(np.broadcast(o, e).shape)
+    o, e = np.broadcast_arrays(o, e)
+    m = (o > 0) & (e > 0)
+    out[m] = o[m] * np.log(o[m] / e[m])
+    return out
+
+
+# --------------------------------------------------------------------- keywords
+def keyness(a, b, c, d, sm_n=1.0):
+    """a, b: frequencies in focus and reference; c, d: corpus sizes."""
+    a = np.asarray(a, float)
+    b = np.asarray(b, float)
+    e1 = c * (a + b) / (c + d)
+    e2 = d * (a + b) / (c + d)
+    ll = 2 * (_olog(a, e1) + _olog(b, e2))
+    p = chi2.sf(ll, 1)
+    nfa = a / c
+    nfb = b / d
+    sign = np.where(nfa >= nfb, 1.0, -1.0)
+    # Log Ratio (Hardie 2014): zero frequencies replaced by 0.5
+    lr = np.log2(np.where(a > 0, a, 0.5) / c) - np.log2(np.where(b > 0, b, 0.5) / d)
+    # %DIFF (Gabrielatos & Marchi 2012): zero reference frequency -> 1e-18
+    pmw_a = nfa * 1e6
+    pmw_b = nfb * 1e6
+    pdiff = (pmw_a - pmw_b) * 100 / np.where(pmw_b > 0, pmw_b, 1e-18)
+    # Simple maths (Kilgarriff 2009), per-million normalisation
+    sm = (pmw_a + sm_n) / (pmw_b + sm_n)
+    # BIC approximation of the Bayes factor (Wilson 2013), df = 1
+    bic = ll - np.log(c + d)
+    return {
+        "ll": ll * sign, "p": p, "log_ratio": lr, "pct_diff": pdiff,
+        "simple_maths": sm, "bic": bic, "pmw_focus": pmw_a, "pmw_ref": pmw_b,
+    }
+
+
+# --------------------------------------------------------------------- collocations
+def association(f_ab, f_a, f_b, n):
+    """Sketch Engine definitions: f_a node freq, f_b collocate freq, f_ab co-occurrences."""
+    f_ab = np.asarray(f_ab, float)
+    f_b = np.asarray(f_b, float)
+    f_a = float(f_a)
+    n = float(n)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (f_ab - f_a * f_b / n) / np.sqrt(f_ab)
+        mi = np.log2(f_ab * n / (f_a * f_b))
+        mi3 = np.log2(f_ab ** 3 * n / (f_a * f_b))
+        logdice = 14 + np.log2(2 * f_ab / (f_a + f_b))
+    ll = 2 * (_xlogx(f_ab) + _xlogx(f_a - f_ab) + _xlogx(f_b - f_ab) + _xlogx(n)
+              + _xlogx(n + f_ab - f_a - f_b) - _xlogx(f_a) - _xlogx(f_b)
+              - _xlogx(n - f_a) - _xlogx(n - f_b))
+    return {"t": t, "mi": mi, "mi3": mi3, "logdice": logdice, "ll": ll}
+
+
+# --------------------------------------------------------------------- goodness of fit
+def goodness_of_fit(observed, sizes):
+    """Observed hits per category vs expectation proportional to category size."""
+    o = np.asarray(observed, float)
+    s = np.asarray(sizes, float)
+    keep = s > 0
+    o, s = o[keep], s[keep]
+    n = o.sum()
+    k = len(o)
+    if n == 0 or k < 2:
+        return None
+    e = n * s / s.sum()
+    x2 = float(((o - e) ** 2 / e).sum())
+    g = float(2 * _olog(o, e).sum())
+    df = k - 1
+    resid = (o - e) / np.sqrt(e)
+    return {
+        "n": int(n), "df": df,
+        "chi2": x2, "chi2_p": float(chi2.sf(x2, df)),
+        "g": g, "g_p": float(chi2.sf(g, df)),
+        "cohen_w": float(np.sqrt(x2 / n)),
+        "expected": e.tolist(), "residuals": resid.tolist(),
+        "min_expected": float(e.min()),
+    }
+
+
+# --------------------------------------------------------------------- dispersion
+def dispersion(hits_per_part, part_sizes):
+    """Gries' DP and DPnorm over corpus parts (here: documents)."""
+    v = np.asarray(hits_per_part, float)
+    s = np.asarray(part_sizes, float)
+    keep = s > 0
+    v, s = v[keep], s[keep]
+    total = v.sum()
+    if total == 0 or len(v) < 2:
+        return None
+    s = s / s.sum()
+    dp = 0.5 * np.abs(v / total - s).sum()
+    dpnorm = dp / (1 - s.min())
+    return {"dp": float(dp), "dp_norm": float(dpnorm),
+            "range": int((v > 0).sum()), "parts": int(len(v))}
+
+
+# --------------------------------------------------------------------- group comparisons
+# - Mann, H. B. & Whitney, D. R. (1947). On a test of whether one of two random variables is
+#   stochastically larger than the other. Annals of Mathematical Statistics 18(1), 50-60.
+# - Kruskal, W. H. & Wallis, W. A. (1952). Use of ranks in one-criterion variance analysis.
+#   Journal of the American Statistical Association 47(260), 583-621.
+# - Welch, B. L. (1947). The generalization of "Student's" problem when several different
+#   population variances are involved. Biometrika 34(1-2), 28-35.
+# - Kerby, D. S. (2014). The simple difference formula: An approach to teaching nonparametric
+#   correlation. Comprehensive Psychology 3, 11.IT.3.1.
+# - Tomczak, M. & Tomczak, E. (2014). The need to report effect size estimates revisited.
+#   Trends in Sport Sciences 1(21), 19-25.   (epsilon squared for Kruskal-Wallis)
+# - Lijffijt, J. et al. (2016). Significance testing of word frequencies in corpora.
+#   Digital Scholarship in the Humanities 31(2), 374-397.   (bootstrap test over texts)
+from scipy import stats as _st
+
+
+def describe(x):
+    x = np.asarray(x, float)
+    if not len(x):
+        return None
+    q1, med, q3 = np.percentile(x, [25, 50, 75])
+    iqr = q3 - q1
+    lo_w = x[x >= q1 - 1.5 * iqr].min()
+    hi_w = x[x <= q3 + 1.5 * iqr].max()
+    return {"n": int(len(x)), "mean": float(x.mean()), "sd": float(x.std(ddof=1)) if len(x) > 1 else 0.0,
+            "median": float(med), "q1": float(q1), "q3": float(q3), "min": float(x.min()), "max": float(x.max()),
+            "whisker_lo": float(lo_w), "whisker_hi": float(hi_w),
+            "outliers": int(((x < lo_w) | (x > hi_w)).sum())}
+
+
+def kruskal(groups):
+    groups = [np.asarray(g, float) for g in groups if len(g)]
+    if len(groups) < 2:
+        return None
+    n = sum(len(g) for g in groups)
+    try:
+        h, p = _st.kruskal(*groups)
+    except ValueError:  # all values identical
+        return {"h": 0.0, "df": len(groups) - 1, "p": 1.0, "epsilon2": 0.0, "n": n}
+    return {"h": float(h), "df": len(groups) - 1, "p": float(p), "epsilon2": float(h / (n - 1)), "n": n}
+
+
+def text_level_pair(a, b):
+    """a, b: per-text relative frequencies of two groups."""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return _text_level_pair(a, b)
+
+
+def _text_level_pair(a, b):
+    a = np.asarray(a, float)
+    b = np.asarray(b, float)
+    n1, n2 = len(a), len(b)
+    out = {}
+    if n1 and n2:
+        try:
+            u, p = _st.mannwhitneyu(a, b, alternative="two-sided")
+            out.update(mw_u=float(u), mw_p=float(p), r_rb=float(2 * u / (n1 * n2) - 1))
+        except ValueError:
+            out.update(mw_u=None, mw_p=1.0, r_rb=0.0)
+    if n1 > 1 and n2 > 1:
+        with np.errstate(all="ignore"):
+            t, p = _st.ttest_ind(a, b, equal_var=False)
+        sp = np.sqrt(((n1 - 1) * a.var(ddof=1) + (n2 - 1) * b.var(ddof=1)) / (n1 + n2 - 2))
+        out.update(welch_t=None if np.isnan(t) else float(t), welch_p=1.0 if np.isnan(p) else float(p),
+                   cohen_d=float((a.mean() - b.mean()) / sp) if sp > 0 else 0.0)
+    return out
+
+
+def log_ratio_ci(a, b, c, d, z=1.959964):
+    """Log Ratio (Hardie 2014) with a 95% CI from the Poisson approximation
+    var(ln RR) = 1/a + 1/b (zero counts replaced by 0.5)."""
+    a2, b2 = max(a, 0.5), max(b, 0.5)
+    lr = np.log2((a2 / c) / (b2 / d))
+    se = np.sqrt(1 / a2 + 1 / b2) / np.log(2)
+    return float(lr), float(lr - z * se), float(lr + z * se)
+
+
+def bootstrap_rel(hits, sizes, n_boot, rng):
+    """Resample texts with replacement; returns n_boot corpus-level relative frequencies."""
+    hits = np.asarray(hits, float)
+    sizes = np.asarray(sizes, float)
+    n = len(hits)
+    out = np.empty(n_boot)
+    step = max(1, 4_000_000 // max(n, 1))  # bound memory
+    for s in range(0, n_boot, step):
+        k = min(step, n_boot - s)
+        idx = rng.integers(0, n, size=(k, n))
+        out[s:s + k] = hits[idx].sum(1) / sizes[idx].sum(1)
+    return out
+
+
+def bootstrap_pair(ra, rb):
+    """Two-sided bootstrap test (Lijffijt et al. 2016) and percentile 95% CI of log2(ra/rb)."""
+    n = len(ra)
+    p1 = (1 + np.sum(ra <= rb)) / (1 + n)
+    p2 = (1 + np.sum(ra >= rb)) / (1 + n)
+    p = min(1.0, 2 * min(p1, p2))
+    eps = 1e-12
+    lr = np.log2((ra + eps) / (rb + eps))
+    lo, hi = np.percentile(lr, [2.5, 97.5])
+    return {"boot_p": float(p), "boot_lr_lo": float(lo), "boot_lr_hi": float(hi)}
+
+
+# --------------------------------------------------------------------- change over time
+# - Cleveland, W. S. (1979). Robust locally weighted regression and smoothing scatterplots.
+#   Journal of the American Statistical Association 74(368), 829-836.
+# - Kendall, M. G. (1938). A new measure of rank correlation. Biometrika 30(1-2), 81-93.
+# - Sen, P. K. (1968). Estimates of the regression coefficient based on Kendall's tau.
+#   Journal of the American Statistical Association 63(324), 1379-1389.
+def lowess(x, y, frac=0.5, iters=2):
+    """Locally weighted linear regression (tricube weights) with robustifying iterations."""
+    x = np.asarray(x, float)
+    y = np.asarray(y, float)
+    n = len(x)
+    if n < 3:
+        return y.copy()
+    r = max(3, int(np.ceil(frac * n)))
+    if n < 10:
+        iters = 0  # robustness iterations are unstable with very few points
+    fit = np.zeros(n)
+    rob = np.ones(n)
+    for _ in range(iters + 1):
+        for i in range(n):
+            d = np.abs(x - x[i])
+            h = np.sort(d)[r - 1] or 1e-12
+            w = np.clip(1 - (d / (h * 1.000001)) ** 3, 0, None) ** 3 * rob
+            sw = w.sum()
+            if sw <= 0:
+                fit[i] = y[i]
+                continue
+            mx = (w * x).sum() / sw
+            my = (w * y).sum() / sw
+            vx = (w * (x - mx) ** 2).sum()
+            b = (w * (x - mx) * (y - my)).sum() / vx if vx > 0 else 0.0
+            fit[i] = my + b * (x[i] - mx)
+        res = y - fit
+        s = np.median(np.abs(res))
+        if s == 0:
+            break
+        u = np.clip(res / (6 * s), -1, 1)
+        rob = (1 - u ** 2) ** 2
+    return fit
+
+
+def trend(x, y):
+    x = np.asarray(x, float)
+    y = np.asarray(y, float)
+    if len(x) < 3:
+        return None
+    tau, p = _st.kendalltau(x, y)
+    slope, intercept, lo, hi = _st.theilslopes(y, x)
+    return {"tau": float(tau), "tau_p": float(p), "slope": float(slope), "slope_lo": float(lo),
+            "slope_hi": float(hi), "intercept": float(intercept), "n": int(len(x))}
+
+
+def spearman(x, y):
+    x = np.asarray(x, float)
+    y = np.asarray(y, float)
+    if len(x) < 3:
+        return None
+    rho, p = _st.spearmanr(x, y)
+    return {"rho": float(rho), "p": float(p), "n": int(len(x))}
+
+
+# --------------------------------------------------------------------- average reduced frequency
+# Savický, P. & Hlaváčová, J. (2002). Measures of word commonness. Journal of Quantitative
+#   Linguistics 9(3), 215-231.
+def arf_grouped(gid, pos, N):
+    """ARF of each group of occurrences in a text of N positions.
+    gid: group (item) of each occurrence; pos: its position (0..N-1).
+    ARF = (1/v) * sum_i min(d_i, v), v = N/f, d_i = distance to the previous occurrence,
+    d_1 = p_1 + N - p_f (the text is treated as circular).
+    Returns (group ids, f, arf)."""
+    gid = np.asarray(gid)
+    pos = np.asarray(pos, np.int64)
+    if not len(pos) or N <= 0:
+        return gid[:0], np.zeros(0, np.int64), np.zeros(0)
+    o = np.lexsort((pos, gid))
+    g, p = gid[o], pos[o]
+    starts = np.flatnonzero(np.r_[True, g[1:] != g[:-1]])
+    ends = np.r_[starts[1:], len(g)]
+    f = ends - starts
+    v = N / f
+    d = np.empty(len(p), float)
+    d[1:] = p[1:] - p[:-1]
+    d[starts] = p[starts] + N - p[ends - 1]
+    s = np.add.reduceat(np.minimum(d, np.repeat(v, f)), starts)
+    return g[starts], f, s / v
+
+
+# --------------------------------------------------------------------- lexical diversity
+# Dugast, D. (1979). Vocabulaire et stylistique. I: Théâtre et dialogue. Geneva: Slatkine.
+# Tweedie, F. J. & Baayen, R. H. (1998). How variable may a constant be? Measures of lexical
+#   richness in perspective. Computers and the Humanities 32(5), 323-352.
+# Covington, M. A. & McFall, J. D. (2010). Cutting the Gordian knot: The moving-average
+#   type-token ratio (MATTR). Journal of Quantitative Linguistics 17(2), 94-100.
+def uber(n, v):
+    """Dugast's Uber index U = (log10 N)^2 / (log10 N - log10 V); None when V = N."""
+    n = np.asarray(n, float)
+    v = np.asarray(v, float)
+    with np.errstate(all="ignore"):
+        u = np.log10(n) ** 2 / (np.log10(n) - np.log10(v))
+    return np.where((n > 1) & (v < n) & (v > 0), u, np.nan)
+
+
+def pairwise_mw(groups):
+    """Mann-Whitney U with rank-biserial r for every pair of groups (label, values), Bonferroni."""
+    pairs = []
+    for i in range(len(groups)):
+        for j in range(i + 1, len(groups)):
+            (la, a), (lb, b) = groups[i], groups[j]
+            if len(a) and len(b):
+                r = text_level_pair(a, b)
+                pairs.append({"a": la, "b": lb, "median_a": float(np.median(a)), "median_b": float(np.median(b)),
+                              "mw_u": r.get("mw_u"), "mw_p": r.get("mw_p"), "r_rb": r.get("r_rb"),
+                              "cohen_d": r.get("cohen_d")})
+    m = max(1, len(pairs))
+    for r in pairs:
+        r["mw_p_adj"] = None if r["mw_p"] is None else min(1.0, r["mw_p"] * m)
+    return pairs
+
+
+# --------------------------------------------------------------------- coded concordance lines
+# - Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference.
+#   Journal of the American Statistical Association 22(158), 209-212.
+# - Cramér, H. (1946). Mathematical Methods of Statistics. Princeton: Princeton University Press.
+# - Agresti, A. (2013). Categorical Data Analysis (3rd ed.). Hoboken: Wiley.   (adjusted residuals)
+# - Hope, A. C. A. (1968). A simplified Monte Carlo significance test procedure. Journal of the
+#   Royal Statistical Society B 30(3), 582-598.   (simulated p-value)
+# - Cochran, W. G. (1954). Some methods for strengthening the common χ² tests. Biometrics 10(4), 417-451.
+# - Armitage, P. (1955). Tests for linear trends in proportions and frequencies. Biometrics 11(3), 375-386.
+# - Cohen, J. (1960). A coefficient of agreement for nominal scales. Educational and Psychological
+#   Measurement 20(1), 37-46.
+# - Krippendorff, K. (2004). Content Analysis: An Introduction to Its Methodology (2nd ed.).
+#   Thousand Oaks: Sage.
+# - Artstein, R. & Poesio, M. (2008). Inter-coder agreement for computational linguistics.
+#   Computational Linguistics 34(4), 555-596.
+def wilson(k, n, z=1.959964):
+    k = np.asarray(k, float)
+    n = np.asarray(n, float)
+    with np.errstate(all="ignore"):
+        p = k / n
+        den = 1 + z * z / n
+        c = (p + z * z / (2 * n)) / den
+        h = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return np.where(n > 0, c - h, np.nan), np.where(n > 0, c + h, np.nan)
+
+
+def _chi2_stat(t):
+    r = t.sum(1, keepdims=True)
+    c = t.sum(0, keepdims=True)
+    e = r * c / t.sum()
+    with np.errstate(all="ignore"):
+        return np.nansum(np.where(e > 0, (t - e) ** 2 / e, 0.0))
+
+
+def crosstab(x, y, nx, ny, n_sim=10000, seed=12345):
+    """x, y: integer codes (0..nx-1, 0..ny-1) of the same lines. Returns the table and its tests:
+    Pearson χ², Monte Carlo p (permuting y), Cramér's V, adjusted residuals, Fisher for 2×2."""
+    x = np.asarray(x, np.int64)
+    y = np.asarray(y, np.int64)
+    t = np.bincount(x * ny + y, minlength=nx * ny).reshape(nx, ny).astype(float)
+    rows, cols = t.sum(1) > 0, t.sum(0) > 0
+    tt = t[rows][:, cols]
+    n = tt.sum()
+    out = {"table": t.astype(int).tolist(), "n": int(n)}
+    if tt.shape[0] < 2 or tt.shape[1] < 2:
+        return out
+    r = tt.sum(1, keepdims=True)
+    c = tt.sum(0, keepdims=True)
+    e = r * c / n
+    chi2 = float(((tt - e) ** 2 / e).sum())
+    df = (tt.shape[0] - 1) * (tt.shape[1] - 1)
+    adj = (tt - e) / np.sqrt(e * (1 - r / n) * (1 - c / n))
+    full_adj = np.full(t.shape, np.nan)
+    full_adj[np.ix_(rows, cols)] = adj
+    full_e = np.full(t.shape, np.nan)
+    full_e[np.ix_(rows, cols)] = e
+    out.update(chi2=chi2, df=int(df), p=float(_st.chi2.sf(chi2, df)),
+               cramers_v=float(np.sqrt(chi2 / (n * (min(tt.shape) - 1)))),
+               expected=[[None if np.isnan(v) else round(float(v), 3) for v in row] for row in full_e],
+               adj_residuals=[[None if np.isnan(v) else float(v) for v in row] for row in full_adj],
+               min_expected=float(e.min()), small_expected=int((e < 5).sum()), cells=int(e.size))
+    if n_sim:
+        keep = rows[x] & cols[y]
+        xr = np.searchsorted(np.flatnonzero(rows), x[keep])
+        yr = np.searchsorted(np.flatnonzero(cols), y[keep])
+        R, C = tt.shape
+        rng = np.random.default_rng(seed)
+        ge = 0
+        for _ in range(0, n_sim, 500):
+            b = min(500, n_sim - _)
+            perm = np.argsort(rng.random((b, len(yr))), axis=1)
+            yp = yr[perm]
+            idx = xr[None, :] * C + yp + (np.arange(b) * R * C)[:, None]
+            tabs = np.bincount(idx.ravel(), minlength=b * R * C).reshape(b, R, C).astype(float)
+            stat = ((tabs - e) ** 2 / e).sum(axis=(1, 2))
+            ge += int((stat >= chi2 - 1e-9).sum())
+        out["p_sim"] = (ge + 1) / (n_sim + 1)
+        out["n_sim"] = int(n_sim)
+    if tt.shape == (2, 2):
+        odds, p = _st.fisher_exact(tt.astype(int))
+        out["fisher_p"] = float(p)
+        out["odds_ratio"] = float(odds)
+    return out
+
+
+def cochran_armitage(k, n, scores):
+    """Trend in the proportions k/n across ordered groups with the given scores (two-sided)."""
+    k = np.asarray(k, float)
+    n = np.asarray(n, float)
+    s = np.asarray(scores, float)
+    N, K = n.sum(), k.sum()
+    if N == 0 or K == 0 or K == N or len(n) < 3:
+        return None
+    p = K / N
+    T = (s * (k - n * p)).sum()
+    var = p * (1 - p) * ((n * s * s).sum() - (n * s).sum() ** 2 / N)
+    if var <= 0:
+        return None
+    z = T / np.sqrt(var)
+    return {"z": float(z), "p": float(2 * _st.norm.sf(abs(z)))}
+
+
+def _kappa(a, b, k):
+    n = len(a)
+    t = np.bincount(a * k + b, minlength=k * k).reshape(k, k) / n
+    po = np.trace(t)
+    pe = (t.sum(1) * t.sum(0)).sum()
+    return (po - pe) / (1 - pe) if pe < 1 else np.nan, po
+
+
+def _alpha(a, b, k):
+    vals = np.concatenate([a, b])
+    nc = np.bincount(vals, minlength=k).astype(float)
+    n = nc.sum()
+    disagree = 2.0 * (a != b).sum()             # off-diagonal coincidences
+    de = (nc.sum() ** 2 - (nc ** 2).sum())       # sum over c != k of n_c n_k
+    return 1 - (n - 1) * disagree / de if de > 0 else np.nan
+
+
+def agreement(a, b, k, n_boot=1000, seed=12345):
+    """Two coders, same lines, nominal categories 0..k-1."""
+    a = np.asarray(a, np.int64)
+    b = np.asarray(b, np.int64)
+    n = len(a)
+    if n < 2:
+        return None
+    kap, po = _kappa(a, b, k)
+    al = _alpha(a, b, k)
+    out = {"n": int(n), "agreement": float(po), "kappa": None if np.isnan(kap) else float(kap),
+           "alpha": None if np.isnan(al) else float(al),
+           "confusion": np.bincount(a * k + b, minlength=k * k).reshape(k, k).astype(int).tolist()}
+    if n_boot and n >= 10:
+        rng = np.random.default_rng(seed)
+        ks, als = [], []
+        for _ in range(n_boot):
+            i = rng.integers(0, n, n)
+            ks.append(_kappa(a[i], b[i], k)[0])
+            als.append(_alpha(a[i], b[i], k))
+        ks, als = np.array(ks), np.array(als)
+        if np.isfinite(ks).sum() > n_boot / 2:
+            out["kappa_ci"] = [float(np.nanpercentile(ks, 2.5)), float(np.nanpercentile(ks, 97.5))]
+        if np.isfinite(als).sum() > n_boot / 2:
+            out["alpha_ci"] = [float(np.nanpercentile(als, 2.5)), float(np.nanpercentile(als, 97.5))]
+    return out

@@ -1,0 +1,13 @@
+# Alternative: build a self-contained image from the Dockerfile.
+services:
+  corpus:
+    build: .
+    container_name: corpus
+    environment:
+      CORPUS_DATA: /data
+      # CORPUS_PASSWORD: "change-me"
+    volumes:
+      - ./data:/data
+    ports:
+      - "8765:8000"
+    restart: unless-stopped

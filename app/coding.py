@@ -1,0 +1,401 @@
+"""Coding projects: a reproducible sample of concordance lines, a coding scheme (several dimensions,
+one category per line and dimension), the codes of one or more coders, and analyses of the codes."""
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+from . import stats
+
+_lock = threading.RLock()
+ID_RX = re.compile(r"^[a-z0-9]{6,16}$")
+
+
+def _new_id():
+    return secrets.token_hex(4)
+
+
+def _clean_scheme(dims):
+    """Give every dimension and category a stable id; drop empty names."""
+    out = []
+    seen_d = set()
+    for d in dims or []:
+        name = str(d.get("name", "")).strip()
+        if not name:
+            continue
+        did = d.get("id") if d.get("id") and d.get("id") not in seen_d else _new_id()
+        seen_d.add(did)
+        cats, seen_c = [], set()
+        for c in d.get("categories") or []:
+            cname = str(c.get("name", "")).strip()
+            if not cname:
+                continue
+            cid = c.get("id") if c.get("id") and c.get("id") not in seen_c else _new_id()
+            seen_c.add(cid)
+            cats.append({"id": cid, "name": cname})
+        out.append({"id": did, "name": name, "categories": cats})
+    return out
+
+
+class CodingStore:
+    def __init__(self, corpus):
+        self.c = corpus
+        self.dir = Path(corpus.data_dir) / "coding"
+
+    # ------------------------------------------------------------------ storage
+    def _path(self, pid):
+        if not ID_RX.match(pid or ""):
+            raise ValueError("Bad project id")
+        return self.dir / f"{pid}.json"
+
+    def load(self, pid):
+        p = self._path(pid)
+        if not p.exists():
+            raise ValueError("Unknown coding project")
+        return json.loads(p.read_text(encoding="utf-8"))
+
+    def save(self, proj):
+        with _lock:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            p = self._path(proj["id"])
+            proj["modified"] = time.strftime("%Y-%m-%d %H:%M")
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(proj, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(p)
+
+    def list(self):
+        out = []
+        if self.dir.is_dir():
+            for p in sorted(self.dir.glob("*.json")):
+                try:
+                    pr = json.loads(p.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                out.append(self.summary(pr))
+        out.sort(key=lambda r: r.get("modified", ""), reverse=True)
+        return out
+
+    def summary(self, pr):
+        n = len(pr["lines"])
+        dims = [d["id"] for d in pr["dimensions"]]
+        prog = {}
+        for coder, codes in pr["codes"].items():
+            done = sum(1 for v in codes.values() if dims and all(v.get(d) for d in dims))
+            prog[coder] = done
+        return {"id": pr["id"], "name": pr["name"], "cql": pr["cql"], "subcorpus_name": pr.get("subcorpus_name"),
+                "n_lines": n, "total_hits": pr["total_hits"], "coders": list(pr["codes"]), "progress": prog,
+                "created": pr.get("created"), "modified": pr.get("modified"), "n_dims": len(dims)}
+
+    def delete(self, pid):
+        with _lock:
+            p = self._path(pid)
+            if p.exists():
+                p.unlink()
+
+    # ------------------------------------------------------------------ sampling
+    def _eligible_order(self, s, seed, max_per_doc):
+        """Seeded permutation of the hits (the same order as the concordance's random sample)."""
+        return self.c.sample_order(s, seed, max_per_doc)
+
+    def create(self, name, cql, sid, default_attr, flt, sample_size, seed, max_per_doc, dimensions, coder,
+               query_text=None, qtype=None):
+        c = self.c
+        s, e = c.hits(cql, sid, default_attr)
+        s, e = c._apply_filter(s, e, flt)
+        if not len(s):
+            raise ValueError("The query has no hits")
+        if seed is None:
+            seed = int(secrets.randbelow(10**6))
+        order = self._eligible_order(s, seed, max_per_doc)
+        n = len(order) if not sample_size else min(int(sample_size), len(order))
+        pick = order[:n]
+        lines = [self._line(int(s[i]), int(e[i])) for i in pick]
+        proj = {"id": _new_id(), "name": name.strip() or cql, "cql": cql, "query_text": query_text, "qtype": qtype,
+                "default_attr": default_attr, "subcorpus": sid, "subcorpus_name": c.subcorpus_name(sid),
+                "filter": flt, "seed": int(seed), "max_per_doc": int(max_per_doc or 0),
+                "sample_size": int(sample_size or 0), "total_hits": int(len(s)),
+                "eligible": int(len(order)), "dimensions": _clean_scheme(dimensions),
+                "lines": lines, "codes": {(coder or "A").strip() or "A": {}},
+                "created": time.strftime("%Y-%m-%d %H:%M"), "corpus": c.cid,
+                "corpus_name": c.meta.get("name", c.cid), "index_built": c.meta.get("built")}
+        self.save(proj)
+        return proj
+
+    def _line(self, a, b):
+        c = self.c
+        d = int(c.doc_id[a])
+        ds = int(c.doc_starts[d])
+        return {"s": a, "e": b, "doc": d, "file": c.docs[d]["file"], "offset": a - ds,
+                "node": self._text(a, b)}
+
+    def extend(self, proj, new_size):
+        c = self.c
+        s, e = c.hits(proj["cql"], proj["subcorpus"], proj["default_attr"])
+        s, e = c._apply_filter(s, e, proj["filter"])
+        order = self._eligible_order(s, proj["seed"], proj["max_per_doc"])
+        have = {(ln["s"], ln["e"]) for ln in proj["lines"]}
+        n = len(order) if not new_size else min(int(new_size), len(order))
+        for i in order[:n]:
+            key = (int(s[i]), int(e[i]))
+            if key not in have:
+                proj["lines"].append(self._line(*key))
+                have.add(key)
+        proj["sample_size"] = int(new_size or 0)
+        proj["total_hits"] = int(len(s))
+        proj["eligible"] = int(len(order))
+        return proj
+
+    # ------------------------------------------------------------------ text
+    def _text(self, a, b):
+        c = self.c
+        lw, ws, wcol = c._lex["word"], c.ws, c._cols["word"]
+        out = []
+        for p in range(a, b):
+            out.append(lw[wcol[p]])
+            if p < b - 1 and ws[p]:
+                out.append(" ")
+        return "".join(out)
+
+    def check(self, proj):
+        """Lines whose position no longer holds the same text (index rebuilt differently)."""
+        c = self.c
+        bad = 0
+        for ln in proj["lines"]:
+            if ln["e"] > c.N or ln["doc"] >= c.n_docs or c.docs[ln["doc"]]["file"] != ln["file"] \
+                    or self._text(ln["s"], ln["e"]) != ln["node"]:
+                bad += 1
+        return bad
+
+    def view(self, proj, coder, ctx=10):
+        c = self.c
+        out = []
+        for i, ln in enumerate(proj["lines"]):
+            a, b, d = ln["s"], ln["e"], ln["doc"]
+            ok = b <= c.N and d < c.n_docs
+            if ok:
+                ds, de = int(c.doc_starts[d]), int(c.doc_starts[d + 1])
+                left = self._text(max(ds, a - ctx), a)
+                right = self._text(b, min(de, b + ctx))
+                meta = c.docs[d]
+            else:
+                left = right = ""
+                meta = {"file": ln["file"]}
+            out.append({"i": i, "start": a, "end": b, "doc": d, "meta": meta, "left": left, "node": ln["node"],
+                        "right": right, "ws_left": bool(ok and a > 0 and c.ws[a - 1]),
+                        "ws_right": bool(ok and c.ws[b - 1])})
+        return out
+
+    # ------------------------------------------------------------------ codes
+    def set_code(self, proj, coder, line, dim, cat, note=None):
+        coder = (coder or "").strip()
+        if not coder:
+            raise ValueError("Choose a coder name")
+        if not 0 <= line < len(proj["lines"]):
+            raise ValueError("Bad line")
+        dims = {d["id"]: {x["id"] for x in d["categories"]} for d in proj["dimensions"]}
+        codes = proj["codes"].setdefault(coder, {})
+        entry = codes.setdefault(str(line), {})
+        if dim is not None:
+            if dim not in dims:
+                raise ValueError("Unknown dimension")
+            if cat is None:
+                entry.pop(dim, None)
+            elif cat not in dims[dim]:
+                raise ValueError("Unknown category")
+            else:
+                entry[dim] = cat
+        if note is not None:
+            if note.strip():
+                entry["_note"] = note.strip()
+            else:
+                entry.pop("_note", None)
+        if not entry:
+            codes.pop(str(line), None)
+        return entry
+
+    def set_scheme(self, proj, dimensions):
+        proj["dimensions"] = _clean_scheme(dimensions)
+        valid = {d["id"]: {x["id"] for x in d["categories"]} for d in proj["dimensions"]}
+        for codes in proj["codes"].values():
+            for k in list(codes):
+                entry = codes[k]
+                for dk in list(entry):
+                    if dk != "_note" and (dk not in valid or entry[dk] not in valid[dk]):
+                        entry.pop(dk)
+                if not entry:
+                    codes.pop(k)
+        return proj
+
+    def add_coder(self, proj, coder, copy_from=None):
+        coder = (coder or "").strip()
+        if not coder:
+            raise ValueError("Empty coder name")
+        if coder in proj["codes"]:
+            raise ValueError("This coder already exists")
+        proj["codes"][coder] = json.loads(json.dumps(proj["codes"].get(copy_from, {}))) if copy_from else {}
+        return proj
+
+    def merge_import(self, data):
+        """Import a project file. Same project id: the coders it contains are added (or replace
+        coders of the same name); otherwise it becomes a new project."""
+        for k in ("id", "cql", "lines", "codes", "dimensions"):
+            if k not in data:
+                raise ValueError("This is not a coding project file")
+        if not ID_RX.match(data["id"]):
+            data["id"] = _new_id()
+        try:
+            cur = self.load(data["id"])
+        except ValueError:
+            cur = None
+        if cur is None:
+            bad = self.check(data)
+            data["imported_mismatch"] = bad
+            self.save(data)
+            return data, "created", bad
+        if [(x["s"], x["e"]) for x in cur["lines"]] != [(x["s"], x["e"]) for x in data["lines"]][:len(cur["lines"])]:
+            raise ValueError("Same project id but different lines: cannot merge")
+        if len(data["lines"]) > len(cur["lines"]):
+            cur["lines"] = data["lines"]
+        cur_ids = {d["id"] for d in cur["dimensions"]}
+        for d in data["dimensions"]:
+            if d["id"] not in cur_ids:
+                cur["dimensions"].append(d)
+            else:
+                cd = next(x for x in cur["dimensions"] if x["id"] == d["id"])
+                have = {x["id"] for x in cd["categories"]}
+                cd["categories"] += [x for x in d["categories"] if x["id"] not in have]
+        for coder, codes in data["codes"].items():
+            cur["codes"][coder] = codes
+        self.save(cur)
+        return cur, "merged", 0
+
+    # ------------------------------------------------------------------ analyses
+    def _codes_vec(self, proj, coder, dim):
+        d = next((x for x in proj["dimensions"] if x["id"] == dim), None)
+        if d is None:
+            raise ValueError("Choose a dimension")
+        idx = {cat["id"]: k for k, cat in enumerate(d["categories"])}
+        codes = proj["codes"].get(coder, {})
+        v = np.full(len(proj["lines"]), -1, np.int64)
+        for k, entry in codes.items():
+            cat = entry.get(dim)
+            if cat in idx:
+                v[int(k)] = idx[cat]
+        return d, v
+
+    def _group_vec(self, proj, coder, by, granularity="year", bin_size=1):
+        """Integer code per line for a document attribute, a period, or another dimension."""
+        c = self.c
+        if by.startswith("dim:"):
+            d, v = self._codes_vec(proj, coder, by[4:])
+            return d["name"], [x["name"] for x in d["categories"]], v, None
+        if by.startswith("time:"):
+            attr = by[5:]
+            per = c._periods(attr, granularity, bin_size)
+            keys = sorted({per[ln["doc"]][0] for ln in proj["lines"] if ln["doc"] < c.n_docs and per[ln["doc"]]})
+            labels = {}
+            for ln in proj["lines"]:
+                p = per[ln["doc"]] if ln["doc"] < c.n_docs else None
+                if p:
+                    labels[p[0]] = p[1]
+            pos = {k: i for i, k in enumerate(keys)}
+            v = np.array([pos[per[ln["doc"]][0]] if ln["doc"] < c.n_docs and per[ln["doc"]] else -1
+                          for ln in proj["lines"]], np.int64)
+            return attr, [labels[k] for k in keys], v, np.array(keys, float)
+        attr = by[5:] if by.startswith("attr:") else by
+        vals = [str(c.docs[ln["doc"]].get(attr, "")) if ln["doc"] < c.n_docs else "" for ln in proj["lines"]]
+        meta = next((a for a in c._doc_attrs if a["name"] == attr), None)
+        order = [str(x) for x in (meta["values"] or [])] if meta and meta.get("values") else []
+        labs = sorted(set(vals), key=lambda x: (order.index(x) if x in order else 10**9, x))
+        pos = {x: i for i, x in enumerate(labs)}
+        return attr, [x or "(none)" for x in labs], np.array([pos[x] for x in vals], np.int64), None
+
+    def analyse(self, proj, coder, kind, dim=None, by=None, coder2=None, granularity="year", bin_size=1,
+                n_sim=10000):
+        n_lines = len(proj["lines"])
+        total = proj["total_hits"]
+        if kind == "summary":
+            out = []
+            codes = proj["codes"].get(coder, {})
+            for d in proj["dimensions"]:
+                _, v = self._codes_vec(proj, coder, d["id"])
+                coded = v >= 0
+                n = int(coded.sum())
+                cnt = np.bincount(v[coded], minlength=len(d["categories"]))
+                lo, hi = stats.wilson(cnt, n)
+                cats = []
+                for k, cat in enumerate(d["categories"]):
+                    p = cnt[k] / n if n else None
+                    cats.append({"id": cat["id"], "name": cat["name"], "n": int(cnt[k]), "p": p,
+                                 "lo": None if np.isnan(lo[k]) else float(lo[k]),
+                                 "hi": None if np.isnan(hi[k]) else float(hi[k]),
+                                 "est": p * total if p is not None else None,
+                                 "est_lo": float(lo[k]) * total if n else None,
+                                 "est_hi": float(hi[k]) * total if n else None})
+                out.append({"id": d["id"], "name": d["name"], "coded": n, "categories": cats})
+            notes = sum(1 for e in codes.values() if e.get("_note"))
+            return {"kind": kind, "dims": out, "n_lines": n_lines, "total_hits": total,
+                    "sampled_all": n_lines >= proj.get("eligible", total) and not proj.get("max_per_doc"),
+                    "notes": notes}
+        if kind in ("crosstab", "time"):
+            d, v = self._codes_vec(proj, coder, dim)
+            if kind == "time":
+                if not by:
+                    raise ValueError("Choose a time attribute")
+                by = "time:" + by.split(":")[-1]
+            gname, glabels, g, scores = self._group_vec(proj, coder, by, granularity, bin_size)
+            ok = (v >= 0) & (g >= 0)
+            res = stats.crosstab(g[ok], v[ok], len(glabels), len(d["categories"]), n_sim=n_sim)
+            res.update(kind=kind, dim=d["name"], categories=[x["name"] for x in d["categories"]],
+                       group=gname, groups=glabels, n_uncoded=int((v < 0).sum()))
+            t = np.array(res["table"], float)
+            rs = t.sum(1)
+            lo, hi = stats.wilson(t, rs[:, None])
+            res["row_pct"] = [[None if r == 0 else float(x / r) for x in row] for row, r in zip(t, rs)]
+            res["row_lo"] = [[None if np.isnan(x) else float(x) for x in row] for row in lo]
+            res["row_hi"] = [[None if np.isnan(x) else float(x) for x in row] for row in hi]
+            # documents behind the lines of each group (dependence between lines of one document)
+            docs = np.array([ln["doc"] for ln in proj["lines"]])
+            res["group_docs"] = [int(len(np.unique(docs[ok & (g == i)]))) for i in range(len(glabels))]
+            if kind == "time" and scores is not None:
+                res["trend"] = [stats.cochran_armitage(t[:, k], rs, scores) for k in range(t.shape[1])]
+                res["scores"] = scores.tolist()
+            return res
+        if kind == "agreement":
+            if not coder2 or coder2 == coder:
+                raise ValueError("Choose two different coders")
+            out = []
+            for d in proj["dimensions"]:
+                _, a = self._codes_vec(proj, coder, d["id"])
+                _, b = self._codes_vec(proj, coder2, d["id"])
+                both = (a >= 0) & (b >= 0)
+                r = stats.agreement(a[both], b[both], len(d["categories"])) or {"n": int(both.sum())}
+                r.update(id=d["id"], name=d["name"], categories=[x["name"] for x in d["categories"]],
+                         disagreements=[int(i) for i in np.flatnonzero(both & (a != b))])
+                out.append(r)
+            return {"kind": kind, "coder": coder, "coder2": coder2, "dims": out}
+        raise ValueError(f"Unknown analysis {kind}")
+
+    def export_rows(self, proj, ctx=10):
+        dims = proj["dimensions"]
+        names = {d["id"]: {x["id"]: x["name"] for x in d["categories"]} for d in dims}
+        coders = list(proj["codes"])
+        attrs = sorted({k for ln in self.view(proj, None, ctx) for k in ln["meta"] if k != "file"})
+        head = ["line", "file", *attrs, "position", "left", "node", "right"]
+        for cd in coders:
+            head += [f"{cd}:{d['name']}" for d in dims] + [f"{cd}:note"]
+        rows = [head]
+        for ln in self.view(proj, None, ctx):
+            r = [ln["i"] + 1, ln["meta"].get("file", ""), *[ln["meta"].get(a, "") for a in attrs], ln["start"],
+                 ln["left"], ln["node"], ln["right"]]
+            for cd in coders:
+                e = proj["codes"][cd].get(str(ln["i"]), {})
+                r += [names[d["id"]].get(e.get(d["id"]), "") for d in dims] + [e.get("_note", "")]
+            rows.append(r)
+        return rows

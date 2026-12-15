@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""
+Build a searchable corpus index from plain-text files.
+
+Each .txt file is one document. Metadata comes from three sources, merged in
+this order (later wins):
+  1. the sub-folders the file sits in     -> attributes named by --folder-attr
+                                            (one name per level: president,year)
+  2. a date found in the file name         -> `date` (YYYY-MM-DD) and `year`
+  3. an optional CSV given with --metadata -> any columns; must have a `file`
+     column holding the file name (with or without .txt, or the path relative
+     to --input). A `date` column (YYYY-MM-DD) also sets `year`.
+
+Tokenisation, lemmatisation and tagging use spaCy. Run this on a fast machine
+(your laptop), then copy the output folder to the NAS.
+
+Example:
+  python build_corpus.py --input ~/corpus --output ./data/index \
+      --folder-attr president --metadata ~/corpus/metadata.csv --n-process 4
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import re
+import sys
+import time
+from array import array
+from pathlib import Path
+
+import numpy as np
+
+ATTRS = ["word", "lc", "lemma", "tag", "pos"]
+DATE_RE = re.compile(r"(19\d{2}|20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])")
+YEAR_RE = re.compile(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)")
+WS_NONE, WS_SPACE, WS_NEWLINE = 0, 1, 2
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--input", required=True, type=Path, help="folder containing .txt files (searched recursively)")
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--data", type=Path,
+                   help="the app's data folder: the index goes to DATA/corpora/<id>/index, "
+                        "where <id> is made from --name (or given with --id)")
+    g.add_argument("--output", type=Path, help="exact index folder to create (advanced)")
+    p.add_argument("--id", help="folder name of the corpus inside data/corpora (default: from --name)")
+    p.add_argument("--metadata", type=Path, help="optional CSV with a `file` column and any metadata columns")
+    p.add_argument("--folder-attr", default="folder",
+                   help="attribute name(s) for the sub-folder levels, comma-separated, "
+                        "e.g. president,year for corpus/obama/2009/file.txt (default: folder)")
+    p.add_argument("--model", default="en_core_web_sm", help="spaCy model (default: en_core_web_sm)")
+    p.add_argument("--n-process", type=int, default=1, help="spaCy worker processes")
+    p.add_argument("--batch-size", type=int, default=256)
+    p.add_argument("--name", default="My corpus", help="display name of the corpus")
+    p.add_argument("--split-hyphens", action="store_true",
+                   help="split hyphenated words (God-fearing -> God - fearing) as spaCy does by default. "
+                        "Without this option they stay one token, as in Sketch Engine.")
+    return p.parse_args()
+
+
+def load_metadata_csv(path: Path) -> dict[str, dict]:
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    if not rows or "file" not in rows[0]:
+        sys.exit(f"{path}: the CSV needs a header row with a `file` column")
+    out = {}
+    for r in rows:
+        key = r.pop("file").strip()
+        clean = {k.strip(): (v or "").strip() for k, v in r.items() if k}
+        for variant in {key, Path(key).name, Path(key).stem}:
+            out[variant] = clean
+    return out
+
+
+def doc_metadata(path: Path, root: Path, folder_attr: str, csv_meta: dict) -> dict:
+    rel = path.relative_to(root)
+    meta: dict[str, str] = {"file": str(rel)}
+    names = [n.strip() for n in folder_attr.split(",") if n.strip()]
+    for name, part in zip(names, rel.parts[:-1]):  # one attribute per folder level
+        meta[name] = part
+    m = DATE_RE.search(path.stem)
+    if m:
+        meta["date"] = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    else:
+        y = YEAR_RE.search(path.stem)
+        if y:
+            meta["year"] = y.group(1)
+    for key in (str(rel), path.name, path.stem):
+        if key in csv_meta:
+            meta.update({k: v for k, v in csv_meta[key].items() if v != ""})
+            break
+    if meta.get("date") and DATE_RE.match(meta["date"]):
+        meta["year"] = meta["date"][:4]
+    return meta
+
+
+def slugify(name: str) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    s = re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-").lower()
+    return s or "corpus"
+
+
+def keep_hyphenated_words(nlp):
+    """Stop spaCy from splitting words at a plain hyphen (God-fearing stays one token).
+    Dashes (–, —, --) between words are still split: "Government—we" -> Government — we."""
+    from spacy.util import compile_infix_regex
+    old = "(?:-|–|—|--|---|——|~)"
+    infixes, changed = [], False
+    for pat in nlp.Defaults.infixes:
+        if old in pat:
+            pat = pat.replace(old, "(?:–|—|--|---|——|~)")
+            changed = True
+        infixes.append(pat)
+    if not changed:
+        sys.exit("Could not adjust spaCy's hyphen rule for this spaCy version; use --split-hyphens")
+    nlp.tokenizer.infix_finditer = compile_infix_regex(infixes).finditer
+
+
+def read_paragraphs(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    return [ln.strip() for ln in text.splitlines() if ln.strip()]
+
+
+def main():
+    a = parse_args()
+    try:
+        import spacy
+    except ImportError:
+        sys.exit("spaCy is not installed: pip install -r requirements-build.txt")
+
+    if a.output is None:
+        a.output = a.data / "corpora" / (a.id or slugify(a.name)) / "index"
+    if (a.output / "meta.json").exists():
+        print(f"Note: replacing the existing index in {a.output} (its subcorpora are kept)")
+    files = sorted(p for p in a.input.rglob("*.txt") if p.is_file())
+    if not files:
+        sys.exit(f"No .txt files found under {a.input}")
+    csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
+    docs_meta = [doc_metadata(p, a.input, a.folder_attr, csv_meta) for p in files]
+    if csv_meta:
+        unmatched = sum(1 for d in docs_meta if not any(k in csv_meta for k in (d["file"], Path(d["file"]).name, Path(d["file"]).stem)))
+        if unmatched:
+            print(f"warning: {unmatched} file(s) have no row in {a.metadata.name}", file=sys.stderr)
+
+    nlp = spacy.load(a.model, exclude=["parser", "ner"])
+    if "senter" in nlp.disabled:
+        nlp.enable_pipe("senter")
+    nlp.max_length = 5_000_000
+    if not a.split_hyphens:
+        keep_hyphenated_words(nlp)
+
+    lex = {k: {} for k in ATTRS}
+    cols = {k: array("i") for k in ATTRS}
+    ws = array("B")
+    sent = array("i")
+    doc_starts = [0]
+
+    def ids(attr, value):
+        d = lex[attr]
+        i = d.get(value)
+        if i is None:
+            i = d[value] = len(d)
+        return i
+
+    def tasks():
+        for di, p in enumerate(files):
+            paras = read_paragraphs(p)
+            for pi, para in enumerate(paras):
+                yield para, (di, pi == len(paras) - 1)
+            if not paras:
+                yield "", (di, True)
+
+    t0 = time.time()
+    sent_id = -1
+    current_doc = 0
+    for sdoc, (di, last_para) in nlp.pipe(tasks(), as_tuples=True, batch_size=a.batch_size, n_process=a.n_process):
+        while current_doc < di:  # close finished documents (also empty ones)
+            doc_starts.append(len(ws))
+            current_doc += 1
+            if current_doc % 50 == 0:
+                el = time.time() - t0
+                print(f"  {current_doc}/{len(files)} docs, {len(ws):,} tokens, {len(ws)/max(el,1e-9):,.0f} tok/s", flush=True)
+        first = True
+        for tok in sdoc:
+            if tok.is_space:
+                if len(ws) and doc_starts[-1] < len(ws):
+                    ws[-1] = WS_NEWLINE
+                continue
+            if first or tok.is_sent_start:
+                sent_id += 1
+                first = False
+            cols["word"].append(ids("word", tok.text))
+            cols["lc"].append(ids("lc", tok.lower_))
+            lemma = tok.lemma_ or tok.text
+            if not a.split_hyphens and "-" in tok.text[1:-1] and not tok.is_punct:
+                # hyphenated compound kept whole: spaCy's suffix rules give odd lemmas
+                # (God-fearing -> god-feare), so use the form itself, as Sketch Engine does
+                lemma = tok.text if tok.pos_ == "PROPN" else tok.lower_
+            cols["lemma"].append(ids("lemma", lemma))
+            cols["tag"].append(ids("tag", tok.tag_ or "_"))
+            cols["pos"].append(ids("pos", tok.pos_ or "_"))
+            ws.append(WS_SPACE if tok.whitespace_ else WS_NONE)
+            sent.append(sent_id)
+        if len(ws) > doc_starts[-1]:
+            ws[-1] = WS_NEWLINE  # paragraph end
+    while len(doc_starts) < len(files) + 1:
+        doc_starts.append(len(ws))
+
+    out = a.output
+    out.mkdir(parents=True, exist_ok=True)
+    for k in ATTRS:
+        np.save(out / f"{k}.npy", np.frombuffer(cols[k], dtype=np.int32))
+        inv = [None] * len(lex[k])
+        for s, i in lex[k].items():
+            inv[i] = s
+        (out / f"{k}.lex.json").write_text(json.dumps(inv, ensure_ascii=False), encoding="utf-8")
+    np.save(out / "ws.npy", np.frombuffer(ws, dtype=np.uint8))
+    np.save(out / "sent.npy", np.frombuffer(sent, dtype=np.int32))
+    np.save(out / "doc_starts.npy", np.asarray(doc_starts, dtype=np.int64))
+    (out / "docs.json").write_text(json.dumps(docs_meta, ensure_ascii=False), encoding="utf-8")
+    meta = {
+        "format": 1,
+        "name": a.name,
+        "n_tokens": len(ws),
+        "n_docs": len(files),
+        "n_sentences": sent_id + 1,
+        "attrs": ATTRS,
+        "model": a.model,
+        "spacy_version": spacy.__version__,
+        "hyphenated_words": "split" if a.split_hyphens else "kept",
+        "built": time.strftime("%Y-%m-%d %H:%M"),
+    }
+    (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    print(f"Corpus id: {a.output.parent.name}")
+    print(f"Done: {len(files)} documents, {len(ws):,} tokens, {sent_id + 1:,} sentences "
+          f"in {time.time() - t0:.0f}s -> {out}")
+
+
+if __name__ == "__main__":
+    main()

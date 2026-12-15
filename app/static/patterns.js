@@ -1,0 +1,213 @@
+"use strict";
+// ------------------------------------------------------------------ patterns and duplicates
+// Depends on app.js / coding.js globals.
+
+const PT = { comp: null, shell: null, dup: null, builtFor: null };
+
+function patEnter(p) {
+  if (PT.builtFor !== S.corpus) {
+    PT.builtFor = S.corpus;
+    PT.comp = PT.shell = PT.dup = null;
+    for (const id of ["#pt-table", "#ps-table", "#du-out", "#pt-summary", "#ps-summary", "#du-summary", "#pt-stats"]) $(id).replaceChildren();
+    $("#du-actions").hidden = true;
+  }
+  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.values.length >= 2 && a.values.length <= 40 && a.name !== "date");
+  for (const id of ["#pt-by", "#ps-by"]) {
+    const sel = $(id), prev = sel.value;
+    sel.replaceChildren(el("option", { value: "" }, "none"), ...attrs.map(a => el("option", { value: a.name }, a.name)));
+    sel.value = [...sel.options].some(o => o.value === prev) && prev !== "" ? prev : (attrs[0]?.name || "");
+  }
+  if (p === "pat" && !$("#pt-lemma").value && S.q?.text && /^[\w'-]+$/.test(S.q.text.trim())) $("#pt-lemma").value = S.q.text.trim();
+  if (p === "dup") renderExclusions(null);
+}
+
+// ------------------------------------------------------------------ what follows a word
+async function runComp() {
+  const lemma = $("#pt-lemma").value.trim();
+  if (!lemma) { showError("Type a lemma."); return; }
+  showError("");
+  try {
+    const res = await api("/api/patterns", { lemma, subcorpus: $("#subc").value || null, group_attr: $("#pt-by").value || null, min_freq: +$("#pt-min").value || 1 });
+    PT.comp = res;
+    renderComp();
+  } catch (e) { showError(e.message); }
+}
+function renderComp() {
+  const res = PT.comp, G = res.groups || [];
+  const posName = { N: "noun", V: "verb", ADJ: "adjective" };
+  $("#pt-summary").replaceChildren(el("b", {}, fmtInt(res.total)), ` uses of the lemma `, el("b", {}, res.lemma), ` in ${subcName()}: `,
+    Object.entries(res.by_pos).sort((a, b) => b[1] - a[1]).map(([p, n]) => `${posName[p] || p} ${fmtInt(n)} (${fmtNum(100 * n / res.total, 1)}%)`).join(" · "), ` · ${res.ms} ms`);
+  $("#pt-stats").replaceChildren();
+  const card = (k, v, title, warn) => $("#pt-stats").append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
+  if (res.test?.chi2 !== undefined && res.test.chi2 !== null) {
+    card(`Patterns × ${res.group_attr}: χ² (df = ${res.test.df})`, `${fmtNum(res.test.chi2, 2)} · p = ${fmtP(res.test.p)}`, "Do the groups use the lemma in different patterns? (all parts of speech together; rows below the minimum frequency left out)");
+    if (res.test.p_sim !== null && res.test.p_sim !== undefined) card("Monte Carlo p", fmtP(res.test.p_sim));
+    card("Cramér's V", fmtNum(res.test.cramers_v, 3));
+    if (res.test.small_expected) card("Warning", `${res.test.small_expected} of ${res.test.cells} cells expect < 5: use the Monte Carlo p`, "", true);
+  }
+  const t = $("#pt-table");
+  const head = el("tr", {}, el("th", {}, "Pattern"), el("th", { class: "num" }, "Freq."), el("th", { class: "num", title: "Share of the uses of the lemma with this part of speech" }, "% of POS"),
+    el("th", { class: "num" }, "per million"), ...G.map(g => el("th", { class: "num", title: `${fmtInt(g.n)} uses` }, g.label)), el("th", {}, ""));
+  const body = [];
+  let cur = null;
+  for (const r of res.rows) {
+    if (r.node_pos !== cur) {
+      cur = r.node_pos;
+      body.push(el("tr", { class: "grp-row" }, el("td", { colspan: 5 + G.length }, `${(posName[cur] || cur).toUpperCase()} · ${fmtInt(res.by_pos[cur])} uses`)));
+    }
+    body.push(el("tr", {},
+      el("td", {}, el("b", {}, r.pattern)),
+      el("td", { class: "num" }, fmtInt(r.n)),
+      el("td", { class: "num" }, el("span", { class: "bar", style: `width:${Math.round(70 * r.pct_pos)}px` }), " ", fmtNum(100 * r.pct_pos, 1) + "%"),
+      el("td", { class: "num" }, fmtNum(r.pm, 1)),
+      ...(r.groups || []).map(g => {
+        const cls = g.res === null || g.res === undefined ? "" : g.res > 1.96 ? "res-pos" : g.res < -1.96 ? "res-neg" : "";
+        return el("td", { class: "num " + cls, title: `${fmtInt(g.n)} uses · ${fmtNum(g.pm, 1)} pm · adjusted residual ${fmtNum(g.res, 2)}` }, g.pct === null ? "–" : fmtNum(100 * g.pct, 1) + "%");
+      }),
+      el("td", { class: "pn nowrap" }, r.cql ? el("span", {}, pnButtons(() => concordanceFor(r.cql, $("#subc").value || null)),
+        el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => codingNewFrom(r.cql, `${res.lemma}: ${r.pattern}`) }, "Code")) : "")));
+  }
+  t.replaceChildren(el("thead", {}, head), el("tbody", {}, body));
+  $("#pt-csv").disabled = false;
+}
+function exportComp() {
+  const r = PT.comp;
+  if (!r) return;
+  const G = r.groups || [];
+  const head = ["pattern", "node_pos", "freq", "pct_of_pos", "per_million", ...G.flatMap(g => [`${g.label}_freq`, `${g.label}_pct`, `${g.label}_adj_residual`]), "cql"];
+  const q = v => /[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "");
+  const lines = r.rows.map(x => [x.pattern, x.node_pos, x.n, x.pct_pos, x.pm, ...(x.groups || []).flatMap(g => [g.n, g.pct, g.res]), x.cql].map(q).join(","));
+  download(new Blob([`# lemma: ${r.lemma}; ${r.total} uses\n` + [head.join(","), ...lines].join("\n")], { type: "text/csv" }), `patterns_${r.lemma}.csv`);
+}
+
+// ------------------------------------------------------------------ shell nouns
+async function runShell() {
+  const nouns = $("#ps-nouns").value.split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
+  if (!nouns.length) { showError("Type one or more noun lemmas."); return; }
+  showError("");
+  try {
+    PT.shell = await api("/api/shell", { nouns, subcorpus: $("#subc").value || null, group_attr: $("#ps-by").value || null });
+    renderShell();
+  } catch (e) { showError(e.message); }
+}
+function renderShell() {
+  const res = PT.shell, G = res.groups || [];
+  const show = $("#ps-show").value;
+  $("#ps-show-l").hidden = !G.length;
+  $("#ps-summary").replaceChildren(`${res.nouns.length} noun${res.nouns.length > 1 ? "s" : ""} · ${subcName()} (${fmtInt(res.size)} tokens) · ${res.ms} ms`);
+  const head = el("tr", {}, el("th", {}, "Noun"), el("th", {}, "Pattern"), el("th", { class: "num" }, "Freq."),
+    el("th", { class: "num", title: "Share of all the uses of the lemma as a noun" }, "% of the noun"), el("th", { class: "num" }, "per million"), el("th", { class: "num" }, "Docs"),
+    ...G.map(g => el("th", { class: "num" }, g.label)), el("th", {}, ""));
+  const body = [];
+  let cur = null;
+  for (const r of res.rows) {
+    if (r.noun !== cur) {
+      cur = r.noun;
+      body.push(el("tr", { class: "grp-row" }, el("td", { colspan: 7 + G.length }, `${r.noun} · ${fmtInt(r.noun_total)} uses as a noun`)));
+    }
+    const gv = g => show === "pct" ? (g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "%") : show === "pm" ? fmtNum(g.pm, 1) : fmtInt(g.n);
+    body.push(el("tr", { class: r.n ? "" : "zero" },
+      el("td", {}, r.noun), el("td", { title: r.example }, el("b", {}, r.pattern), el("span", { class: "ex" }, " " + r.example)),
+      el("td", { class: "num" }, fmtInt(r.n)), el("td", { class: "num" }, r.pct_noun === null ? "–" : fmtNum(100 * r.pct_noun, 1) + "%"),
+      el("td", { class: "num" }, fmtNum(r.pm, 2)), el("td", { class: "num" }, fmtInt(r.docs)),
+      ...(r.groups || []).map(g => el("td", { class: "num", title: `${fmtInt(g.n)} · ${fmtNum(g.pm, 2)} pm · ${g.pct_noun === null ? "–" : fmtNum(100 * g.pct_noun, 1) + "% of the noun's uses"}` }, gv(g))),
+      el("td", { class: "pn nowrap" }, r.n ? el("span", {}, pnButtons(() => concordanceFor(r.cql, $("#subc").value || null)),
+        el("button", { class: "pn-btn", title: "Code a sample of these lines", onclick: () => codingNewFrom(r.cql, `${r.noun}: ${r.pattern}`) }, "Code")) : "")));
+  }
+  $("#ps-table").replaceChildren(el("thead", {}, head), el("tbody", {}, body));
+  $("#ps-csv").disabled = false;
+}
+function exportShell() {
+  const r = PT.shell;
+  if (!r) return;
+  const G = r.groups || [];
+  const head = ["noun", "pattern", "family", "freq", "noun_total", "pct_of_noun", "per_million", "docs", ...G.flatMap(g => [`${g.label}_freq`, `${g.label}_pm`, `${g.label}_pct_of_noun`]), "cql"];
+  const q = v => /[",\n]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "");
+  const lines = r.rows.map(x => [x.noun, x.pattern, x.family, x.n, x.noun_total, x.pct_noun, x.pm, x.docs, ...(x.groups || []).flatMap(g => [g.n, g.pm, g.pct_noun]), x.cql].map(q).join(","));
+  download(new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" }), "shell_noun_patterns.csv");
+}
+
+// ------------------------------------------------------------------ duplicates
+async function runDup() {
+  showError("");
+  $("#du-summary").replaceChildren("Comparing documents…");
+  try {
+    PT.dup = await api("/api/duplicates", { k: +$("#du-k").value, min_sim: +$("#du-min").value, max_df: +$("#du-df").value || 20 });
+    renderDup();
+  } catch (e) { $("#du-summary").replaceChildren(); showError(e.message); }
+}
+const KIND = { exact: "Exact copies", near: "Near-identical", overlap: "Overlap" };
+function renderDup() {
+  const res = PT.dup;
+  renderExclusions(res.excluded);
+  const bk = res.by_kind;
+  $("#du-summary").replaceChildren(res.clusters.length ? el("span", {}, el("b", {}, fmtInt(res.clusters.length)), ` groups: ${bk.exact} exact, ${bk.near} near-identical, ${bk.overlap} overlapping · ${fmtInt(res.docs_involved)} documents · ${res.ms} ms`)
+    : `No duplicates found at these settings (${res.ms} ms).`);
+  const meta = m => (S.info?.doc_attrs || []).map(a => a.name).filter(k => k !== "year" || !m.date).slice(0, 3).map(k => m[k]).filter(Boolean).join(" · ");
+  $("#du-out").replaceChildren(...res.clusters.map((cl, ci) => {
+    const keeper = cl.docs.find(d => d.keeper);
+    return el("div", { class: "card table-card du-cluster" },
+      el("div", { class: "du-head" }, el("span", { class: "chip du-" + cl.kind }, KIND[cl.kind]), ` ${cl.docs.length} documents · max. Jaccard ${fmtNum(cl.max_jaccard, 3)} · max. containment ${fmtNum(cl.max_containment, 3)}`),
+      el("table", { class: "data" },
+        el("thead", {}, el("tr", {}, el("th", {}, "Exclude"), el("th", {}, "Document"), el("th", {}, ""), el("th", { class: "num" }, "Words"),
+          el("th", { class: "num", title: `vs. ${keeper.file}` }, "Jaccard"), el("th", { class: "num", title: `vs. ${keeper.file}` }, "Containment"), el("th", {}, ""), el("th", {}, ""))),
+        el("tbody", {}, cl.docs.map(d => el("tr", { class: d.excluded ? "excl" : "" },
+          el("td", {}, d.excluded ? el("span", { class: "hint" }, "excluded")
+            : el("input", { type: "checkbox", class: "du-cb", "data-file": d.file, "data-reason": `duplicate of ${keeper.file} (${d.exact ? "exact" : `Jaccard ${fmtNum(d.jaccard, 2)}, containment ${fmtNum(d.containment, 2)}`})`, checked: d.suggest_exclude, onchange: countChecked })),
+          el("td", {}, el("b", {}, d.file)), el("td", { class: "hint" }, meta(d.meta)), el("td", { class: "num" }, fmtInt(d.words)),
+          el("td", { class: "num" }, d.keeper ? "–" : fmtNum(d.jaccard, 3)), el("td", { class: "num" }, d.keeper ? "–" : fmtNum(d.containment, 3)),
+          el("td", {}, d.keeper ? el("span", { class: "chip" }, "kept") : d.exact ? el("span", { class: "chip du-exact" }, "exact") : ""),
+          el("td", {}, el("button", { class: "btn small", onclick: () => openContext({ start: d.start, end: d.start + 1 }, 250) }, "Open")))))));
+  }));
+  countChecked();
+}
+function countChecked() {
+  const n = $$(".du-cb:checked").length;
+  $("#du-actions").hidden = !PT.dup || !PT.dup.clusters.length;
+  $("#du-count").textContent = `${n} document${n === 1 ? "" : "s"} checked`;
+  $("#du-exclude").disabled = !n;
+}
+async function renderExclusions(list) {
+  if (!list) {
+    try { list = (await api("/api/exclusions")).excluded; } catch (e) { showError(e.message); return; }
+  }
+  $("#du-excl-card").hidden = !list.length;
+  $("#du-excl-title").textContent = `Excluded documents (${list.length})`;
+  $("#du-excl").replaceChildren(el("thead", {}, el("tr", {}, el("th", {}, "Document"), el("th", { class: "num" }, "Tokens"), el("th", {}, "Reason"), el("th", {}, ""))),
+    el("tbody", {}, list.map(x => el("tr", {}, el("td", {}, x.file), el("td", { class: "num" }, fmtInt(x.tokens)), el("td", { class: "hint" }, x.reason),
+      el("td", {}, el("button", { class: "btn small", onclick: () => changeExclusions({ remove: [x.file] }) }, "Restore"))))));
+}
+async function changeExclusions(body) {
+  showError("");
+  try {
+    await api("/api/exclusions", body);
+    const hadDup = !!PT.dup;
+    PT.builtFor = null;               // results of this page are stale too
+    await switchCorpus(S.corpus);     // reload info and reset every cached result
+    if (S.page === "dup" && hadDup) await runDup();
+  } catch (e) { showError(e.message); }
+}
+
+// ------------------------------------------------------------------ wiring
+(function initPatterns() {
+  if (!$("#page-pat")) return;
+  $$("#pt-tabs button").forEach(b => b.addEventListener("click", () => {
+    $$("#pt-tabs button").forEach(x => x.classList.toggle("on", x === b));
+    $("#pt-comp").hidden = b.dataset.t !== "comp";
+    $("#pt-shell").hidden = b.dataset.t !== "shell";
+  }));
+  $("#pt-run").addEventListener("click", runComp);
+  $("#pt-lemma").addEventListener("keydown", e => { if (e.key === "Enter") runComp(); });
+  $("#pt-csv").addEventListener("click", exportComp);
+  $("#ps-run").addEventListener("click", runShell);
+  $("#ps-nouns").addEventListener("keydown", e => { if (e.key === "Enter") runShell(); });
+  $("#ps-show").addEventListener("change", () => PT.shell && renderShell());
+  $("#ps-csv").addEventListener("click", exportShell);
+  $("#du-run").addEventListener("click", runDup);
+  $("#du-exclude").addEventListener("click", () => {
+    const add = {};
+    $$(".du-cb:checked").forEach(cb => { add[cb.dataset.file] = cb.dataset.reason; });
+    if (Object.keys(add).length) changeExclusions({ add });
+  });
+  $("#du-restore-all").addEventListener("click", () => { if (confirm("Put every excluded document back into the corpus?")) changeExclusions({ clear: true }); });
+})();

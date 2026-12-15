@@ -1,0 +1,798 @@
+"""FastAPI server: JSON API + static single-page interface, several corpora."""
+from __future__ import annotations
+
+import base64
+import csv
+import io
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from collections import OrderedDict
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .coding import CodingStore
+from .lexicons import LexiconStore
+from .corpus import Corpus
+from .cql import CQLError
+
+DATA_DIR = Path(os.environ.get("CORPUS_DATA", Path(__file__).resolve().parent.parent / "data"))
+PASSWORD = os.environ.get("CORPUS_PASSWORD", "")
+MAX_LOADED = int(os.environ.get("CORPUS_MAX_LOADED", "3"))   # corpora kept in memory at once
+STATIC = Path(__file__).resolve().parent / "static"
+REF_DIR = DATA_DIR / "reference"
+
+
+# ---------------------------------------------------------------- corpus registry
+class Registry:
+    """Corpora live in data/corpora/<id>/index (plus a legacy data/index, shown as "main").
+    Loaded lazily; the least recently used one is unloaded when more than MAX_LOADED are open."""
+
+    def __init__(self, data_dir: Path):
+        self.data_dir = data_dir
+        self.loaded: OrderedDict[str, Corpus] = OrderedDict()
+        self.lock = threading.Lock()
+
+    def available(self) -> dict[str, Path]:
+        out = {}
+        root = self.data_dir / "corpora"
+        if root.is_dir():
+            for d in sorted(root.iterdir()):
+                if (d / "index" / "meta.json").exists():
+                    out[d.name] = d
+        if (self.data_dir / "index" / "meta.json").exists() and "main" not in out:
+            out["main"] = self.data_dir
+        return out
+
+    def listing(self):
+        rows = []
+        for cid, d in self.available().items():
+            try:
+                meta = json.loads((d / "index" / "meta.json").read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            name = meta.get("name", cid)
+            if d == self.data_dir:
+                name += " (old index)"   # legacy data/index from before multi-corpus support
+            rows.append({"id": cid, "name": name, "tokens": meta.get("n_tokens"),
+                         "docs": meta.get("n_docs"), "built": meta.get("built"),
+                         "loaded": cid in self.loaded})
+        rows.sort(key=lambda r: r["name"].casefold())
+        return rows
+
+    def default_id(self):
+        av = self.available()
+        if not av:
+            raise HTTPException(503, "No corpus found. Build one with build_corpus.py (see README).")
+        return next(iter(sorted(av, key=lambda k: (k != "main", k))))
+
+    def get(self, cid: str | None) -> Corpus:
+        cid = cid or self.default_id()
+        with self.lock:
+            c = self.loaded.get(cid)
+            if c is not None:
+                self.loaded.move_to_end(cid)
+                return c
+            av = self.available()
+            if cid not in av:
+                raise HTTPException(404, f"Unknown corpus '{cid}'")
+            t = time.time()
+            try:
+                c = Corpus(av[cid], REF_DIR, cid)
+            except Exception as ex:  # noqa: BLE001
+                raise HTTPException(503, f"Corpus '{cid}' could not be loaded: {ex}") from ex
+            print(f"Loaded corpus '{cid}': {c.N:,} tokens, {c.n_docs} docs in {time.time() - t:.1f}s", flush=True)
+            self.loaded[cid] = c
+            while len(self.loaded) > MAX_LOADED:
+                old, _ = self.loaded.popitem(last=False)
+                print(f"Unloaded corpus '{old}'", flush=True)
+            return c
+
+
+registry = Registry(DATA_DIR)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    try:
+        registry.get(None)
+    except HTTPException as ex:
+        print(f"WARNING: {ex.detail}", flush=True)
+    yield
+
+
+app = FastAPI(title="Corpus app", docs_url=None, redoc_url=None, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def basic_auth(request: Request, call_next):
+    if PASSWORD:
+        header = request.headers.get("authorization", "")
+        ok = False
+        if header.lower().startswith("basic "):
+            try:
+                _, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+                ok = secrets.compare_digest(pw, PASSWORD)
+            except Exception:  # noqa: BLE001
+                ok = False
+        if not ok:
+            return Response("Authentication required", 401, {"WWW-Authenticate": 'Basic realm="corpus"'})
+    return await call_next(request)
+
+
+@app.exception_handler(CQLError)
+async def _cql_error(_, ex):
+    return JSONResponse({"detail": str(ex)}, 400)
+
+
+@app.exception_handler(ValueError)
+async def _value_error(_, ex):
+    return JSONResponse({"detail": str(ex)}, 400)
+
+
+# ---------------------------------------------------------------- models
+class Filter(BaseModel):
+    mode: str = "pos"
+    attr: str = "lemma"
+    value: str = ""
+    left: int = 5
+    right: int = 5
+    icase: bool = False
+
+
+class Q(BaseModel):
+    corpus: str | None = None
+    query: str
+    qtype: str = "simple"        # simple | lemma | phrase | word | character | cql
+    match_case: bool = False
+    default_attr: str = "word"   # attribute of a bare "string" in CQL
+    subcorpus: str | None = None
+    filter: Filter | None = None
+    unit: str = "tokens"         # per-million basis: tokens | words | nopunctnum | alpha
+
+    def cql(self) -> str:
+        return Corpus.build_cql(self.query, self.qtype, self.match_case)
+
+    def flt(self):
+        return self.filter.model_dump() if self.filter and self.filter.value else None
+
+
+class KwicReq(Q):
+    page: int = 1
+    page_size: int = 50
+    sort: str = "none"
+    sort_attr: str = "lc"
+    ctx: int = Field(8, ge=1, le=60)
+    view: str = "kwic"           # kwic | sentence
+    sample: dict | None = None   # {"n": lines, "seed": int, "per_doc": max lines per document}
+
+
+class ContextReq(BaseModel):
+    corpus: str | None = None
+    start: int
+    end: int
+    width: int = Field(120, ge=10, le=2000)
+
+
+class FreqReq(Q):
+    by: str = "doc_attr"
+    attr: str | None = None
+
+
+class CollReq(Q):
+    attr: str = "lemma"
+    left: int = Field(5, ge=0, le=20)
+    right: int = Field(5, ge=0, le=20)
+    within_s: bool = True
+    exclude_punct: bool = True
+    min_fab: int = 3
+    min_fb: int = 3
+    sort: str = "logdice"
+    limit: int = Field(200, le=2000)
+
+
+class KwReq(BaseModel):
+    corpus: str | None = None
+    focus: str | None = None
+    ref_type: str = "rest"       # rest | subcorpus | corpus | list
+    ref_id: str | None = None    # subcorpus (of this corpus, or of ref_corpus)
+    ref_corpus: str | None = None
+    ref_list: str | None = None
+    ref_lowercase: bool = True
+    attr: str = "lc"
+    unit: str = "nopunctnum"     # which tokens are counted: tokens | words | nopunctnum | alpha
+    min_freq: int = 5
+    item_regex: str = ""
+    sm_n: float = 1.0
+    sort: str = "ll"
+    direction: str = "positive"
+    p_max: float = 0.05
+    bonferroni: bool = True
+    limit: int = Field(500, le=10000)
+    basis: str = "tokens"         # tokens | texts (text dispersion keyness)
+
+
+class CompareReq(Q):
+    group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
+    min_size: int = Field(0, ge=0)
+    n_boot: int = Field(2000, ge=0, le=20000)
+
+
+class DivReq(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    attr: str = "lc"
+    unit: str = "words"
+    window: int = Field(500, ge=10, le=100000)
+    group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
+    min_size: int = Field(0, ge=0)
+
+
+class TimeReq(Q):
+    time_attr: str | None = None
+    granularity: str = "year"     # year | quarter | month (for a date attribute)
+    bin_size: int = Field(1, ge=1, le=50)
+    band_attr: str | None = None
+    frac: float = Field(0.5, gt=0.05, le=1)
+    n_boot: int = Field(1000, ge=0, le=10000)
+    min_size: int = Field(0, ge=0)
+
+
+class UfaReq(TimeReq):
+    attr: str = "lemma"
+    left: int = Field(5, ge=0, le=20)
+    right: int = Field(5, ge=0, le=20)
+    within_s: bool = True
+    exclude_punct: bool = True
+    stat: str = "logdice"
+    top_n: int = Field(20, ge=3, le=200)
+    min_fab: int = Field(3, ge=1)
+    min_node: int = Field(10, ge=1)
+
+
+class SubcReq(BaseModel):
+    corpus: str | None = None
+    id: str | None = None
+    name: str
+    filters: dict[str, list[str]] = {}
+    ranges: dict[str, list[float | str | None]] = {}
+
+
+class SplitReq(BaseModel):
+    corpus: str | None = None
+    attr: str
+
+
+# ---------------------------------------------------------------- endpoints
+@app.get("/api/corpora")
+def corpora():
+    return {"corpora": registry.listing(), "default": registry.default_id() if registry.available() else None}
+
+
+@app.get("/api/info")
+def info(corpus: str | None = None):
+    return registry.get(corpus).info()
+
+
+@app.post("/api/kwic")
+def kwic(r: KwicReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.kwic(r.cql(), r.subcorpus, r.default_attr, r.page, r.page_size, r.sort, r.sort_attr, r.ctx, r.flt(),
+                 r.view, r.unit, r.sample)
+    res["cql"] = r.cql()
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/kwic.csv")
+def kwic_csv(r: KwicReq):
+    c = registry.get(r.corpus)
+    c.hits(r.cql(), r.subcorpus, r.default_attr)  # validate before streaming
+    meta_keys = [a["name"] for a in c.info()["doc_attrs"]]
+
+    def gen():
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["file", *meta_keys, "position", "left", "node", "right"])
+        for d, pos, left, node, right in c.kwic_all(r.cql(), r.subcorpus, r.default_attr, r.sort,
+                                                    r.sort_attr, r.ctx, r.flt(), sample=r.sample):
+            m = c.docs[d]
+            w.writerow([m.get("file", ""), *[m.get(k, "") for k in meta_keys], pos, left, node, right])
+            if buf.tell() > 65536:
+                yield buf.getvalue()
+                buf.seek(0)
+                buf.truncate()
+        yield buf.getvalue()
+
+    return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": 'attachment; filename="concordance.csv"'})
+
+
+@app.post("/api/context")
+def context(r: ContextReq):
+    return registry.get(r.corpus).context(r.start, r.end, r.width)
+
+
+@app.post("/api/frequency")
+def frequency(r: FreqReq):
+    res = registry.get(r.corpus).frequency(r.cql(), r.subcorpus, r.default_attr, r.by, r.attr, r.flt(), unit=r.unit)
+    res["cql"] = r.cql()
+    return res
+
+
+@app.post("/api/collocations")
+def collocations(r: CollReq):
+    c = registry.get(r.corpus)
+    res = c.collocations(r.cql(), r.subcorpus, r.default_attr, r.attr, r.left, r.right, r.within_s,
+                         r.exclude_punct, r.min_fab, r.min_fb, r.sort, r.limit, r.flt(), r.unit)
+    res["cql"] = r.cql()
+    return res
+
+
+class CollGroupReq(CollReq):
+    group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
+    top_n: int = Field(30, ge=3, le=300)
+    p_max: float = 0.05
+
+
+@app.post("/api/collocations/groups")
+def collocations_groups(r: CollGroupReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.collocations_by_group(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.attr, r.left, r.right, r.within_s,
+                                  r.exclude_punct, r.min_fab, r.min_fb, r.sort, r.top_n, r.group_attr,
+                                  r.group_subcorpora, r.unit, r.p_max)
+    res["cql"] = r.cql()
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/keywords")
+def keywords(r: KwReq):
+    c = registry.get(r.corpus)
+    args = r.model_dump(exclude={"corpus", "ref_corpus"})
+    ref = registry.get(r.ref_corpus) if r.ref_type == "corpus" else None
+    if ref is not None and ref.cid != c.cid:
+        registry.get(c.cid)  # keep the focus corpus as most recently used
+    return c.keywords(**args, ref_corpus=ref)
+
+
+@app.post("/api/compare")
+def compare(r: CompareReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.compare(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.unit, r.group_attr, r.group_subcorpora,
+                    r.min_size, r.n_boot)
+    res["cql"] = r.cql()
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/diversity")
+def diversity(r: DivReq):
+    c = registry.get(r.corpus)
+    if r.attr not in c.attrs:
+        raise ValueError(f"Unknown attribute {r.attr}")
+    t = time.time()
+    res = c.lexical_diversity(r.subcorpus, r.attr, r.unit, r.window, r.group_attr, r.group_subcorpora, r.min_size)
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/time")
+def over_time(r: TimeReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.over_time(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.unit, r.time_attr, r.granularity,
+                      r.bin_size, r.band_attr, r.frac, r.n_boot, r.min_size)
+    res["cql"] = r.cql()
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/ufa")
+def ufa(r: UfaReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.fluctuation(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.time_attr, r.granularity, r.bin_size,
+                        r.attr, r.left, r.right, r.within_s, r.exclude_punct, r.stat, r.top_n, r.min_fab,
+                        r.min_node, r.frac, r.unit)
+    res["cql"] = r.cql()
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/subcorpora")
+def save_subcorpus(r: SubcReq):
+    c = registry.get(r.corpus)
+    c.save_subcorpus(r.name, r.filters, r.ranges, r.id)
+    return {"subcorpora": c.list_subcorpora()}
+
+
+@app.post("/api/subcorpora/split")
+def split_subcorpora(r: SplitReq):
+    c = registry.get(r.corpus)
+    attr = next((a for a in c.info()["doc_attrs"] if a["name"] == r.attr), None)
+    if not attr or not attr["values"]:
+        raise ValueError(f"Cannot split on {r.attr}")
+    existing = {s["name"] for s in c.subcorpora}
+    for v in attr["values"]:
+        name = f"{r.attr}: {v}"
+        if name not in existing:
+            c.save_subcorpus(name, {r.attr: [str(v)]}, {})
+    return {"subcorpora": c.list_subcorpora()}
+
+
+@app.delete("/api/subcorpora/{sid}")
+def delete_subcorpus(sid: str, corpus: str | None = None):
+    c = registry.get(corpus)
+    c.delete_subcorpus(sid)
+    return {"subcorpora": c.list_subcorpora()}
+
+
+@app.post("/api/reference")
+async def upload_reference(file: UploadFile = File(...)):
+    name = Path(file.filename or "list.csv").name
+    if Path(name).suffix.lower() not in (".csv", ".tsv", ".txt"):
+        raise ValueError("Upload a .csv, .tsv or .txt frequency list")
+    REF_DIR.mkdir(parents=True, exist_ok=True)
+    (REF_DIR / name).write_bytes(await file.read())
+    for c in registry.loaded.values():
+        c._ref_cache.clear()
+    lists = sorted(p.name for p in REF_DIR.iterdir() if p.suffix.lower() in (".csv", ".tsv", ".txt") and p.is_file())
+    return {"reference_lists": lists}
+
+
+# ---------------------------------------------------------------- patterns, duplicates
+class PatternReq(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    lemma: str
+    group_attr: str | None = None
+    min_freq: int = Field(2, ge=1)
+
+
+class ShellReq(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    nouns: list[str]
+    group_attr: str | None = None
+
+
+class DupReq(BaseModel):
+    corpus: str | None = None
+    k: int = Field(5, ge=2, le=12)
+    min_sim: float = Field(0.5, ge=0.05, le=1)
+    max_df: int = Field(20, ge=2, le=200)
+
+
+class ExclReq(BaseModel):
+    corpus: str | None = None
+    add: dict[str, str] | None = None
+    remove: list[str] | None = None
+    clear: bool = False
+
+
+@app.post("/api/patterns")
+def patterns(r: PatternReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.pattern_profile(r.lemma, r.subcorpus, r.group_attr, r.min_freq)
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/shell")
+def shell(r: ShellReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.shell_patterns(r.nouns, r.subcorpus, r.group_attr)
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/duplicates")
+def duplicates(r: DupReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.find_duplicates(r.k, r.min_sim, r.max_df)
+    res = {**res, "clusters": [{**cl, "docs": [{**d, "excluded": bool(c.excluded[d["doc"]])} for d in cl["docs"]]}
+                               for cl in res["clusters"]]}
+    res["ms"] = round((time.time() - t) * 1000)
+    res["excluded"] = c.list_exclusions()
+    return res
+
+
+@app.get("/api/exclusions")
+def exclusions(corpus: str | None = None):
+    return {"excluded": registry.get(corpus).list_exclusions()}
+
+
+@app.post("/api/exclusions")
+def set_exclusions(r: ExclReq):
+    c = registry.get(r.corpus)
+    return {"excluded": c.set_exclusions(r.add, r.remove, r.clear), "info": c.info()}
+
+
+class SimReq(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    lemma: str
+    pos: str | None = None
+    group_attr: str | None = None
+    window: int = Field(4, ge=1, le=10)
+    min_freq: int = Field(10, ge=2)
+    top: int = Field(30, ge=5, le=200)
+
+
+@app.post("/api/similar")
+def similar(r: SimReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.similar_words(r.lemma, r.pos or None, r.subcorpus, r.group_attr, r.window, r.min_freq, r.top)
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+# ---------------------------------------------------------------- lexicons
+LEX = LexiconStore(DATA_DIR)
+
+
+class LexText(BaseModel):
+    name: str
+    text: str
+
+
+class LexCat(BaseModel):
+    category: str
+    words: list[str]
+
+
+class LexStop(BaseModel):
+    category: str
+    add: list[str] | None = None
+    remove: list[str] | None = None
+
+
+class LexAnalyse(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    category: str
+    attr: str = "lemma"
+    group_attr: str | None = None
+    unit: str = "tokens"
+
+
+@app.get("/api/lexicons")
+def lexicons():
+    return {"lexicons": LEX.list()}
+
+
+@app.post("/api/lexicons/upload")
+async def lexicon_upload(file: UploadFile = File(...), name: str = ""):
+    raw = await file.read()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
+    lex = LEX.create_from_text(name, text, Path(file.filename or "lexicon.txt").name)
+    return {"id": lex["id"], "lexicons": LEX.list(), "skipped": lex.get("skipped_multiword", 0)}
+
+
+@app.post("/api/lexicons")
+def lexicon_create(r: LexText):
+    lex = LEX.create_from_text(r.name, r.text)
+    return {"id": lex["id"], "lexicons": LEX.list()}
+
+
+@app.get("/api/lexicons/{lid}")
+def lexicon_get(lid: str):
+    return LEX.load(lid)
+
+
+@app.put("/api/lexicons/{lid}/category")
+def lexicon_category(lid: str, r: LexCat):
+    LEX.set_category(lid, r.category.strip(), r.words)
+    return {"lexicons": LEX.list()}
+
+
+@app.post("/api/lexicons/{lid}/stop")
+def lexicon_stop(lid: str, r: LexStop):
+    lex = LEX.set_stop(lid, r.category, r.add, r.remove)
+    return {"stop": lex["stop"].get(r.category, []), "lexicons": LEX.list()}
+
+
+@app.delete("/api/lexicons/{lid}")
+def lexicon_delete(lid: str):
+    LEX.delete(lid)
+    return {"lexicons": LEX.list()}
+
+
+@app.post("/api/lexicons/{lid}/analyse")
+def lexicon_analyse(lid: str, r: LexAnalyse):
+    c = registry.get(r.corpus)
+    if r.attr not in ("lemma", "lc"):
+        raise ValueError("Match on lemma or lc")
+    t = time.time()
+    res = LEX.analyse(c, lid, r.category, r.attr, r.subcorpus, r.group_attr, r.unit)
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+# ---------------------------------------------------------------- coding projects
+class CodingCreate(Q):
+    name: str = ""
+    sample_size: int = Field(300, ge=0, le=100000)   # 0 = every hit
+    seed: int | None = None
+    max_per_doc: int = Field(0, ge=0)
+    dimensions: list[dict] = []
+    coder: str = "A"
+
+
+class CodingUpdate(BaseModel):
+    corpus: str | None = None
+    name: str | None = None
+    dimensions: list[dict] | None = None
+    sample_size: int | None = Field(None, ge=0, le=100000)
+    add_coder: str | None = None
+    copy_from: str | None = None
+    rename_coder: list[str] | None = None
+    delete_coder: str | None = None
+
+
+class CodeReq(BaseModel):
+    corpus: str | None = None
+    coder: str
+    line: int
+    dim: str | None = None
+    cat: str | None = None
+    note: str | None = None
+
+
+class AnalysisReq(BaseModel):
+    corpus: str | None = None
+    coder: str
+    kind: str = "summary"            # summary | crosstab | time | agreement
+    dim: str | None = None
+    by: str | None = None            # attr:<name> | dim:<id> | time attribute
+    coder2: str | None = None
+    granularity: str = "year"
+    bin_size: int = Field(1, ge=1, le=50)
+    n_sim: int = Field(10000, ge=0, le=100000)
+
+
+def _store(corpus):
+    return CodingStore(registry.get(corpus))
+
+
+@app.get("/api/coding")
+def coding_list(corpus: str | None = None):
+    return {"projects": _store(corpus).list()}
+
+
+@app.post("/api/coding")
+def coding_create(r: CodingCreate):
+    st = _store(r.corpus)
+    pr = st.create(r.name, r.cql(), r.subcorpus, r.default_attr, r.flt(), r.sample_size, r.seed, r.max_per_doc,
+                   r.dimensions, r.coder, r.query, r.qtype)
+    return st.summary(pr)
+
+
+@app.get("/api/coding/{pid}")
+def coding_get(pid: str, corpus: str | None = None, ctx: int = 10):
+    st = _store(corpus)
+    pr = st.load(pid)
+    out = {k: v for k, v in pr.items() if k not in ("lines",)}
+    out["view"] = st.view(pr, None, max(1, min(ctx, 40)))
+    out["mismatch"] = st.check(pr)
+    out["summary"] = st.summary(pr)
+    return out
+
+
+@app.put("/api/coding/{pid}")
+def coding_update(pid: str, r: CodingUpdate):
+    st = _store(r.corpus)
+    pr = st.load(pid)
+    if r.name is not None and r.name.strip():
+        pr["name"] = r.name.strip()
+    if r.dimensions is not None:
+        st.set_scheme(pr, r.dimensions)
+    if r.sample_size is not None and r.sample_size != pr.get("sample_size"):
+        if r.sample_size and r.sample_size < len(pr["lines"]):
+            raise ValueError("A sample can only be enlarged (the lines already drawn stay)")
+        st.extend(pr, r.sample_size)
+    if r.add_coder:
+        st.add_coder(pr, r.add_coder, r.copy_from)
+    if r.rename_coder:
+        old, new = r.rename_coder
+        new = new.strip()
+        if old not in pr["codes"] or not new or new in pr["codes"]:
+            raise ValueError("Cannot rename this coder")
+        pr["codes"] = {(new if k == old else k): v for k, v in pr["codes"].items()}
+    if r.delete_coder:
+        if len(pr["codes"]) <= 1:
+            raise ValueError("A project needs at least one coder")
+        pr["codes"].pop(r.delete_coder, None)
+    st.save(pr)
+    return {"ok": True, "summary": st.summary(pr), "dimensions": pr["dimensions"], "coders": list(pr["codes"])}
+
+
+@app.delete("/api/coding/{pid}")
+def coding_delete(pid: str, corpus: str | None = None):
+    st = _store(corpus)
+    st.delete(pid)
+    return {"projects": st.list()}
+
+
+@app.post("/api/coding/{pid}/code")
+def coding_code(pid: str, r: CodeReq):
+    st = _store(r.corpus)
+    pr = st.load(pid)
+    entry = st.set_code(pr, r.coder, r.line, r.dim, r.cat, r.note)
+    st.save(pr)
+    return {"entry": entry}
+
+
+@app.post("/api/coding/{pid}/analysis")
+def coding_analysis(pid: str, r: AnalysisReq):
+    st = _store(r.corpus)
+    pr = st.load(pid)
+    t = time.time()
+    res = st.analyse(pr, r.coder, r.kind, r.dim, r.by, r.coder2, r.granularity, r.bin_size, r.n_sim)
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.get("/api/coding/{pid}/export.csv")
+def coding_export_csv(pid: str, corpus: str | None = None):
+    st = _store(corpus)
+    pr = st.load(pid)
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    w = csv.writer(buf)
+    w.writerow([f"# {pr['name']} | query: {pr['cql']} | subcorpus: {pr.get('subcorpus_name')} | "
+                f"{len(pr['lines'])} lines sampled from {pr['total_hits']} hits | seed {pr['seed']} | "
+                f"max per document: {pr.get('max_per_doc') or 'no limit'}"])
+    w.writerows(st.export_rows(pr))
+    fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "coding"
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{fn}.csv"'})
+
+
+@app.get("/api/coding/{pid}/project.json")
+def coding_export_json(pid: str, corpus: str | None = None):
+    pr = _store(corpus).load(pid)
+    fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "coding"
+    return Response(json.dumps(pr, ensure_ascii=False, indent=1), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{fn}.coding.json"'})
+
+
+@app.post("/api/coding/import")
+async def coding_import(corpus: str | None = None, file: UploadFile = File(...)):
+    st = _store(corpus)
+    try:
+        data = json.loads((await file.read()).decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError("Not a JSON project file") from None
+    pr, how, bad = st.merge_import(data)
+    return {"how": how, "id": pr["id"], "name": pr["name"], "mismatch": bad, "projects": st.list()}
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

@@ -1,0 +1,1854 @@
+"""Corpus loading, subcorpora and the analyses behind each API endpoint."""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import uuid
+from collections import OrderedDict
+from pathlib import Path
+
+import numpy as np
+
+from . import stats
+from .cql import CQLError, Matcher, parse
+
+PUNCT_POS = {"PUNCT", "SYM", "SPACE"}
+NUM_POS = {"NUM"}
+
+
+class LRU(OrderedDict):
+    def __init__(self, size):
+        super().__init__()
+        self.size = size
+
+    def get(self, k, default=None):
+        if k in self:
+            self.move_to_end(k)
+            return self[k]
+        return default
+
+    def put(self, k, v):
+        self[k] = v
+        self.move_to_end(k)
+        while len(self) > self.size:
+            self.popitem(last=False)
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+class Corpus:
+    def __init__(self, data_dir: Path, ref_dir: Path | None = None, cid: str = "main"):
+        """data_dir holds index/ and subcorpora.json; ref_dir holds imported frequency lists."""
+        self.data_dir = Path(data_dir)
+        self.cid = cid
+        idx = self.data_dir / "index"
+        if not (idx / "meta.json").exists():
+            raise FileNotFoundError(f"No index found in {idx}. Run build_corpus.py first.")
+        self.meta = json.loads((idx / "meta.json").read_text())
+        self.attrs = list(self.meta["attrs"])
+        self._cols = {a: np.load(idx / f"{a}.npy") for a in self.attrs}
+        self._lex = {a: json.loads((idx / f"{a}.lex.json").read_text(encoding="utf-8")) for a in self.attrs}
+        self._lex_index: dict[str, dict] = {}
+        self._rank: dict[str, np.ndarray] = {}
+        self.ws = np.load(idx / "ws.npy")
+        self.sent = np.load(idx / "sent.npy")
+        self.doc_starts = np.load(idx / "doc_starts.npy").astype(np.int64)
+        self.N = int(len(self.ws))
+        self.n_docs = len(self.doc_starts) - 1
+        self.doc_len = np.diff(self.doc_starts)
+        self.doc_id = np.repeat(np.arange(self.n_docs, dtype=np.int32), self.doc_len)
+        self.docs = json.loads((idx / "docs.json").read_text(encoding="utf-8"))
+        pos_lex = self._lex["pos"]
+        punct_tab = np.array([p in PUNCT_POS for p in pos_lex])
+        num_tab = np.array([p in NUM_POS for p in pos_lex])
+        self.is_punct = punct_tab[self._cols["pos"]]
+        self.is_num = num_tab[self._cols["pos"]]
+        # "letters only" = spaCy's Token.is_alpha (str.isalpha) on spaCy's default tokenisation.
+        # When the index keeps hyphenated words whole (God-fearing), each letters-only part
+        # counts, as it would have after spaCy's default split (God / - / fearing).
+        def alpha_parts(w):
+            if w.isalpha():
+                return 1
+            parts = w.split("-")
+            if len(parts) > 1 and all(parts):
+                return sum(p.isalpha() for p in parts)
+            return 0
+        parts_tab = np.array([alpha_parts(w) for w in self._lex["word"]], dtype=np.int64)
+        alpha_w = parts_tab[self._cols["word"]]
+        self.is_alpha = alpha_w > 0
+        # counting units: token masks (None = every token) and per-token weights
+        self.unit_masks = {"tokens": None, "words": ~self.is_punct,
+                           "nopunctnum": ~(self.is_punct | self.is_num), "alpha": self.is_alpha}
+        weights = {"alpha": alpha_w}
+        self.unit_doc = {}
+        for u, m in self.unit_masks.items():
+            if m is None:
+                self.unit_doc[u] = self.doc_len.copy()
+            else:
+                w = weights.get(u, m)
+                cs = np.concatenate([[0], np.cumsum(w, dtype=np.int64)])
+                self.unit_doc[u] = cs[self.doc_starts[1:]] - cs[self.doc_starts[:-1]]
+        self.matcher = Matcher(self)
+        self.lock = threading.RLock()
+        self._hits_cache = LRU(24)
+        self._tokmask_cache = LRU(12)
+        self._freq_cache = LRU(24)
+        self._doc_attrs = self._analyse_doc_attrs()
+        self.subc_path = self.data_dir / "subcorpora.json"
+        self.subcorpora = self._load_subcorpora()
+        self.ref_dir = Path(ref_dir) if ref_dir else self.data_dir / "reference"
+        self._ref_cache = LRU(8)
+        self.excl_path = self.data_dir / "excluded.json"
+        self.exclusions = self._load_exclusions()
+        self._dup_cache = LRU(4)
+        self._dist_cache = LRU(6)
+
+    # ------------------------------------------------------------------ basics
+    def attr(self, name):
+        return self._cols[name]
+
+    def lexicon(self, name):
+        return self._lex[name]
+
+    def lex_index(self, name):
+        d = self._lex_index.get(name)
+        if d is None:
+            d = self._lex_index[name] = {s: i for i, s in enumerate(self._lex[name])}
+        return d
+
+    def rank(self, name):
+        r = self._rank.get(name)
+        if r is None:
+            lex = self._lex[name]
+            order = sorted(range(len(lex)), key=lambda i: (lex[i].casefold(), lex[i]))
+            r = np.empty(len(lex), np.int64)
+            r[np.asarray(order, dtype=np.int64)] = np.arange(len(lex))
+            self._rank[name] = r
+        return r
+
+    UNITS = ("tokens", "words", "nopunctnum", "alpha")
+
+    def udoc(self, unit):
+        if unit not in self.unit_doc:
+            raise ValueError(f"Unknown counting unit {unit}")
+        return self.unit_doc[unit]
+
+    def _analyse_doc_attrs(self):
+        keys = []
+        for d in self.docs:
+            for k in d:
+                if k not in keys and k != "file":
+                    keys.append(k)
+        out = []
+        for k in keys:
+            vals = [d.get(k) for d in self.docs]
+            present = [v for v in vals if v not in (None, "")]
+            numeric = bool(present) and all(_num(v) is not None for v in present)
+            distinct = sorted(set(present), key=lambda v: (_num(v) if numeric else 0, str(v)))
+            out.append({"name": k, "numeric": numeric, "n_values": len(distinct),
+                        "values": distinct if len(distinct) <= 300 else None})
+        return out
+
+    def info(self):
+        sizes = {}
+        for a in self._doc_attrs:
+            if a["values"] is None or a["name"] == "date":
+                continue
+            col = {}
+            for d, ln in zip(self.docs, self.doc_len):
+                v = d.get(a["name"], "")
+                c = col.setdefault(v, [0, 0])
+                c[0] += 1
+                c[1] += int(ln)
+            sizes[a["name"]] = [{"value": v, "docs": c[0], "tokens": c[1]} for v, c in
+                                sorted(col.items(), key=lambda kv: (_num(kv[0]) or 0, str(kv[0])))]
+        return {
+            "id": self.cid,
+            "hyphenated_words": self.meta.get("hyphenated_words", "split"),
+            "name": self.meta.get("name", "Corpus"),
+            "tokens": self.N,
+            "words": int(self.N - self.is_punct.sum()),
+            "units": {u: int(v.sum()) for u, v in self.unit_doc.items()},
+            "docs": self.n_docs,
+            "sentences": int(self.meta.get("n_sentences", 0)),
+            "attrs": self.attrs,
+            "doc_attrs": self._doc_attrs,
+            "sizes": sizes,
+            "built": self.meta.get("built"),
+            "model": self.meta.get("model"),
+            "subcorpora": self.list_subcorpora(),
+            "excluded": {"docs": int(self.excluded.sum()), "tokens": int(self.doc_len[self.excluded].sum()),
+                         "units": {u: int(v[self.excluded].sum()) for u, v in self.unit_doc.items()}},
+            "reference_lists": self.reference_lists(),
+        }
+
+    # ------------------------------------------------------------------ patterns
+    WH = {"whether", "if", "why", "how", "what", "when", "where", "who", "whom", "which"}
+    NODE_POS = {"NOUN": "N", "VERB": "V", "ADJ": "ADJ", "PROPN": "N", "AUX": "V"}
+
+    def _pattern_of(self, p, end, sent_id):
+        """Hunston & Francis-style label for what follows a node ending at p (exclusive), and the CQL
+        of that continuation. Up to two adverbs are skipped."""
+        lc, pos, tag = self._lex["lc"], self._lex["pos"], self._lex["tag"]
+        L, P_, T = self._cols["lc"], self._cols["pos"], self._cols["tag"]
+        q = p
+        skipped = 0
+        while q < end and skipped < 2 and pos[P_[q]] == "ADV" and lc[L[q]] not in self.WH and lc[L[q]] != "not" \
+                and self.sent[q] == sent_id:
+            q += 1
+            skipped += 1
+        adv = '[pos="ADV" & lc!="whether|if|why|how|what|when|where|who|whom|which|not"]{0,2} '
+        if q >= end or self.sent[q] != sent_id:
+            return "(end)", None
+        w, ps, tg = lc[L[q]], pos[P_[q]], tag[T[q]]
+        if w == "that" and tg in ("IN", "WDT"):
+            return "that", adv + '[lc="that" & tag="IN|WDT"]'
+        if w in self.WH:
+            return "wh", adv + '[lc="whether|if|why|how|what|when|where|who|whom|which"]'
+        if w == "to" and q + 1 < end and self.sent[q + 1] == sent_id and tag[T[q + 1]] == "VB":
+            return "to-inf", adv + '[lc="to"] [tag="VB"]'
+        if tg == "VBG":
+            return "-ing", adv + '[tag="VBG"]'
+        if ps == "ADP" or (w == "to"):
+            ww = w.replace('"', '')
+            return f"{ww} n", adv + (f'[lc=="{ww}"] [tag!="VB"]' if ww == "to" else f'[lc=="{ww}"]')
+        if ps in ("NOUN", "PROPN", "PRON", "DET", "NUM", "ADJ"):
+            return "n", adv + '[pos="NOUN|PROPN|PRON|DET|NUM|ADJ" & tag!="VBG" & lc!="whether|if|why|how|what|when|where|who|whom|which" & !(lc="that" & tag="IN|WDT")]'
+        if ps in ("VERB", "AUX"):
+            return "+ verb", adv + '[pos="VERB|AUX" & tag!="VBG"]'
+        if ps == "PUNCT" or ps == "CCONJ":
+            return "(end)", None
+        return f"other ({ps})", None
+
+    def pattern_profile(self, lemma, sid=None, group_attr=None, min_freq=2, n_sim=2000):
+        """What follows each use of a lemma, by part of speech of the node: complementation patterns
+        in the style of Hunston & Francis (2000), e.g. N that, N of n, V to-inf, ADJ about n."""
+        lemma = lemma.strip()
+        if not lemma:
+            raise ValueError("Type a lemma")
+        node_q = f'[lemma=="{lemma.replace(chr(34), "")}"%c]'
+        s, e = self.hits(node_q, sid)
+        if not len(s):
+            raise ValueError(f"No occurrence of the lemma {lemma}")
+        pos_lex = self._lex["pos"]
+        P_ = self._cols["pos"]
+        de = self.doc_starts[1:][self.doc_id[s]]
+        labels, cqls = [], {}
+        for a, b, end in zip(s.tolist(), e.tolist(), de.tolist()):
+            npos = self.NODE_POS.get(pos_lex[P_[a]], pos_lex[P_[a]])
+            lab, q = self._pattern_of(b, end, self.sent[a])
+            full = f"{npos} {lab}"
+            labels.append(full)
+            if full not in cqls:
+                pos_list = [k for k, v in self.NODE_POS.items() if v == npos] or [pos_lex[P_[a]]]
+                node = f'[lemma=="{lemma}"%c & pos="{"|".join(pos_list)}"]'
+                cqls[full] = f"{node} {q} within s" if q else None
+        labels = np.array(labels)
+        node_pos = np.array([x.split(" ", 1)[0] for x in labels])
+        uniq, cnt = np.unique(labels, return_counts=True)
+        tot_pos = {p: int((node_pos == p).sum()) for p in set(node_pos.tolist())}
+        size = self.size(sid)
+        rows = []
+        for lab, c in sorted(zip(uniq.tolist(), cnt.tolist()), key=lambda x: (-tot_pos[x[0].split(" ", 1)[0]], x[0].split(" ", 1)[0], -x[1])):
+            if c < min_freq:
+                continue
+            npos = lab.split(" ", 1)[0]
+            rows.append({"pattern": lab, "node_pos": npos, "n": int(c), "pct_pos": c / tot_pos[npos],
+                         "pct_all": c / len(labels), "pm": c / size * 1e6 if size else 0, "cql": cqls.get(lab)})
+        out = {"lemma": lemma, "total": int(len(labels)), "by_pos": tot_pos, "rows": rows, "size": size}
+        if group_attr:
+            dm = self.doc_mask(sid)
+            grp = self._doc_groups(dm, group_attr, None, max_groups=40)
+            gi = np.full(self.n_docs, -1)
+            for k, (_, m) in enumerate(grp):
+                gi[m] = k
+            g = gi[self.doc_id[s]]
+            keep_lab = [r["pattern"] for r in rows]
+            li = {l: k for k, l in enumerate(keep_lab)}
+            x = np.array([li.get(l, -1) for l in labels])
+            ok = (g >= 0) & (x >= 0)
+            ct = stats.crosstab(g[ok], x[ok], len(grp), len(keep_lab), n_sim=n_sim if ok.sum() <= 20000 else 0)
+            tbl = np.array(ct["table"], float)
+            gsize = [int(self.doc_len[m].sum()) for _, m in grp]
+            for k, r in enumerate(rows):
+                r["groups"] = [{"n": int(tbl[gk, k]), "pct": float(tbl[gk, k] / tbl[gk].sum()) if tbl[gk].sum() else None,
+                                "pm": float(tbl[gk, k] / gsize[gk] * 1e6) if gsize[gk] else None,
+                                "res": (ct.get("adj_residuals") or [[None] * len(rows)] * len(grp))[gk][k]} for gk in range(len(grp))]
+            out["groups"] = [{"label": l, "n": int(tbl[k].sum()), "size": gsize[k]} for k, (l, _) in enumerate(grp)]
+            out["test"] = {k: ct.get(k) for k in ("chi2", "df", "p", "p_sim", "cramers_v", "small_expected", "cells", "n")}
+            out["group_attr"] = group_attr
+        return out
+
+    SHELL_PATTERNS = [
+        ("N-cl (that)", "N-cl", 'NODE [lc="that" & tag="IN|WDT"]', "the fear that …"),
+        ("N-cl (to)", "N-cl", 'NODE [lc="to"] [tag="VB"]', "the decision to …"),
+        ("N-cl (wh)", "N-cl", 'NODE [lc="whether|if|why|how|what|when|where|who"]', "the question whether …"),
+        ("N-be-cl", "N-be-cl", 'NODE [lemma="be"] [pos="ADV|PART"]{0,2} [lc="that|to|whether|why|how|what|when|where"]',
+         "the fear is that …"),
+        ("th-N", "th-N", '[lc="this|that|these|those|such" & tag!="IN|WDT"] [pos="ADJ|ADV"]{0,2} NODE', "this fear …"),
+        ("th-be-N", "th-be-N", '[lc="this|that|these|those|it" & tag!="IN|WDT"] [lemma="be"] [pos="ADV|PART"]{0,2} '
+         '[pos="DET|PRON" & lc!="no"]? [pos="ADJ|ADV"]{0,2} NODE', "this is the fear …"),
+    ]
+
+    def shell_patterns(self, nouns, sid=None, group_attr=None):
+        """Schmid's (2000) lexico-grammatical patterns of shell nouns, for each noun lemma."""
+        nouns = [n.strip().replace('"', "") for n in nouns if n.strip()]
+        if not nouns:
+            raise ValueError("Type one or more noun lemmas")
+        dm = self.doc_mask(sid)
+        grp = self._doc_groups(dm, group_attr, None, max_groups=40) if group_attr else []
+        gi = np.full(self.n_docs, -1)
+        for k, (_, m) in enumerate(grp):
+            gi[m] = k
+        gsize = [int(self.doc_len[m].sum()) for _, m in grp]
+        size = self.size(sid)
+        rows = []
+        for noun in nouns:
+            node = f'[lemma=="{noun}"%c & pos="NOUN"]'
+            s_all, _ = self.hits(node, sid)
+            nall = int(len(s_all))
+            g_all = np.bincount(gi[self.doc_id[s_all]][gi[self.doc_id[s_all]] >= 0], minlength=len(grp)) if grp else []
+            for label, family, tmpl, example in self.SHELL_PATTERNS:
+                cql = tmpl.replace("NODE", node) + " within s"
+                s, _ = self.hits(cql, sid)
+                r = {"noun": noun, "pattern": label, "family": family, "example": example, "cql": cql, "n": int(len(s)),
+                     "noun_total": nall, "pct_noun": len(s) / nall if nall else None,
+                     "pm": len(s) / size * 1e6 if size else 0, "docs": int(len(np.unique(self.doc_id[s]))) if len(s) else 0}
+                if grp:
+                    gg = gi[self.doc_id[s]]
+                    cnt = np.bincount(gg[gg >= 0], minlength=len(grp))
+                    r["groups"] = [{"n": int(cnt[k]), "pm": float(cnt[k] / gsize[k] * 1e6) if gsize[k] else None,
+                                    "pct_noun": float(cnt[k] / g_all[k]) if g_all[k] else None} for k in range(len(grp))]
+                rows.append(r)
+        out = {"rows": rows, "size": size, "nouns": nouns}
+        if grp:
+            out["groups"] = [{"label": l, "size": gsize[k]} for k, (l, _) in enumerate(grp)]
+            out["group_attr"] = group_attr
+        return out
+
+    # ------------------------------------------------------------------ distributional thesaurus
+    POS_CLASS = {"NOUN": 0, "PROPN": 0, "VERB": 1, "ADJ": 2, "ADV": 3}
+    POS_LABEL = ["N", "V", "ADJ", "ADV"]
+
+    def _lemma_lc(self):
+        if not hasattr(self, "_llc"):
+            lex = self._lex["lemma"]
+            low = [x.lower() for x in lex]
+            names, inv = np.unique(np.array(low, dtype=object), return_inverse=True)
+            self._llc = (np.asarray(inv, np.int64).ravel(), [str(x) for x in names])
+            ptab = np.full(len(self._lex["pos"]), -1, np.int64)
+            for i, p in enumerate(self._lex["pos"]):
+                ptab[i] = self.POS_CLASS.get(p, -1)
+            self._pclass = ptab[self._cols["pos"]]
+        return self._llc
+
+    def _dist_model(self, dm, window, min_freq, max_ctx=20000):
+        key = ("dist", hash(dm.tobytes()), window, min_freq)
+        with self.lock:
+            hit = self._dist_cache.get(key)
+        if hit is not None:
+            return hit
+        from scipy import sparse
+        lmap, names = self._lemma_lc()
+        keep = dm[self.doc_id] & (self._pclass >= 0) & self.is_alpha
+        lc_ids = lmap[self._cols["lemma"][keep]]
+        pcl = self._pclass[keep]
+        sent = self.sent[keep]
+        item = lc_ids * 4 + pcl
+        n_tok = len(item)
+        if n_tok < 100:
+            raise ValueError("Too few content words in this selection")
+        ui, ic = np.unique(item, return_counts=True)
+        cand = ui[ic >= min_freq]
+        uc, cc = np.unique(lc_ids, return_counts=True)
+        ok = cc >= min_freq
+        uc, cc = uc[ok], cc[ok]
+        if len(uc) > max_ctx:
+            top = np.argsort(-cc, kind="stable")[:max_ctx]
+            uc, cc = uc[np.sort(top)], cc[np.sort(top)]
+        it_idx = np.searchsorted(cand, item)
+        it_idx = np.where((it_idx < len(cand)) & (cand[np.minimum(it_idx, len(cand) - 1)] == item), it_idx, -1)
+        cx_idx = np.searchsorted(uc, lc_ids)
+        cx_idx = np.where((cx_idx < len(uc)) & (uc[np.minimum(cx_idx, len(uc) - 1)] == lc_ids), cx_idx, -1)
+        C = sparse.csr_matrix((len(cand), len(uc)), dtype=np.float64)
+        for d in range(1, window + 1):
+            same = sent[d:] == sent[:-d]
+            a_i, b_c = it_idx[:-d], cx_idx[d:]
+            m = same & (a_i >= 0) & (b_c >= 0)
+            b_i, a_c = it_idx[d:], cx_idx[:-d]
+            m2 = same & (b_i >= 0) & (a_c >= 0)
+            rows = np.concatenate([a_i[m], b_i[m2]])
+            cols = np.concatenate([b_c[m], a_c[m2]])
+            C = C + sparse.csr_matrix((np.ones(len(rows)), (rows, cols)), shape=C.shape)
+        C.sum_duplicates()
+        r = np.asarray(C.sum(1)).ravel()
+        col = np.asarray(C.sum(0)).ravel()
+        pa = col ** 0.75
+        pa = pa / pa.sum() if pa.sum() else pa
+        C = C.tocoo()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            pmi = np.log(C.data / (r[C.row] * pa[C.col]))
+        okp = pmi > 0
+        M = sparse.csr_matrix((pmi[okp], (C.row[okp], C.col[okp])), shape=C.shape)
+        norm = np.sqrt(np.asarray(M.multiply(M).sum(1)).ravel())
+        norm[norm == 0] = 1
+        M = sparse.diags(1 / norm) @ M
+        freq = dict(zip(ui.tolist(), ic.tolist()))
+        model = {"M": M.tocsr(), "cand": cand, "ctx": uc, "names": names, "freq": np.array([freq[x] for x in cand]),
+                 "n_tok": int(n_tok)}
+        with self.lock:
+            self._dist_cache.put(key, model)
+        return model
+
+    def _neighbours(self, model, lemma, pos, top):
+        names = model["names"]
+        try:
+            lid = names.index(lemma.lower())
+        except ValueError:
+            lid = -1
+        cand = model["cand"]
+        rows = [k for k in range(4) if pos is None or self.POS_LABEL[k] == pos]
+        best = None
+        for k in rows:
+            j = np.searchsorted(cand, lid * 4 + k)
+            if lid >= 0 and j < len(cand) and cand[j] == lid * 4 + k:
+                if best is None or model["freq"][j] > model["freq"][best]:
+                    best = j
+        if best is None:
+            return None
+        M = model["M"]
+        v = M[best]
+        sims = np.asarray((M @ v.T).todense()).ravel()
+        sims[best] = -1
+        order = np.argsort(-sims, kind="stable")[:top]
+        vt = v.toarray().ravel()
+        out = []
+        for j in order:
+            if sims[j] <= 1e-6:
+                break
+            prod = M[j].multiply(v)
+            prod = prod.tocoo()
+            sh = prod.col[np.argsort(-prod.data)[:6]]
+            key = int(cand[j])
+            out.append({"word": names[key // 4], "pos": self.POS_LABEL[key % 4], "sim": float(sims[j]),
+                        "freq": int(model["freq"][j]), "shared": [names[int(model["ctx"][c])] for c in sh]})
+        tkey = int(cand[best])
+        return {"target": names[tkey // 4], "target_pos": self.POS_LABEL[tkey % 4], "target_freq": int(model["freq"][best]),
+                "rows": out, "n_tok": model["n_tok"], "vocab": int(len(cand)),
+                "top_contexts": [names[int(model["ctx"][c])] for c in np.argsort(-vt)[:10] if vt[c] > 0]}
+
+    def similar_words(self, lemma, pos=None, sid=None, group_attr=None, window=4, min_freq=10, top=30):
+        lemma = lemma.strip()
+        if not lemma:
+            raise ValueError("Type a lemma")
+        dm = self.doc_mask(sid)
+        out = {"lemma": lemma, "window": window, "min_freq": min_freq}
+        if group_attr:
+            res = []
+            for label, m in self._doc_groups(dm, group_attr, None, max_groups=12):
+                r = self._neighbours(self._dist_model(m, window, min_freq), lemma, pos, top)
+                res.append({"label": label, **(r or {"rows": [], "missing": True})})
+            out["groups"] = res
+            out["group_attr"] = group_attr
+        else:
+            r = self._neighbours(self._dist_model(dm, window, min_freq), lemma, pos, top)
+            if r is None:
+                raise ValueError(f"{lemma} is not frequent enough here (min. frequency {min_freq})")
+            out["groups"] = [{"label": self.subcorpus_name(sid), **r}]
+        return out
+
+    # ------------------------------------------------------------------ excluded documents
+    def _load_exclusions(self):
+        data = {}
+        if self.excl_path.exists():
+            try:
+                data = json.loads(self.excl_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                data = {}
+        self._set_excluded(data.get("files", {}))
+        return data.get("files", {})
+
+    def _set_excluded(self, files):
+        idx = {d["file"]: i for i, d in enumerate(self.docs)}
+        m = np.zeros(self.n_docs, bool)
+        for f in files:
+            if f in idx:
+                m[idx[f]] = True
+        self.excluded = m
+
+    def set_exclusions(self, add=None, remove=None, clear=False):
+        """add: {file: reason}; remove: [file]. Excluded documents are left out of every search,
+        count and statistic, including the whole corpus."""
+        known = {d["file"] for d in self.docs}
+        with self.lock:
+            files = {} if clear else dict(self.exclusions)
+            for f, why in (add or {}).items():
+                if f in known:
+                    files[f] = why or ""
+            for f in remove or []:
+                files.pop(f, None)
+            if self.n_docs and len(files) >= self.n_docs:
+                raise ValueError("At least one document must stay in the corpus")
+            self.exclusions = files
+            self._set_excluded(files)
+            tmp = self.excl_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"files": files}, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(self.excl_path)
+            self._tokmask_cache.clear()
+            self._hits_cache.clear()
+            self._freq_cache.clear()
+        return self.list_exclusions()
+
+    def list_exclusions(self):
+        idx = {d["file"]: i for i, d in enumerate(self.docs)}
+        out = []
+        for f, why in self.exclusions.items():
+            i = idx.get(f)
+            out.append({"file": f, "reason": why, "doc": i, "meta": self.docs[i] if i is not None else None,
+                        "tokens": int(self.doc_len[i]) if i is not None else None})
+        return out
+
+    # ------------------------------------------------------------------ duplicates
+    def find_duplicates(self, k=5, min_sim=0.5, max_df=20, min_shared=10):
+        """Exact and near-duplicate documents. Each document becomes the set of its word k-grams
+        (lowercased, punctuation left out); k-grams found in more than max_df documents (formulas
+        such as 'God bless the United States of America') are ignored. For every pair sharing
+        k-grams: Jaccard = shared / union (same text?) and containment = shared / smaller set
+        (one text inside the other?). Pairs with either measure >= min_sim are grouped into
+        clusters (connected components)."""
+        key = (k, min_sim, max_df, min_shared)
+        with self.lock:
+            hit = self._dup_cache.get(key)
+        if hit is not None:
+            return hit
+        keep = ~self.is_punct
+        ids = self._cols["lc"][keep].astype(np.uint64)
+        docs = self.doc_id[keep].astype(np.int64)
+        n_d = np.bincount(docs, minlength=self.n_docs)
+        cs = np.concatenate([[0], np.cumsum(n_d)])
+        M = len(ids)
+        # exact duplicates: hash of the whole word sequence
+        P = np.uint64(1099511628211)
+        with np.errstate(over="ignore"):
+            pw = np.cumprod(np.full(max(M, 1), P, np.uint64))
+            doc_hash = np.zeros(self.n_docs, np.uint64)
+            np.add.at(doc_hash, docs, ids * pw[np.arange(M) - cs[docs]])
+        # k-gram shingles
+        valid = np.arange(M) <= cs[1:][docs] - k
+        h = np.zeros(M, np.uint64)
+        with np.errstate(over="ignore"):
+            for j in range(k):
+                sh = np.zeros(M, np.uint64)
+                sh[:M - j] = ids[j:]
+                h = h * P + sh + np.uint64(j + 1)
+        hv, dv = h[valid], docs[valid]
+        o = np.lexsort((dv, hv))
+        hv, dv = hv[o], dv[o]
+        first = np.r_[True, (hv[1:] != hv[:-1]) | (dv[1:] != dv[:-1])]
+        hv, dv = hv[first], dv[first]                       # unique (shingle, doc)
+        start = np.r_[0, np.flatnonzero(hv[1:] != hv[:-1]) + 1]
+        df = np.diff(np.r_[start, len(hv)])
+        informative = np.repeat(df <= max_df, df)
+        size = np.bincount(dv[informative], minlength=self.n_docs)   # distinct informative k-grams per document
+        keys = []
+        for g in range(2, max_df + 1):
+            st = start[df == g]
+            if not len(st):
+                continue
+            block = dv[st[:, None] + np.arange(g)[None, :]]  # (n_shingles, g) documents
+            for a in range(g):
+                for b in range(a + 1, g):
+                    keys.append(block[:, a] * self.n_docs + block[:, b])
+        pairs = []
+        if keys:
+            allk = np.concatenate(keys)
+            uk, cnt = np.unique(allk, return_counts=True)
+            sel = cnt >= min_shared
+            uk, cnt = uk[sel], cnt[sel]
+            a, b = uk // self.n_docs, uk % self.n_docs
+            sa, sb = size[a], size[b]
+            jac = cnt / (sa + sb - cnt)
+            con = cnt / np.minimum(sa, sb)
+            ok = (jac >= min_sim) | (con >= min_sim)
+            for x, y, c, j, cn in zip(a[ok], b[ok], cnt[ok], jac[ok], con[ok]):
+                pairs.append({"a": int(x), "b": int(y), "shared": int(c), "jaccard": float(j), "containment": float(cn),
+                              "exact": bool(doc_hash[x] == doc_hash[y] and n_d[x] == n_d[y])})
+        # exact duplicates that the k-gram step may miss (short texts, very many copies)
+        seen = {(p["a"], p["b"]) for p in pairs}
+        order = np.lexsort((np.arange(self.n_docs), n_d, doc_hash))
+        for i in range(1, len(order)):
+            x, y = int(order[i - 1]), int(order[i])
+            if doc_hash[x] == doc_hash[y] and n_d[x] == n_d[y] and n_d[x] > 0:
+                a_, b_ = min(x, y), max(x, y)
+                if (a_, b_) not in seen:
+                    pairs.append({"a": a_, "b": b_, "shared": int(size[a_]), "jaccard": 1.0, "containment": 1.0, "exact": True})
+                    seen.add((a_, b_))
+        # clusters
+        parent = list(range(self.n_docs))
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for p in pairs:
+            ra, rb = find(p["a"]), find(p["b"])
+            if ra != rb:
+                parent[rb] = ra
+        groups: dict[int, list] = {}
+        for p in pairs:
+            groups.setdefault(find(p["a"]), []).append(p)
+        clusters = []
+        for root, ps in groups.items():
+            members = sorted({p["a"] for p in ps} | {p["b"] for p in ps})
+            # keep the longest text; on ties, the shortest file name (so "x.txt" beats "x-1.txt")
+            keeper = max(members, key=lambda d: (int(n_d[d]), -len(self.docs[d]["file"]), -d))
+            sim_to_keeper = {}
+            for p in ps:
+                for x, y in ((p["a"], p["b"]), (p["b"], p["a"])):
+                    if y == keeper:
+                        sim_to_keeper[x] = p
+            docs_out = []
+            for d in members:
+                p = sim_to_keeper.get(d)
+                same = bool(p and (p["exact"] or p["jaccard"] >= 0.9))
+                docs_out.append({"doc": d, "file": self.docs[d]["file"], "meta": self.docs[d], "words": int(n_d[d]),
+                                 "start": int(self.doc_starts[d]), "keeper": d == keeper,
+                                 "jaccard": p["jaccard"] if p else None, "containment": p["containment"] if p else None,
+                                 "exact": p["exact"] if p else False, "suggest_exclude": d != keeper and same,
+                                 "excluded": bool(self.excluded[d])})
+            best = max(ps, key=lambda p: p["jaccard"])
+            kind = "exact" if all(p["exact"] for p in ps) else "near" if best["jaccard"] >= 0.9 else "overlap"
+            clusters.append({"kind": kind, "docs": docs_out, "pairs": ps, "max_jaccard": best["jaccard"],
+                             "max_containment": max(p["containment"] for p in ps)})
+        rank = {"exact": 0, "near": 1, "overlap": 2}
+        clusters.sort(key=lambda c: (rank[c["kind"]], -c["max_jaccard"], -c["max_containment"]))
+        res = {"clusters": clusters, "k": k, "min_sim": min_sim, "max_df": max_df,
+               "n_pairs": len(pairs), "docs_involved": int(sum(len(c["docs"]) for c in clusters)),
+               "by_kind": {kd: sum(1 for c in clusters if c["kind"] == kd) for kd in rank}}
+        with self.lock:
+            self._dup_cache.put(key, res)
+        return res
+
+    # ------------------------------------------------------------------ subcorpora
+    def _load_subcorpora(self):
+        if self.subc_path.exists():
+            try:
+                return json.loads(self.subc_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                pass
+        return []
+
+    def _save_subcorpora(self):
+        tmp = self.subc_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.subcorpora, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.subc_path)
+
+    def list_subcorpora(self):
+        out = []
+        for s in self.subcorpora:
+            dm = self.doc_mask(s["id"])
+            out.append({**s, "docs": int(dm.sum()), "tokens": int(self.doc_len[dm].sum())})
+        return out
+
+    def save_subcorpus(self, name, filters, ranges, sid=None):
+        name = (name or "").strip()
+        if not name:
+            raise ValueError("A subcorpus needs a name")
+        entry = {"id": sid or uuid.uuid4().hex[:8], "name": name,
+                 "filters": {k: list(v) for k, v in (filters or {}).items() if v},
+                 "ranges": {k: v for k, v in (ranges or {}).items() if v and any(x not in (None, "") for x in v)}}
+        with self.lock:
+            self.subcorpora = [s for s in self.subcorpora if s["id"] != entry["id"]]
+            self.subcorpora.append(entry)
+            self._save_subcorpora()
+            self._tokmask_cache.clear()
+            self._hits_cache.clear()
+            self._freq_cache.clear()
+        if not self.doc_mask(entry["id"]).any():
+            raise ValueError("Saved, but this subcorpus contains no documents")
+        return entry
+
+    def delete_subcorpus(self, sid):
+        with self.lock:
+            self.subcorpora = [s for s in self.subcorpora if s["id"] != sid]
+            self._save_subcorpora()
+            self._tokmask_cache.clear()
+            self._hits_cache.clear()
+            self._freq_cache.clear()
+
+    def subcorpus_name(self, sid):
+        if not sid or sid == "all":
+            return "Whole corpus"
+        for s in self.subcorpora:
+            if s["id"] == sid:
+                return s["name"]
+        raise ValueError(f"Unknown subcorpus {sid}")
+
+    def doc_mask(self, sid, extra_filters: dict | None = None) -> np.ndarray:
+        m = ~self.excluded
+        if sid and sid != "all":
+            sc = next((s for s in self.subcorpora if s["id"] == sid), None)
+            if sc is None:
+                raise ValueError(f"Unknown subcorpus {sid}")
+            for k, vals in sc.get("filters", {}).items():
+                vs = set(map(str, vals))
+                m &= np.array([str(d.get(k, "")) in vs for d in self.docs])
+            for k, (lo, hi) in sc.get("ranges", {}).items():
+                nums = np.array([_num(d.get(k)) if _num(d.get(k)) is not None else np.nan for d in self.docs])
+                if lo not in (None, ""):
+                    m &= nums >= float(lo)
+                if hi not in (None, ""):
+                    m &= nums <= float(hi)
+        for k, rx in (extra_filters or {}).items():
+            try:
+                r = re.compile(rx)
+            except re.error as ex:
+                raise CQLError(f"Invalid regex in <doc {k}=...>: {ex}") from None
+            m &= np.array([r.fullmatch(str(d.get(k, ""))) is not None for d in self.docs])
+        return m
+
+    def token_mask(self, sid) -> np.ndarray:
+        key = sid or "all"
+        with self.lock:
+            tm = self._tokmask_cache.get(key)
+            if tm is None:
+                tm = self.doc_mask(sid)[self.doc_id]
+                self._tokmask_cache.put(key, tm)
+        return tm
+
+    def positions(self, doc_mask: np.ndarray) -> np.ndarray:
+        if doc_mask.all():
+            return np.arange(self.N, dtype=np.int64)
+        idx = np.flatnonzero(doc_mask)
+        return np.concatenate([np.arange(self.doc_starts[i], self.doc_starts[i + 1]) for i in idx]) \
+            if len(idx) else np.zeros(0, np.int64)
+
+    def size(self, sid) -> int:
+        return int(self.doc_len[self.doc_mask(sid)].sum())
+
+    # ------------------------------------------------------------------ queries
+    def hits(self, cql: str, sid=None, default_attr="word"):
+        key = (cql.strip(), sid or "all", default_attr)
+        with self.lock:
+            cached = self._hits_cache.get(key)
+        if cached is not None:
+            return cached
+        q = parse(cql, set(self.attrs), default_attr)
+        dm = self.doc_mask(sid, q.doc_filters)
+        s, e = self.matcher.run(q, self.positions(dm))
+        res = (s, e)
+        with self.lock:
+            self._hits_cache.put(key, res)
+        return res
+
+    def query_doc_mask(self, cql, sid=None, default_attr="word"):
+        """Documents searched by a query: the subcorpus plus any `within <doc .../>` clause."""
+        return self.doc_mask(sid, parse(cql, set(self.attrs), default_attr).doc_filters)
+
+    @staticmethod
+    def build_cql(text: str, qtype: str = "simple", match_case: bool = False) -> str:
+        """Sketch Engine-style query types -> CQL."""
+        text = (text or "").strip()
+        if qtype == "cql":
+            return text
+        if not text:
+            raise CQLError("Empty query")
+        if qtype == "simple":
+            # as in Sketch Engine: each word matches its form OR its lemma
+            return Corpus.simple_to_cql(text, "word" if match_case else "lc", with_lemma=True, match_case=match_case)
+        flag = "" if match_case else "%c"
+        esc = lambda w: re.escape(w).replace('"', '\\"')
+        words = text.split()
+        if qtype == "lemma":
+            return " ".join(f'[lemma="{esc(w)}"{flag}]' for w in words)
+        if qtype in ("phrase", "word"):
+            return " ".join(f'[word="{esc(w)}"{flag}]' for w in words)
+        if qtype == "character":
+            return f'[word=".*{esc(text)}.*"{flag}]'
+        raise CQLError(f"Unknown query type {qtype}")
+
+    @staticmethod
+    def simple_to_cql(text: str, attr="lc", with_lemma=False, match_case=False) -> str:
+        parts = []
+        for w in text.split():
+            rx = "".join(".*" if ch == "*" else "." if ch == "?" else re.escape(ch) for ch in w)
+            if attr == "lc":
+                rx = rx.lower()
+            rx = rx.replace(chr(34), chr(92) + chr(34))
+            if with_lemma:
+                parts.append(f'[{attr}="{rx}" | lemma="{rx}"{"" if match_case else "%c"}]')
+            else:
+                parts.append(f'[{attr}="{rx}"]')
+        if not parts:
+            raise CQLError("Empty query")
+        return " ".join(parts)
+
+    def _apply_filter(self, s, e, flt):
+        """Positive/negative context filter: flt = dict(attr, value, left, right, mode)."""
+        if not flt or not flt.get("value"):
+            return s, e
+        attr = flt.get("attr", "lemma")
+        try:
+            rx = re.compile(flt["value"], re.IGNORECASE if flt.get("icase") else 0)
+        except re.error as ex:
+            raise CQLError(f"Invalid filter regex: {ex}") from None
+        lex = self._lex[attr]
+        tab = np.fromiter((rx.fullmatch(x) is not None for x in lex), bool, len(lex))
+        col = self._cols[attr]
+        found = np.zeros(len(s), bool)
+        offsets = [(-k, s) for k in range(1, int(flt.get("left", 5)) + 1)] + \
+                  [(k - 1, e) for k in range(1, int(flt.get("right", 5)) + 1)]
+        if flt.get("include_node"):
+            for k in range(int((e - s).max()) if len(s) else 0):
+                p = s + k
+                ok = p < e
+                found[ok] |= tab[col[p[ok]]]
+        for off, base in offsets:
+            p = base + off
+            ok = (p >= 0) & (p < self.N)
+            ok[ok] &= self.doc_id[p[ok]] == self.doc_id[s[ok]]
+            found[ok] |= tab[col[p[ok]]]
+        keep = found if flt.get("mode", "pos") == "pos" else ~found
+        return s[keep], e[keep]
+
+    def sample_order(self, s, seed, max_per_doc=0):
+        """Seeded random order of the hits; with max_per_doc, a hit is dropped once its document has
+        that many earlier hits in this order. The first n of this order are the sample, so a larger n
+        keeps the lines of a smaller one. Coding projects use the same order."""
+        rng = np.random.default_rng(int(seed))
+        perm = rng.permutation(len(s))
+        if max_per_doc and max_per_doc > 0 and len(s):
+            d = self.doc_id[s[perm]]
+            o = np.argsort(d, kind="stable")
+            ds = d[o]
+            first = np.r_[0, np.flatnonzero(ds[1:] != ds[:-1]) + 1]
+            rank = np.arange(len(ds)) - np.repeat(first, np.diff(np.r_[first, len(ds)]))
+            r = np.empty(len(ds), np.int64)
+            r[o] = rank
+            perm = perm[r < max_per_doc]
+        return perm
+
+    def _apply_sample(self, s, e, sample):
+        if not sample:
+            return s, e
+        n = int(sample.get("n") or 0)
+        order = self.sample_order(s, int(sample.get("seed") or 0), int(sample.get("per_doc") or 0))
+        pick = np.sort(order[:n] if n > 0 else order)
+        return s[pick], e[pick]
+
+    def _sort(self, s, e, sort, attr):
+        n = len(s)
+        if sort in (None, "", "none") or n < 2:
+            return np.arange(n)
+        if sort == "random":
+            return np.random.default_rng(12345).permutation(n)
+        rank = self.rank(attr)
+        col = self._cols[attr]
+
+        def key_at(p, base):
+            ok = (p >= 0) & (p < self.N)
+            out = np.full(len(p), -1, np.int64)
+            ok[ok] &= self.doc_id[p[ok]] == self.doc_id[base[ok]]
+            out[ok] = rank[col[p[ok]]]
+            return out
+
+        if sort == "node":
+            keys = [key_at(s, s), key_at(s + 1, s), key_at(e, s)]
+        elif sort.startswith("left"):
+            k = int(sort[4:] or 1)
+            keys = [key_at(s - k - i, s) for i in range(3)] + [key_at(s, s)]
+        elif sort.startswith("right"):
+            k = int(sort[5:] or 1)
+            keys = [key_at(e - 1 + k + i, s) for i in range(3)] + [key_at(s, s)]
+        else:
+            raise ValueError(f"Unknown sort {sort}")
+        return np.lexsort(tuple(reversed(keys)))
+
+    def _tokens(self, a, b, attrs=("word", "lemma", "tag", "pos")):
+        a, b = int(a), int(b)
+        cols = [self._cols[x][a:b] for x in attrs]
+        lexs = [self._lex[x] for x in attrs]
+        ws = self.ws[a:b]
+        return [[lexs[j][int(cols[j][i])] for j in range(len(attrs))] + [int(ws[i])] for i in range(b - a)]
+
+    def doc_label(self, d):
+        meta = self.docs[d]
+        return {k: v for k, v in meta.items()}
+
+    def kwic(self, cql, sid=None, default_attr="word", page=1, page_size=50, sort="none",
+             sort_attr="lc", ctx=8, flt=None, view="kwic", unit="tokens", sample=None):
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        all_hits = len(s)
+        all_docs = int(len(np.unique(self.doc_id[s]))) if all_hits else 0
+        s, e = self._apply_sample(s, e, sample)
+        order = self._sort(s, e, sort, sort_attr)
+        total = len(s)
+        size = int(self.udoc(unit)[self.query_doc_mask(cql, sid, default_attr)].sum())
+        page = max(1, int(page))
+        page_size = max(1, min(int(page_size), 500))
+        sel = order[(page - 1) * page_size: page * page_size]
+        lines = []
+        for i in sel:
+            a, b = int(s[i]), int(e[i])
+            d = int(self.doc_id[a])
+            ds, de = self.doc_starts[d], self.doc_starts[d + 1]
+            if view == "sentence":
+                ls = int(np.searchsorted(self.sent, self.sent[a], "left"))
+                re_ = int(np.searchsorted(self.sent, self.sent[b - 1], "right"))
+                lo, hi = max(ds, ls), min(de, re_)
+            else:
+                lo, hi = max(ds, a - ctx), min(de, b + ctx)
+            lines.append({
+                "id": int(i), "start": a, "end": b, "doc": d, "meta": self.doc_label(d),
+                "left": self._tokens(lo, a),
+                "node": self._tokens(a, b),
+                "right": self._tokens(b, hi),
+            })
+        return {"total": total, "pm": all_hits / size * 1e6 if size else 0.0, "size": size,
+                "page": page, "page_size": page_size, "lines": lines,
+                "docs_with_hits": int(len(np.unique(self.doc_id[s]))) if total else 0,
+                "all_hits": all_hits, "all_docs": all_docs, "sample": sample or None}
+
+    def kwic_all(self, cql, sid=None, default_attr="word", sort="none", sort_attr="lc", ctx=8,
+                 flt=None, limit=200_000, sample=None):
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        s, e = self._apply_sample(s, e, sample)
+        order = self._sort(s, e, sort, sort_attr)[:limit]
+        lw, ws = self._lex["word"], self.ws
+        wcol = self._cols["word"]
+
+        def text(a, b):
+            out = []
+            for p in range(a, b):
+                out.append(lw[wcol[p]])
+                if p < b - 1 and ws[p]:
+                    out.append(" ")
+            return "".join(out)
+
+        for i in order:
+            a, b = int(s[i]), int(e[i])
+            d = int(self.doc_id[a])
+            ds, de = int(self.doc_starts[d]), int(self.doc_starts[d + 1])
+            yield d, a, text(max(ds, a - ctx), a), text(a, b), text(b, min(de, b + ctx))
+
+    def context(self, start, end, width=120):
+        start, end = int(start), int(end)
+        d = int(self.doc_id[start])
+        ds, de = int(self.doc_starts[d]), int(self.doc_starts[d + 1])
+        a, b = max(ds, start - width), min(de, end + width)
+        return {"doc": d, "meta": self.doc_label(d), "start": start, "end": end,
+                "tokens": self._tokens(a, b), "offset": a,
+                "at_doc_start": a == ds, "at_doc_end": b == de}
+
+    # ------------------------------------------------------------------ ARF
+    def _unit_rank(self, doc_mask, unit):
+        """Position of every token in the text made of the selected documents and counting unit
+        (tokens outside it get the position of the previous kept token), and that text's length."""
+        keep = doc_mask[self.doc_id]
+        um = self.unit_masks[unit]
+        if um is not None:
+            keep = keep & um
+        r = np.cumsum(keep, dtype=np.int64) - 1
+        return np.maximum(r, 0), int(r[-1] + 1) if len(r) else 0
+
+    def arf_of(self, starts, doc_mask, unit, groups=None):
+        rank, n = self._unit_rank(doc_mask, unit)
+        g = np.zeros(len(starts), np.int64) if groups is None else np.asarray(groups)
+        return stats.arf_grouped(g, rank[starts], n)
+
+    # ------------------------------------------------------------------ frequency
+    def frequency(self, cql, sid=None, default_attr="word", by="doc_attr", attr=None, flt=None, limit=1000,
+                  unit="tokens"):
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        dm = self.query_doc_mask(cql, sid, default_attr)
+        ud = self.udoc(unit)
+        size = int(ud[dm].sum())
+        hits_per_doc = np.bincount(self.doc_id[s], minlength=self.n_docs)
+        disp = stats.dispersion(hits_per_doc[dm], ud[dm])
+        summary = {"total": int(len(s)), "size": size, "pm": len(s) / size * 1e6 if size else 0,
+                   "dispersion": disp}
+        if len(s):
+            _, _, arf = self.arf_of(s, dm, unit)
+            summary["arf"] = float(arf[0])
+        rows, gof = [], None
+        if by == "doc_attr":
+            a = attr or (self._doc_attrs[0]["name"] if self._doc_attrs else None)
+            if a is None:
+                raise ValueError("This corpus has no document metadata")
+            numeric = next((x["numeric"] for x in self._doc_attrs if x["name"] == a), False)
+            cats: dict[str, list] = {}
+            for i in np.flatnonzero(dm):
+                v = str(self.docs[i].get(a, ""))
+                c = cats.setdefault(v, [0, 0, 0, 0])
+                c[0] += int(hits_per_doc[i])
+                c[1] += int(ud[i])
+                c[2] += 1
+                c[3] += int(hits_per_doc[i] > 0)
+            keys = sorted(cats, key=lambda v: (_num(v) if numeric and _num(v) is not None else 0, v))
+            for k in keys:
+                h, sz, nd, nh = cats[k]
+                rows.append({"value": k or "(none)", "hits": h, "size": sz, "pm": h / sz * 1e6 if sz else 0,
+                             "docs": nd, "docs_with_hits": nh})
+            gof = stats.goodness_of_fit([r["hits"] for r in rows], [r["size"] for r in rows])
+            if gof:
+                for r, ex, res in zip([r for r in rows if r["size"] > 0], gof["expected"], gof["residuals"]):
+                    r["expected"] = ex
+                    r["residual"] = res
+        elif by == "doc":
+            idx = np.flatnonzero(dm)
+            order = idx[np.argsort(-hits_per_doc[idx], kind="stable")]
+            for i in order[:limit]:
+                if hits_per_doc[i] == 0:
+                    break
+                rows.append({"value": self.docs[i]["file"], "doc": int(i), "meta": self.docs[i],
+                             "hits": int(hits_per_doc[i]), "size": int(ud[i]),
+                             "pm": hits_per_doc[i] / ud[i] * 1e6 if ud[i] else 0.0})
+        elif by == "node":
+            a = attr or "lc"
+            col = self._cols[a]
+            lex = self._lex[a]
+            if not len(s):
+                pass
+            elif (e - s).max() == 1:
+                cnt = np.bincount(col[s], minlength=len(lex))
+                ids = np.flatnonzero(cnt)
+                ids = ids[np.argsort(-cnt[ids], kind="stable")][:limit]
+                gid, _, arf = self.arf_of(s, dm, unit, col[s])
+                arf_of = dict(zip(gid.tolist(), arf.tolist()))
+                rows = [{"value": lex[i], "hits": int(cnt[i]), "arf": arf_of.get(int(i))} for i in ids]
+            else:
+                L = int(min((e - s).max(), 30))
+                mat = np.full((len(s), L), -1, np.int64)
+                for k in range(L):
+                    p = s + k
+                    ok = p < e
+                    mat[ok, k] = col[p[ok]]
+                uniq, inv, cnt = np.unique(mat, axis=0, return_inverse=True, return_counts=True)
+                inv = np.asarray(inv).ravel()
+                order = np.argsort(-cnt, kind="stable")[:limit]
+                gid, _, arf = self.arf_of(s, dm, unit, inv)
+                arf_of = dict(zip(gid.tolist(), arf.tolist()))
+                rows = [{"value": " ".join(lex[int(x)] for x in uniq[i] if x >= 0), "hits": int(cnt[i]),
+                         "arf": arf_of.get(int(i))} for i in order]
+            for r in rows:
+                r["pct"] = r["hits"] / len(s) * 100 if len(s) else 0
+        else:
+            raise ValueError(f"Unknown frequency type {by}")
+        return {"summary": summary, "rows": rows, "gof": gof, "by": by, "attr": attr}
+
+    # ------------------------------------------------------------------ collocations
+    def _freqs(self, sid, attr, unit="tokens"):
+        key = (sid or "all", attr, unit)
+        with self.lock:
+            f = self._freq_cache.get(key)
+        if f is None:
+            m = self.token_mask(sid).copy()
+            um = self.unit_masks[unit]
+            if um is not None:
+                m &= um
+            f = np.bincount(self._cols[attr][m], minlength=len(self._lex[attr]))
+            with self.lock:
+                self._freq_cache.put(key, f)
+        return f
+
+    def collocations(self, cql, sid=None, default_attr="word", attr="lemma", left=5, right=5,
+                     within_s=True, exclude_punct=True, min_fab=3, min_fb=3, sort="logdice",
+                     limit=200, flt=None, unit="tokens"):
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        col = self._cols[attr]
+        V = len(self._lex[attr])
+        f_a = len(s)
+        n = int(self.udoc(unit)[self.doc_mask(sid)].sum())
+        if f_a == 0:
+            return {"f_a": 0, "n": n, "rows": []}
+        lcount = np.zeros(V, np.int64)
+        rcount = np.zeros(V, np.int64)
+        for side, offsets, base in (("l", range(1, left + 1), s), ("r", range(1, right + 1), e - 1)):
+            for k in offsets:
+                p = base - k if side == "l" else base + k
+                ok = (p >= 0) & (p < self.N)
+                pk = p[ok]
+                sk = s[ok]
+                good = self.doc_id[pk] == self.doc_id[sk]
+                if within_s:
+                    good &= self.sent[pk] == self.sent[sk]
+                if exclude_punct:
+                    good &= ~self.is_punct[pk]
+                cnt = np.bincount(col[pk[good]], minlength=V)
+                if side == "l":
+                    lcount += cnt
+                else:
+                    rcount += cnt
+        f_ab = lcount + rcount
+        f_b = self._freqs(sid, attr, "tokens")
+        cand = np.flatnonzero((f_ab >= max(1, min_fab)) & (f_b >= min_fb))
+        st = stats.association(f_ab[cand], f_a, f_b[cand], n)
+        key = st.get(sort, st["logdice"])
+        order = np.argsort(-np.nan_to_num(key, nan=-np.inf), kind="stable")[:limit]
+        lex = self._lex[attr]
+        rows = []
+        for j in order:
+            i = cand[j]
+            rows.append({"item": lex[i], "f_ab": int(f_ab[i]), "f_b": int(f_b[i]),
+                         "left": int(lcount[i]), "right": int(rcount[i]),
+                         **{k: float(v[j]) for k, v in st.items()}})
+        return {"f_a": int(f_a), "n": n, "rows": rows, "attr": attr}
+
+    # ------------------------------------------------------------------ keywords
+    def reference_lists(self):
+        if not self.ref_dir.exists():
+            return []
+        return sorted(p.name for p in self.ref_dir.iterdir()
+                      if p.suffix.lower() in (".csv", ".tsv", ".txt") and p.is_file())
+
+    def _reference_vector(self, name, attr, lowercase):
+        key = (name, attr, lowercase)
+        hit = self._ref_cache.get(key)
+        if hit is not None:
+            return hit
+        path = self.ref_dir / Path(name).name
+        if not path.exists():
+            raise ValueError(f"Reference list {name} not found in data/reference/")
+        idx = self.lex_index(attr)
+        vec = np.zeros(len(self._lex[attr]), np.int64)
+        total, declared = 0, None
+        for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            parts = [p.strip().strip('"') for p in re.split(r"\t|,(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", line)]
+            if parts[0].lower() in ("#total", "total:", "#size") and len(parts) > 1:
+                declared = int(float(parts[1].replace(" ", "")))
+                continue
+            freq = None
+            for p in reversed(parts[1:]):
+                try:
+                    freq = int(float(p.replace(" ", "")))
+                    break
+                except ValueError:
+                    continue
+            if freq is None or not parts[0]:
+                continue
+            item = parts[0].lower() if lowercase else parts[0]
+            total += freq
+            i = idx.get(item)
+            if i is not None:
+                vec[i] += freq
+        res = (vec, declared or total)
+        self._ref_cache.put(key, res)
+        return res
+
+    def _docfreqs(self, sid, attr, unit="tokens"):
+        """Number of documents of the selection in which each item occurs, and the number of documents."""
+        key = ("df", sid or "all", attr, unit)
+        with self.lock:
+            f = self._freq_cache.get(key)
+        if f is None:
+            m = self.token_mask(sid).copy()
+            um = self.unit_masks[unit]
+            if um is not None:
+                m &= um
+            V = len(self._lex[attr])
+            k = np.unique(self.doc_id[m].astype(np.int64) * V + self._cols[attr][m])
+            f = (np.bincount(k % V, minlength=V), int(self.doc_mask(sid).sum()))
+            with self.lock:
+                self._freq_cache.put(key, f)
+        return f
+
+    def docfreqs_in(self, other: "Corpus", sid, attr, unit):
+        f, n = other._docfreqs(sid, attr, unit)
+        idx = self.lex_index(attr)
+        olex = other.lexicon(attr)
+        nz = np.flatnonzero(f)
+        mine = np.fromiter((idx.get(olex[i], -1) for i in nz), np.int64, len(nz))
+        ok = mine >= 0
+        return np.bincount(mine[ok], weights=f[nz][ok], minlength=len(self._lex[attr])).astype(np.int64), n
+
+    def freqs_in(self, other: "Corpus", sid, attr, unit):
+        """Frequencies of this corpus's `attr` items counted in another corpus (matched by string),
+        and the total size of that corpus (all its items, matched or not)."""
+        key = ("x", other.cid, id(other), sid or "all", attr, unit)
+        with self.lock:
+            hit = self._freq_cache.get(key)
+        if hit is not None:
+            return hit
+        f = other._freqs(sid, attr, unit).astype(np.int64)
+        idx = self.lex_index(attr)
+        olex = other.lexicon(attr)
+        nz = np.flatnonzero(f)
+        mine = np.fromiter((idx.get(olex[i], -1) for i in nz), np.int64, len(nz))
+        ok = mine >= 0
+        vec = np.bincount(mine[ok], weights=f[nz][ok], minlength=len(self._lex[attr])).astype(np.int64)
+        res = (vec, int(f.sum()))
+        with self.lock:
+            self._freq_cache.put(key, res)
+        return res
+
+    def keywords(self, focus=None, ref_type="rest", ref_id=None, ref_list=None, attr="lc",
+                 unit="nopunctnum", min_freq=5, item_regex="", sm_n=1.0,
+                 sort="ll", direction="positive", p_max=0.05, bonferroni=True, limit=500,
+                 ref_lowercase=True, ref_corpus: "Corpus | None" = None, basis="tokens"):
+        if unit not in self.unit_masks:
+            raise ValueError(f"Unknown counting unit {unit}")
+        if basis == "texts":
+            return self._keywords_texts(focus, ref_type, ref_id, attr, unit, min_freq, item_regex, sm_n, sort,
+                                        direction, p_max, bonferroni, limit, ref_corpus)
+        a = self._freqs(focus, attr, unit).astype(np.int64)
+        if ref_type == "rest":
+            if (focus or "all") == "all":
+                raise ValueError("The focus is the whole corpus, so there is no 'rest': choose a subcorpus as focus, "
+                                 "or another subcorpus or a frequency list as reference")
+            b = self._freqs(None, attr, unit).astype(np.int64) - a
+            ref_name = "Rest of corpus"
+            d = int(b.sum())
+        elif ref_type == "subcorpus":
+            if (ref_id or "all") == (focus or "all"):
+                raise ValueError("Focus and reference are the same subcorpus")
+            b = self._freqs(ref_id, attr, unit).astype(np.int64)
+            ref_name = self.subcorpus_name(ref_id)
+            d = int(b.sum())
+        elif ref_type == "corpus":
+            if ref_corpus is None:
+                raise ValueError("Choose a reference corpus")
+            if ref_corpus is self and (ref_id or "all") == (focus or "all"):
+                raise ValueError("Focus and reference are the same")
+            b, d = self.freqs_in(ref_corpus, ref_id, attr, unit)
+            ref_name = ref_corpus.meta.get("name", ref_corpus.cid) + \
+                ("" if (ref_id or "all") == "all" else f" / {ref_corpus.subcorpus_name(ref_id)}")
+        elif ref_type == "list":
+            if not ref_list:
+                raise ValueError("Choose a reference list")
+            b, d = self._reference_vector(ref_list, attr, ref_lowercase)
+            ref_name = ref_list
+        else:
+            raise ValueError(f"Unknown reference type {ref_type}")
+        c = int(a.sum())
+        if c == 0 or d == 0:
+            raise ValueError("Focus or reference corpus is empty")
+        lex = self._lex[attr]
+        cand = (a >= min_freq) | (b >= min_freq)
+        if item_regex:
+            try:
+                rx = re.compile(item_regex)
+            except re.error as ex:
+                raise ValueError(f"Invalid item filter: {ex}") from None
+            cand &= np.fromiter((rx.fullmatch(x) is not None for x in lex), bool, len(lex))
+        idx = np.flatnonzero(cand)
+        st = stats.keyness(a[idx], b[idx], c, d, sm_n)
+        n_tests = max(1, len(idx))
+        alpha = 1.0 if p_max >= 1 else (p_max / n_tests if bonferroni else p_max)
+        pos = (st["ll"] > 0) & (a[idx] >= min_freq)
+        neg = (st["ll"] < 0) & (b[idx] >= min_freq)
+        sig = st["p"] <= alpha
+        sel = {"positive": pos, "negative": neg, "both": pos | neg}[direction] & sig
+        j = np.flatnonzero(sel)
+        key = st.get(sort, st["ll"])[j]
+        if direction == "negative":
+            order = j[np.argsort(key if sort in ("ll", "log_ratio", "pct_diff", "simple_maths") else -key, kind="stable")]
+        elif direction == "both":
+            order = j[np.argsort(-np.abs(key), kind="stable")]
+        else:
+            order = j[np.argsort(-key, kind="stable")]
+        order = order[:limit]
+        rows = [{"item": lex[idx[k]], "focus": int(a[idx[k]]), "ref": int(b[idx[k]]),
+                 **{name: float(v[k]) for name, v in st.items()}} for k in order]
+        if rows:  # ARF of each item in the focus corpus
+            keep = self.token_mask(focus)
+            um = self.unit_masks[unit]
+            if um is not None:
+                keep = keep & um
+            colk = self._cols[attr][keep]
+            ids = idx[order]
+            hit = np.isin(colk, ids)
+            gid, _, arf = stats.arf_grouped(colk[hit], np.flatnonzero(hit), len(colk))
+            arf_of = dict(zip(gid.tolist(), arf.tolist()))
+            for r, i in zip(rows, ids):
+                r["arf_focus"] = arf_of.get(int(i))
+        focus_name = self.subcorpus_name(focus)
+        if ref_type == "corpus":
+            focus_name = self.meta.get("name", self.cid) + ("" if (focus or "all") == "all" else f" / {focus_name}")
+        return {"focus_name": focus_name, "ref_name": ref_name, "focus_size": c,
+                "ref_size": int(d), "n_tests": int(n_tests), "alpha": alpha, "n_significant": int(len(j)),
+                "attr": attr, "rows": rows}
+
+    def _keywords_texts(self, focus, ref_type, ref_id, attr, unit, min_freq, item_regex, sm_n, sort, direction,
+                        p_max, bonferroni, limit, ref_corpus):
+        """Text dispersion keyness (Egbert & Biber 2019): the same keyness statistics, computed on the
+        number of texts (documents) containing each item instead of its number of occurrences."""
+        a, c = self._docfreqs(focus, attr, unit)
+        a = a.astype(np.int64)
+        fa = self._freqs(focus, attr, unit).astype(np.int64)
+        if ref_type == "rest":
+            if (focus or "all") == "all":
+                raise ValueError("The focus is the whole corpus, so there is no 'rest': choose a subcorpus as focus")
+            b_all, n_all = self._docfreqs(None, attr, unit)
+            b, d = b_all.astype(np.int64) - a, n_all - c
+            fb = self._freqs(None, attr, unit).astype(np.int64) - fa
+            ref_name = "Rest of corpus"
+        elif ref_type == "subcorpus":
+            if (ref_id or "all") == (focus or "all"):
+                raise ValueError("Focus and reference are the same subcorpus")
+            b, d = self._docfreqs(ref_id, attr, unit)
+            b = b.astype(np.int64)
+            fb = self._freqs(ref_id, attr, unit).astype(np.int64)
+            ref_name = self.subcorpus_name(ref_id)
+        elif ref_type == "corpus":
+            if ref_corpus is None:
+                raise ValueError("Choose a reference corpus")
+            b, d = self.docfreqs_in(ref_corpus, ref_id, attr, unit)
+            fb, _ = self.freqs_in(ref_corpus, ref_id, attr, unit)
+            ref_name = ref_corpus.meta.get("name", ref_corpus.cid) + \
+                ("" if (ref_id or "all") == "all" else f" / {ref_corpus.subcorpus_name(ref_id)}")
+        else:
+            raise ValueError("Keywords based on texts need a reference made of documents (not a frequency list)")
+        if c == 0 or d == 0:
+            raise ValueError("Focus or reference has no documents")
+        lex = self._lex[attr]
+        cand = (a >= min_freq) | (b >= min_freq)
+        if item_regex:
+            try:
+                rx = re.compile(item_regex)
+            except re.error as ex:
+                raise ValueError(f"Invalid item filter: {ex}") from None
+            cand &= np.fromiter((rx.fullmatch(x) is not None for x in lex), bool, len(lex))
+        idx = np.flatnonzero(cand)
+        st = stats.keyness(a[idx], b[idx], c, d, sm_n)
+        n_tests = max(1, len(idx))
+        alpha = 1.0 if p_max >= 1 else (p_max / n_tests if bonferroni else p_max)
+        pos = (st["ll"] > 0) & (a[idx] >= min_freq)
+        neg = (st["ll"] < 0) & (b[idx] >= min_freq)
+        sig = st["p"] <= alpha
+        sel = {"positive": pos, "negative": neg, "both": pos | neg}[direction] & sig
+        j = np.flatnonzero(sel)
+        key = st.get(sort, st["ll"])[j]
+        if direction == "negative":
+            order = j[np.argsort(key if sort in ("ll", "log_ratio", "pct_diff", "simple_maths") else -key, kind="stable")]
+        elif direction == "both":
+            order = j[np.argsort(-np.abs(key), kind="stable")]
+        else:
+            order = j[np.argsort(-key, kind="stable")]
+        order = order[:limit]
+        rows = [{"item": lex[idx[k]], "focus": int(a[idx[k]]), "ref": int(b[idx[k]]),
+                 "focus_tokens": int(fa[idx[k]]), "ref_tokens": int(fb[idx[k]]),
+                 "pct_focus": a[idx[k]] / c * 100, "pct_ref": b[idx[k]] / d * 100,
+                 **{name: float(v[k]) for name, v in st.items()}} for k in order]
+        focus_name = self.subcorpus_name(focus)
+        if ref_type == "corpus":
+            focus_name = self.meta.get("name", self.cid) + ("" if (focus or "all") == "all" else f" / {focus_name}")
+        return {"focus_name": focus_name, "ref_name": ref_name, "focus_size": int(c), "ref_size": int(d),
+                "n_tests": int(n_tests), "alpha": alpha, "n_significant": int(len(j)), "attr": attr, "rows": rows,
+                "basis": "texts"}
+
+    # ------------------------------------------------------------------ group comparisons
+    def compare(self, cql, sid=None, default_attr="word", flt=None, unit="tokens", group_attr=None,
+                group_subcorpora=None, min_size=0, n_boot=2000, seed=12345):
+        """Compare the frequency of a query between groups of documents, at corpus level
+        (log-likelihood, Log Ratio with CI) and at text level (per-document relative frequencies:
+        Kruskal-Wallis, Mann-Whitney U, Welch's t, bootstrap over texts)."""
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        base = self.query_doc_mask(cql, sid, default_attr)
+        ud = self.udoc(unit)
+        hits_doc = np.bincount(self.doc_id[s], minlength=self.n_docs)
+        usable = base & (ud >= max(1, int(min_size)))
+        excluded = int((base & ~usable).sum())
+
+        groups = []  # (label, doc mask)
+        if group_subcorpora:
+            for g in group_subcorpora:
+                groups.append((self.subcorpus_name(g), self.doc_mask(g)))
+        else:
+            attr = group_attr or next((a["name"] for a in self._doc_attrs if a["values"] and a["name"] != "date"), None)
+            meta = next((a for a in self._doc_attrs if a["name"] == attr), None)
+            if meta is None:
+                raise ValueError("Choose a metadata attribute to group documents by")
+            vals = [str(v) for v in (meta["values"] or [])]
+            present = sorted({str(self.docs[i].get(attr, "")) for i in np.flatnonzero(usable)},
+                             key=lambda v: (vals.index(v) if v in vals else 10**9, v))
+            if len(present) > 12:
+                raise ValueError(f"{attr} has {len(present)} values in this selection: too many groups to compare "
+                                 "pairwise. Use subcorpora (e.g. year ranges) instead.")
+            col = np.array([str(d.get(attr, "")) for d in self.docs])
+            for v in present:
+                groups.append((v or "(none)", col == v))
+        if len(groups) < 2:
+            raise ValueError("At least two groups with documents are needed")
+
+        masks = [m & usable for _, m in groups]
+        overlap = int((np.sum(masks, axis=0) > 1).sum())
+        rng = np.random.default_rng(seed)
+        G = []
+        for (label, _), m in zip(groups, masks):
+            idx = np.flatnonzero(m)
+            h, z = hits_doc[idx], ud[idx]
+            rel = h / z * 1e6 if len(idx) else np.zeros(0)
+            H, Z = int(h.sum()), int(z.sum())
+            G.append({"label": label, "docs": int(len(idx)), "docs_with_hits": int((h > 0).sum()), "hits": H,
+                      "size": Z, "pm": H / Z * 1e6 if Z else 0.0, "rel": rel,
+                      "boot": stats.bootstrap_rel(h, z, n_boot, rng) * 1e6 if len(idx) and n_boot else None,
+                      "desc": stats.describe(rel)})
+        if sum(g["docs"] > 0 for g in G) < 2:
+            raise ValueError("At least two groups with documents are needed")
+
+        kw = stats.kruskal([g["rel"] for g in G if g["docs"]]) if len(G) > 2 else None
+        pairs = []
+        for i in range(len(G)):
+            for j in range(i + 1, len(G)):
+                A, B = G[i], G[j]
+                if not A["docs"] or not B["docs"]:
+                    continue
+                k = stats.keyness(np.array([A["hits"]]), np.array([B["hits"]]), A["size"], B["size"])
+                lr, lo, hi = stats.log_ratio_ci(A["hits"], B["hits"], A["size"], B["size"])
+                row = {"a": A["label"], "b": B["label"], "pm_a": A["pm"], "pm_b": B["pm"],
+                       "ll": float(k["ll"][0]), "ll_p": float(k["p"][0]), "lr": lr, "lr_lo": lo, "lr_hi": hi,
+                       "mean_a": A["desc"]["mean"], "mean_b": B["desc"]["mean"],
+                       "median_a": A["desc"]["median"], "median_b": B["desc"]["median"],
+                       **stats.text_level_pair(A["rel"], B["rel"])}
+                if A["boot"] is not None and B["boot"] is not None:
+                    row.update(stats.bootstrap_pair(A["boot"], B["boot"]))
+                pairs.append(row)
+        m = max(1, len(pairs))
+        for r in pairs:
+            for key in ("ll_p", "mw_p", "welch_p", "boot_p"):
+                if r.get(key) is not None:
+                    r[key + "_adj"] = min(1.0, r[key] * m)
+        out_groups = []
+        for g in G:
+            out_groups.append({k: v for k, v in g.items() if k not in ("rel", "boot")})
+        return {"groups": out_groups, "pairs": pairs, "kruskal": kw, "n_pairs": m, "excluded_small": excluded,
+                "min_size": int(min_size), "overlap_docs": overlap, "n_boot": int(n_boot), "unit": unit,
+                "total_hits": int(len(s))}
+
+    # ------------------------------------------------------------------ lexical diversity
+    def lexical_diversity(self, sid=None, attr="lc", unit="words", window=500, group_attr=None,
+                          group_subcorpora=None, min_size=0, max_groups=40):
+        """Per document and per group: tokens, types, TTR, Dugast's Uber index and MATTR
+        (Covington & McFall 2010; windows never cross documents). Text-level tests on the
+        per-document values: Kruskal-Wallis, pairwise Mann-Whitney U (Bonferroni)."""
+        if unit not in self.unit_masks:
+            raise ValueError(f"Unknown counting unit {unit}")
+        W = int(window)
+        base = self.doc_mask(sid)
+        keep = self.token_mask(sid)
+        um = self.unit_masks[unit]
+        if um is not None:
+            keep = keep & um
+        ids = self._cols[attr][keep].astype(np.int64)
+        docs = self.doc_id[keep].astype(np.int64)
+        M = len(ids)
+        if M == 0:
+            raise ValueError("No tokens in this selection")
+        V = len(self._lex[attr])
+        n_d = np.bincount(docs, minlength=self.n_docs)
+        cs = np.concatenate([[0], np.cumsum(n_d)])
+        # previous / next occurrence of the same type in the same document
+        key = docs * V + ids
+        o = np.argsort(key, kind="stable")
+        ks = key[o]
+        same = ks[1:] == ks[:-1]
+        prev = np.full(M, -1, np.int64)
+        nxt = np.full(M, np.iinfo(np.int64).max // 2, np.int64)
+        prev[o[1:][same]] = o[:-1][same]
+        nxt[o[:-1][same]] = o[1:][same]
+        del key, ks, o
+        first = prev < 0
+        types_d = np.bincount(docs[first], minlength=self.n_docs)
+        # MATTR: number of types in the window [s, s+W) for every s; D(s+1) = D(s) - [next(s) >= s+W] + [prev(s+W) <= s]
+        end_t = cs[1:][docs]                                  # end (exclusive) of each token's document
+        t = np.arange(M, dtype=np.int64)
+        valid = t <= end_t - W - 1                            # t has a successor window
+        tv = t[valid]
+        delta = -(nxt[tv] >= tv + W).astype(np.int64) + (prev[tv + W] <= tv).astype(np.int64)
+        wsum = np.bincount(docs[valid], weights=delta * (end_t[valid] - W - tv), minlength=self.n_docs)
+        F = np.concatenate([[0], np.cumsum(first, dtype=np.int64)])
+        long = n_d >= W
+        starts = cs[:-1]
+        d0 = np.zeros(self.n_docs)
+        d0[long] = F[starts[long] + W] - F[starts[long]]
+        nwin = np.where(long, n_d - W + 1, 0)
+        sum_d = nwin * d0 + wsum                               # sum over windows of the number of types
+        with np.errstate(all="ignore"):
+            mattr_d = np.where(long, sum_d / (nwin * W), np.nan)
+            ttr_d = np.where(n_d > 0, types_d / n_d, np.nan)
+        uber_d = stats.uber(n_d, types_d)
+
+        usable = base & (n_d >= max(1, int(min_size)))
+        excluded = int((base & ~usable).sum())
+
+        def summarise(label, m):
+            idx = np.flatnonzero(m)
+            n = int(n_d[idx].sum())
+            tm = m[docs]
+            v = int(np.count_nonzero(np.bincount(ids[tm], minlength=V))) if n else 0
+            nw = int(nwin[idx].sum())
+            mat = mattr_d[idx]
+            mat = mat[~np.isnan(mat)]
+            ub = uber_d[idx]
+            ub = ub[~np.isnan(ub)]
+            return {"label": label, "docs": int(len(idx)), "docs_mattr": int(len(mat)), "tokens": n, "types": v,
+                    "ttr": v / n if n else None, "uber": float(stats.uber(n, v)) if n and v < n else None,
+                    "mattr": float(sum_d[idx].sum() / (nw * W)) if nw else None,
+                    "desc_mattr": stats.describe(mat), "desc_uber": stats.describe(ub),
+                    "_mattr": mat, "_uber": ub}
+
+        overall = summarise("All", usable)
+        groups, tests, trend = [], {}, None
+        grouped = bool(group_attr or group_subcorpora)
+        if grouped:
+            G = [summarise(l, m) for l, m in self._doc_groups(usable, group_attr, group_subcorpora, max_groups)]
+            groups = G
+            for metric in ("mattr", "uber"):
+                vals = [(g["label"], g["_" + metric]) for g in G if len(g["_" + metric])]
+                tests[metric] = {"kruskal": stats.kruskal([v for _, v in vals]) if len(vals) > 2 else None,
+                                 "pairs": stats.pairwise_mw(vals) if len(vals) <= 8 else []}
+            meta = next((a for a in self._doc_attrs if a["name"] == group_attr), None)
+            if meta and meta.get("numeric"):
+                idx = np.flatnonzero(usable & long)
+                x = np.array([_num(self.docs[i].get(group_attr)) for i in idx], dtype=float)
+                ok = ~np.isnan(x)
+                trend = {"attr": group_attr, "mattr": stats.spearman(x[ok], mattr_d[idx][ok])}
+        label_of = {}
+        if grouped:
+            for l, m in self._doc_groups(usable, group_attr, group_subcorpora, max_groups):
+                for i in np.flatnonzero(m):
+                    label_of.setdefault(int(i), l)
+        rows = []
+        for i in np.flatnonzero(usable):
+            rows.append({"doc": int(i), "file": self.docs[i]["file"], "group": label_of.get(int(i)),
+                         "tokens": int(n_d[i]), "types": int(types_d[i]),
+                         "ttr": None if np.isnan(ttr_d[i]) else float(ttr_d[i]),
+                         "uber": None if np.isnan(uber_d[i]) else float(uber_d[i]),
+                         "mattr": None if np.isnan(mattr_d[i]) else float(mattr_d[i])})
+        strip = lambda g: {k: v for k, v in g.items() if not k.startswith("_")}
+        return {"overall": strip(overall), "groups": [strip(g) for g in groups], "tests": tests, "trend": trend,
+                "docs": rows, "window": W, "attr": attr, "unit": unit, "excluded_small": excluded,
+                "min_size": int(min_size), "short_docs": int((usable & ~long).sum())}
+
+    # ------------------------------------------------------------------ change over time
+    def time_attrs(self):
+        out = [a["name"] for a in self._doc_attrs if a["numeric"]]
+        if any(a["name"] == "date" for a in self._doc_attrs):
+            out = ["date"] + out
+        return out
+
+    def _periods(self, attr, granularity="year", bin_size=1):
+        """Per document: (sort key, label, exact time as a number) or None."""
+        res = [None] * self.n_docs
+        if attr == "date":
+            for i, d in enumerate(self.docs):
+                m = re.match(r"(\d{4})-(\d{2})(?:-(\d{2}))?", str(d.get("date", "")))
+                if not m:
+                    continue
+                y, mo = int(m.group(1)), int(m.group(2))
+                day = int(m.group(3) or 15)
+                t = y + (mo - 1) / 12 + (day - 1) / 365
+                if granularity == "month":
+                    res[i] = (y + (mo - 1) / 12, f"{y}-{mo:02d}", t)
+                elif granularity == "quarter":
+                    q = (mo - 1) // 3 + 1
+                    res[i] = (y + (q - 1) / 4, f"{y}-Q{q}", t)
+                else:
+                    k = y - (y - 1) % max(1, bin_size) if bin_size > 1 else y
+                    res[i] = (k, str(k) if bin_size <= 1 else f"{k}–{k + bin_size - 1}", t)
+            return res
+        vals = [_num(d.get(attr)) for d in self.docs]
+        present = [v for v in vals if v is not None]
+        if not present:
+            raise ValueError(f"{attr} has no numeric values")
+        lo = min(present)
+        b = max(1, int(bin_size))
+        for i, v in enumerate(vals):
+            if v is None:
+                continue
+            k = lo + ((v - lo) // b) * b
+            lab = f"{k:g}" if b == 1 else f"{k:g}–{k + b - 1:g}"
+            res[i] = (k, lab, v)
+        return res
+
+    def _period_groups(self, dm, attr, granularity, bin_size):
+        per = self._periods(attr, granularity, bin_size)
+        keys = {}
+        for i in np.flatnonzero(dm):
+            if per[i] is None:
+                continue
+            keys.setdefault((per[i][0], per[i][1]), []).append(i)
+        ordered = sorted(keys.items(), key=lambda kv: kv[0][0])
+        return per, [(k[0], k[1], np.asarray(v, dtype=np.int64)) for k, v in ordered]
+
+    def over_time(self, cql, sid=None, default_attr="word", flt=None, unit="tokens", time_attr=None,
+                  granularity="year", bin_size=1, band_attr=None, frac=0.5, n_boot=1000, min_size=0, seed=7):
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        ta = self.time_attrs()
+        if not ta:
+            raise ValueError("This corpus has no date or numeric metadata to use as time")
+        time_attr = time_attr or ta[0]
+        dm = self.query_doc_mask(cql, sid, default_attr)
+        ud = self.udoc(unit)
+        dm &= ud >= max(1, int(min_size))
+        hits_doc = np.bincount(self.doc_id[s], minlength=self.n_docs)
+        per, groups = self._period_groups(dm, time_attr, granularity, bin_size)
+        if len(groups) < 2:
+            raise ValueError("Fewer than two time periods in this selection")
+        rng = np.random.default_rng(seed)
+        rows = []
+        for key, label, idx in groups:
+            h, z = hits_doc[idx], ud[idx]
+            H, Z = int(h.sum()), int(z.sum())
+            row = {"key": float(key), "label": label, "docs": int(len(idx)), "docs_with_hits": int((h > 0).sum()),
+                   "hits": H, "size": Z, "pm": H / Z * 1e6 if Z else 0.0}
+            if n_boot and len(idx) > 1:
+                bs = stats.bootstrap_rel(h, z, n_boot, rng) * 1e6
+                row["ci_lo"], row["ci_hi"] = (float(v) for v in np.percentile(bs, [2.5, 97.5]))
+            else:
+                row["ci_lo"] = row["ci_hi"] = None
+            if band_attr:
+                vals = [str(self.docs[i].get(band_attr, "")) for i in idx]
+                cnt = {}
+                for v in vals:
+                    cnt[v] = cnt.get(v, 0) + 1
+                row["band"] = max(cnt, key=cnt.get)
+                row["band_mixed"] = len(cnt) > 1
+            rows.append(row)
+        x = np.array([r["key"] for r in rows])
+        y = np.array([r["pm"] for r in rows])
+        fit = stats.lowess(x, y, frac)
+        for r, f in zip(rows, fit):
+            r["lowess"] = float(f)
+            r["status"] = ""
+            if r["ci_lo"] is not None and r["docs"] >= 5:   # bootstrap CIs need enough documents
+                if r["ci_lo"] > f:
+                    r["status"] = "peak"
+                elif r["ci_hi"] < f:
+                    r["status"] = "trough"
+        # text level: time of each document vs its relative frequency
+        docs = [i for _, _, idx in groups for i in idx]
+        tdoc = np.array([per[i][2] for i in docs], float)
+        rdoc = hits_doc[docs] / ud[docs] * 1e6
+        return {"time_attr": time_attr, "time_attrs": ta, "granularity": granularity, "bin_size": bin_size,
+                "rows": rows, "trend": stats.trend(x, y), "spearman_docs": stats.spearman(tdoc, rdoc),
+                "total_hits": int(len(s)), "unit": unit, "frac": frac, "n_boot": int(n_boot)}
+
+    def fluctuation(self, cql, sid=None, default_attr="word", flt=None, time_attr=None, granularity="year",
+                    bin_size=1, attr="lemma", left=5, right=5, within_s=True, exclude_punct=True, stat="logdice",
+                    top_n=20, min_fab=3, min_node=10, frac=0.5, unit="tokens"):
+        """Collocate fluctuation in the spirit of Usage Fluctuation Analysis (McEnery, Brezina & Baker 2019):
+        the top collocates of the node in each period, and how much the set changes between adjacent periods."""
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        ta = self.time_attrs()
+        if not ta:
+            raise ValueError("This corpus has no date or numeric metadata to use as time")
+        time_attr = time_attr or ta[0]
+        dm = self.query_doc_mask(cql, sid, default_attr)
+        per, groups = self._period_groups(dm, time_attr, granularity, bin_size)
+        col = self._cols[attr]
+        V = len(self._lex[attr])
+        lex = self._lex[attr]
+        doc_of_hit = self.doc_id[s]
+        periods = []
+        for key, label, idx in groups:
+            pmask = np.zeros(self.n_docs, bool)
+            pmask[idx] = True
+            sel = pmask[doc_of_hit]
+            ps, pe = s[sel], e[sel]
+            tokmask = pmask[self.doc_id]
+            n = int(self.udoc(unit)[idx].sum())
+            info = {"key": float(key), "label": label, "node": int(len(ps)), "size": n, "collocates": [],
+                    "enough": len(ps) >= min_node}
+            if len(ps) and n:
+                fab = np.zeros(V, np.int64)
+                for side, rng_, base in (("l", range(1, left + 1), ps), ("r", range(1, right + 1), pe - 1)):
+                    for k in rng_:
+                        p = base - k if side == "l" else base + k
+                        ok = (p >= 0) & (p < self.N)
+                        pk, sk = p[ok], ps[ok]
+                        good = self.doc_id[pk] == self.doc_id[sk]
+                        if within_s:
+                            good &= self.sent[pk] == self.sent[sk]
+                        if exclude_punct:
+                            good &= ~self.is_punct[pk]
+                        fab += np.bincount(col[pk[good]], minlength=V)
+                fb = np.bincount(col[tokmask], minlength=V)
+                cand = np.flatnonzero(fab >= max(1, min_fab))
+                if len(cand):
+                    st = stats.association(fab[cand], len(ps), fb[cand], n)
+                    sc = np.nan_to_num(st.get(stat, st["logdice"]), nan=-np.inf)
+                    order = np.argsort(-sc, kind="stable")[:top_n]
+                    info["collocates"] = [{"item": lex[cand[j]], "f_ab": int(fab[cand[j]]), "score": float(sc[j])}
+                                          for j in order]
+            periods.append(info)
+        sets = [set(c["item"] for c in p["collocates"]) if p["enough"] else None for p in periods]
+        change = []
+        for i in range(1, len(periods)):
+            a, b = sets[i - 1], sets[i]
+            if a is None or b is None or not (a or b):
+                change.append(None)
+                continue
+            dice = 2 * len(a & b) / (len(a) + len(b)) if (a or b) else 1.0
+            change.append({"from": periods[i - 1]["label"], "to": periods[i]["label"], "key": periods[i]["key"],
+                           "overlap": dice, "change": 1 - dice,
+                           "new": sorted(b - a), "lost": sorted(a - b)})
+        valid = [c for c in change if c]
+        if len(valid) >= 3:
+            fit = stats.lowess([c["key"] for c in valid], [c["change"] for c in valid], frac)
+            for c, f in zip(valid, fit):
+                c["lowess"] = float(f)
+        # classification over the periods with enough data
+        usable = [i for i, x in enumerate(sets) if x is not None]
+        items = sorted(set().union(*[sets[i] for i in usable])) if usable else []
+        n_p = len(usable)
+        classes = []
+        for it in items:
+            pres = [it in sets[i] for i in usable]
+            share = sum(pres) / n_p
+            first, last = pres.index(True), n_p - 1 - pres[::-1].index(True)
+            if share >= 0.8:
+                cls = "consistent"
+            elif first > 0 and last == n_p - 1 and share >= 0.5 * (n_p - first) / n_p:
+                cls = "initiating"
+            elif first == 0 and last < n_p - 1 and share >= 0.5 * (last + 1) / n_p:
+                cls = "terminating"
+            elif share <= 0.25:
+                cls = "transient"
+            else:
+                cls = "intermittent"
+            classes.append({"item": it, "class": cls, "periods": int(sum(pres)), "presence": pres})
+        order = {"consistent": 0, "initiating": 1, "terminating": 2, "intermittent": 3, "transient": 4}
+        classes.sort(key=lambda c: (order[c["class"]], -c["periods"], c["item"]))
+        return {"periods": [{k: v for k, v in p.items()} for p in periods], "change": change, "classes": classes,
+                "usable_labels": [periods[i]["label"] for i in usable], "time_attr": time_attr,
+                "attr": attr, "stat": stat, "top_n": top_n, "min_node": min_node}
+
+    # ------------------------------------------------------------------ collocates across groups
+    def _window_counts(self, s, e, attr, left, right, within_s, exclude_punct):
+        col = self._cols[attr]
+        V = len(self._lex[attr])
+        lc = np.zeros(V, np.int64)
+        rc = np.zeros(V, np.int64)
+        for side, offs, base in (("l", range(1, left + 1), s), ("r", range(1, right + 1), e - 1)):
+            for k in offs:
+                p = base - k if side == "l" else base + k
+                ok = (p >= 0) & (p < self.N)
+                pk, sk = p[ok], s[ok]
+                good = self.doc_id[pk] == self.doc_id[sk]
+                if within_s:
+                    good &= self.sent[pk] == self.sent[sk]
+                if exclude_punct:
+                    good &= ~self.is_punct[pk]
+                cnt = np.bincount(col[pk[good]], minlength=V)
+                if side == "l":
+                    lc += cnt
+                else:
+                    rc += cnt
+        return lc, rc
+
+    def _doc_groups(self, base, group_attr=None, group_subcorpora=None, max_groups=8):
+        groups = []
+        if group_subcorpora:
+            for g in group_subcorpora:
+                groups.append((self.subcorpus_name(g), self.doc_mask(g) & base))
+        else:
+            attr = group_attr or next((a["name"] for a in self._doc_attrs if a["values"] and a["name"] != "date"), None)
+            meta = next((a for a in self._doc_attrs if a["name"] == attr), None)
+            if meta is None:
+                raise ValueError("Choose a metadata attribute to group documents by")
+            vals = [str(v) for v in (meta["values"] or [])]
+            colv = np.array([str(d.get(attr, "")) for d in self.docs])
+            present = sorted(set(colv[base]), key=lambda v: (vals.index(v) if v in vals else 10**9, v))
+            for v in present:
+                groups.append((str(v) or "(none)", (colv == v) & base))
+        groups = [(l, m) for l, m in groups if m.any()]
+        if len(groups) < 2:
+            raise ValueError("At least two groups with documents are needed")
+        if len(groups) > max_groups:
+            raise ValueError(f"{len(groups)} groups: too many to compare side by side (max {max_groups}). "
+                             "Use subcorpora instead.")
+        return groups
+
+    def collocations_by_group(self, cql, sid=None, default_attr="word", flt=None, attr="lemma", left=5, right=5,
+                              within_s=True, exclude_punct=True, min_fab=3, min_fb=3, sort="logdice", top_n=30,
+                              group_attr=None, group_subcorpora=None, unit="tokens", p_max=0.05):
+        """Collocates of one node in several groups of documents, side by side, and the collocates
+        that are key for each group: co-occurrence counts of the group vs the other groups pooled,
+        relative to the number of window positions in each (log-likelihood, Log Ratio)."""
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        base = self.query_doc_mask(cql, sid, default_attr)
+        groups = self._doc_groups(base, group_attr, group_subcorpora)
+        lex = self._lex[attr]
+        col = self._cols[attr]
+        V = len(lex)
+        G = []
+        doc_of_hit = self.doc_id[s]
+        for label, dm in groups:
+            sel = dm[doc_of_hit]
+            gs, ge = s[sel], e[sel]
+            lc, rc = self._window_counts(gs, ge, attr, left, right, within_s, exclude_punct)
+            fab = lc + rc
+            tok = dm[self.doc_id]
+            fb = np.bincount(col[tok], minlength=V)
+            n = int(self.udoc(unit)[dm].sum())
+            G.append({"label": label, "f_a": int(len(gs)), "n": n, "fab": fab, "lc": lc, "rc": rc, "fb": fb,
+                      "w": int(fab.sum())})
+        cand = set()
+        for g in G:
+            if not g["f_a"]:
+                continue
+            c = np.flatnonzero((g["fab"] >= max(1, min_fab)) & (g["fb"] >= min_fb))
+            if not len(c):
+                continue
+            st = stats.association(g["fab"][c], g["f_a"], g["fb"][c], g["n"])
+            key = np.nan_to_num(st.get(sort, st["logdice"]), nan=-np.inf)
+            cand.update(int(i) for i in c[np.argsort(-key, kind="stable")[:top_n]])
+        cand = np.array(sorted(cand), dtype=np.int64)
+        rows = [{"item": lex[i], "groups": []} for i in cand]
+        n_tests = max(1, len(cand) * len(G))
+        alpha = p_max / n_tests
+        tot_fab = sum(g["fab"] for g in G)
+        tot_w = sum(g["w"] for g in G)
+        for gi, g in enumerate(G):
+            if len(cand) and g["f_a"]:
+                st = stats.association(g["fab"][cand], g["f_a"], g["fb"][cand], g["n"])
+            else:
+                st = None
+            rest_fab = tot_fab[cand] - g["fab"][cand] if len(cand) else np.zeros(0)
+            rest_w = tot_w - g["w"]
+            if len(cand) and g["w"] and rest_w:
+                k = stats.keyness(g["fab"][cand], rest_fab, g["w"], rest_w)
+            else:
+                k = None
+            for j, i in enumerate(cand):
+                fab = int(g["fab"][i])
+                rows[j]["groups"].append({
+                    "f_ab": fab, "left": int(g["lc"][i]), "right": int(g["rc"][i]), "f_b": int(g["fb"][i]),
+                    "score": float(st[sort][j]) if st is not None and fab > 0 else None,
+                    "logdice": float(st["logdice"][j]) if st is not None and fab > 0 else None,
+                    "ll": float(k["ll"][j]) if k is not None else None,
+                    "p": float(k["p"][j]) if k is not None else None,
+                    "log_ratio": float(k["log_ratio"][j]) if k is not None else None,
+                })
+        for r in rows:
+            best = None
+            for gi, g in enumerate(r["groups"]):
+                if g["ll"] is not None and g["ll"] > 0 and g["p"] <= alpha and g["log_ratio"] >= 1:
+                    if best is None or g["ll"] > r["groups"][best]["ll"]:
+                        best = gi
+            r["key_for"] = G[best]["label"] if best is not None else None
+            present = [g["f_ab"] >= max(1, min_fab) for g in r["groups"]]
+            r["shared"] = int(sum(present))
+            sc = [g["score"] if g["score"] is not None else -np.inf for g in r["groups"]]
+            r["max_score"] = float(max(sc))
+        rows.sort(key=lambda r: -r["max_score"])
+        return {"groups": [{"label": g["label"], "f_a": g["f_a"], "n": g["n"], "window": g["w"]} for g in G],
+                "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n}

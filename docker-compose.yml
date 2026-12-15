@@ -1,0 +1,22 @@
+# Corpus app. No image to build: the stock Python image installs the
+# dependencies on first start (needs internet once, ~1 minute on the NAS).
+services:
+  corpus:
+    image: python:3.12-slim
+    container_name: corpus
+    working_dir: /srv
+    command: >
+      sh -c "pip install --no-cache-dir -q -r requirements.txt &&
+             exec uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      CORPUS_DATA: /data
+      PYTHONUNBUFFERED: "1"
+      # Optional: uncomment to require a password in the browser (any user name)
+      # CORPUS_PASSWORD: "change-me"
+    volumes:
+      - ./app:/srv/app:ro
+      - ./requirements.txt:/srv/requirements.txt:ro
+      - ./data:/data
+    ports:
+      - "8765:8000"
+    restart: unless-stopped

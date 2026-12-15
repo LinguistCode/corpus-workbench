@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corpus</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23024127%22/%3E%3Crect x=%223%22 y=%224%22 width=%2210%22 height=%221.6%22 fill=%22%2394d3c1%22/%3E%3Crect x=%225%22 y=%227.2%22 width=%226%22 height=%221.6%22 fill=%22white%22/%3E%3Crect x=%223%22 y=%2210.4%22 width=%2210%22 height=%221.6%22 fill=%22%2394d3c1%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Manrope:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="appbar">
+  <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Menu"><i data-icon="menu"></i></button>
+  <a class="logo" href="#dash"><span class="logo-mark"><i data-icon="kwic"></i></span><span>Corpus<span class="logo-sub">workbench</span></span></a>
+  <label class="corpus-chip" id="corpus-chip" title="Corpus: switch between the corpora you have built">
+    <i data-icon="db"></i>
+    <select id="corpus" aria-label="Corpus"></select>
+    <span class="dim" id="corpus-size"></span>
+  </label>
+  <span class="grow"></span>
+  <label class="subc-chip" title="All searches, frequencies and collocations use this subcorpus">
+    <i data-icon="subc"></i><span class="dim">Subcorpus</span>
+    <select id="subc" aria-label="Subcorpus"></select>
+  </label>
+  <label class="subc-chip" title="What “per million” is calculated on (frequencies, keywords sizes, tests, dispersion)">
+    <span class="dim">per million</span>
+    <select id="unit" aria-label="Per-million basis">
+      <option value="tokens">tokens</option>
+      <option value="words">words (no punctuation)</option>
+      <option value="alpha">letters only (is_alpha)</option>
+    </select>
+  </label>
+</header>
+
+<nav class="sidebar" id="sidebar">
+  <a href="#dash" data-page="dash"><i data-icon="dash"></i><span>Dashboard</span></a>
+  <div class="nav-label">Search</div>
+  <a href="#kwic" data-page="kwic"><i data-icon="kwic"></i><span>Concordance</span></a>
+  <a href="#freq" data-page="freq"><i data-icon="freq"></i><span>Frequency</span></a>
+  <a href="#coll" data-page="coll"><i data-icon="coll"></i><span>Collocations</span></a>
+  <a href="#pat" data-page="pat"><i data-icon="pat"></i><span>Patterns</span></a>
+  <a href="#code" data-page="code"><i data-icon="tag"></i><span>Coding</span></a>
+  <div class="nav-label">Compare</div>
+  <a href="#kw" data-page="kw"><i data-icon="key"></i><span>Keywords</span></a>
+  <a href="#cmp" data-page="cmp"><i data-icon="cmp"></i><span>Compare groups</span></a>
+  <a href="#time" data-page="time"><i data-icon="time"></i><span>Over time</span></a>
+  <a href="#div" data-page="div"><i data-icon="div"></i><span>Lexical diversity</span></a>
+  <a href="#lex" data-page="lex"><i data-icon="lex"></i><span>Lexicons</span></a>
+  <a href="#thes" data-page="thes"><i data-icon="thes"></i><span>Similar words</span></a>
+  <div class="nav-label">Corpus</div>
+  <a href="#subc" data-page="subc"><i data-icon="subc"></i><span>Subcorpora</span></a>
+  <a href="#dup" data-page="dup"><i data-icon="dup"></i><span>Duplicates</span></a>
+  <a href="#info" data-page="info"><i data-icon="info"></i><span>Corpus info &amp; help</span></a>
+</nav>
+
+<main id="main">
+  <div id="error" class="alert" hidden></div>
+
+  <!-- ================================================================ DASHBOARD -->
+  <section class="page" id="page-dash">
+    <h1>Dashboard</h1>
+    <div class="dash-corpus card" id="dash-corpus"></div>
+    <div class="tiles">
+      <a class="tile" href="#kwic"><i data-icon="kwic"></i><b>Concordance</b><span>Find words, lemmas, phrases or CQL patterns and see them in context.</span></a>
+      <a class="tile" href="#freq"><i data-icon="freq"></i><b>Frequency</b><span>Distribution of a search across presidents, years, documents or forms, with tests.</span></a>
+      <a class="tile" href="#coll"><i data-icon="coll"></i><b>Collocations</b><span>Words that co-occur with your search: logDice, MI, T-score, log-likelihood.</span></a>
+      <a class="tile" href="#kw"><i data-icon="key"></i><b>Keywords</b><span>Compare a subcorpus with another or with a reference list.</span></a>
+      <a class="tile" href="#cmp"><i data-icon="cmp"></i><b>Compare groups</b><span>Is a search more frequent for one president than another? Token-level and text-level tests, pair by pair.</span></a>
+      <a class="tile" href="#pat"><i data-icon="pat"></i><b>Patterns</b><span>What follows a word (N that, ADJ of n, V to-inf…) and shell-noun patterns (N-cl, N-be-cl, th-N, th-be-N), by group.</span></a>
+      <a class="tile" href="#code"><i data-icon="tag"></i><b>Coding</b><span>Code a random sample of concordance lines on your own dimensions, then cross-tabulate, follow over time and check agreement.</span></a>
+      <a class="tile" href="#lex"><i data-icon="lex"></i><b>Lexicons</b><span>Density of a word list or emotion lexicon category (e.g. NRC fear) by speech, president or year.</span></a>
+      <a class="tile" href="#thes"><i data-icon="thes"></i><b>Similar words</b><span>Words used like a given word (shared collocates), for each president side by side.</span></a>
+      <a class="tile" href="#div"><i data-icon="div"></i><b>Lexical diversity</b><span>TTR, Über index and MATTR per document and per group, with text-level tests.</span></a>
+      <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by year, quarter or month: trend, peaks and troughs, and how the collocates shift.</span></a>
+      <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata.</span></a>
+      <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, metadata, tagsets and the CQL cheat sheet.</span></a>
+    </div>
+    <h2 class="section-title">Recent searches</h2>
+    <div id="history" class="history"></div>
+  </section>
+
+  <!-- ================================================================ CONCORDANCE: FORM -->
+  <section class="page" id="page-kwic">
+    <div id="kwic-form-view">
+      <h1>Concordance</h1>
+      <div class="card form-card">
+        <div class="tabs-inline" role="tablist">
+          <button type="button" data-ftab="basic" class="on">Basic</button>
+          <button type="button" data-ftab="advanced">Advanced</button>
+        </div>
+        <form id="kwic-form" autocomplete="off">
+          <div class="ftab" id="ftab-basic">
+            <label class="field-label" for="q-basic">Simple query</label>
+            <div class="bigsearch">
+              <i data-icon="search"></i>
+              <input id="q-basic" spellcheck="false" placeholder="e.g.  fear   ·   afraid of   ·   terror*">
+            </div>
+            <p class="hint">Each word matches a word form <i>or</i> a lemma, in any case, as in Sketch Engine: <i>fear</i> also finds <i>fears, feared, fearing</i>. <code>*</code> = any characters, <code>?</code> = one character. A query starting with <code>[</code> is run as CQL. For the exact form only, use Advanced → word.</p>
+          </div>
+          <div class="ftab" id="ftab-advanced" hidden>
+            <div class="qtypes" id="qtypes">
+              <label><input type="radio" name="qtype" value="simple" checked> simple</label>
+              <label><input type="radio" name="qtype" value="lemma"> lemma</label>
+              <label><input type="radio" name="qtype" value="phrase"> phrase</label>
+              <label><input type="radio" name="qtype" value="word"> word</label>
+              <label><input type="radio" name="qtype" value="character"> character</label>
+              <label><input type="radio" name="qtype" value="cql"> CQL</label>
+            </div>
+            <div class="adv-input">
+              <input id="q-adv" spellcheck="false">
+              <textarea id="q-cql" spellcheck="false" rows="3" hidden placeholder='[lemma="fear"] []{0,3} [pos="NOUN"] within s'></textarea>
+            </div>
+            <div class="adv-opts">
+              <label id="opt-case"><input type="checkbox" id="match-case"> match case</label>
+              <label id="opt-default" hidden>Default attribute <select id="default-attr"><option>word</option><option>lc</option><option>lemma</option></select></label>
+              <a href="#info" class="small" id="cql-help-link" hidden>CQL cheat sheet</a>
+            </div>
+            <p class="hint" id="qtype-hint"></p>
+
+            <details class="fold">
+              <summary><i data-icon="filter"></i> Context</summary>
+              <div class="fold-body filter-form">
+                <select id="ff-mode"><option value="pos">Keep lines containing</option><option value="neg">Remove lines containing</option></select>
+                <select id="ff-attr"><option value="lemma">lemma</option><option value="lc">word form</option><option value="tag">tag</option><option value="pos">POS</option></select>
+                <input id="ff-value" spellcheck="false" placeholder="regex, e.g. terror|terrorism">
+                <span>within</span> <input id="ff-left" type="number" min="0" max="20" value="5"> <span>left</span>
+                <input id="ff-right" type="number" min="0" max="20" value="5"> <span>right</span>
+              </div>
+            </details>
+            <details class="fold">
+              <summary><i data-icon="subc"></i> Text types</summary>
+              <div class="fold-body">
+                <label>Search in <select id="subc-form"></select></label>
+                <a href="#subc" class="small">Create or edit subcorpora</a>
+              </div>
+            </details>
+          </div>
+          <div class="form-actions"><button type="submit" class="btn primary"><i data-icon="search"></i> Search</button></div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================================================================ CONCORDANCE: RESULTS -->
+    <div id="kwic-results-view" hidden>
+      <div class="result-head">
+        <div>
+          <h1 class="inline">Concordance</h1>
+          <div class="chips" id="k-chips"></div>
+        </div>
+        <div class="hits" id="k-hits"></div>
+      </div>
+      <div class="toolbar-icons">
+        <button type="button" data-act="new" title="New search"><i data-icon="search"></i><span>New search</span></button>
+        <div class="menu-wrap">
+          <button type="button" data-menu="sort" title="Sort"><i data-icon="sort"></i><span>Sort</span></button>
+          <div class="menu" id="menu-sort" hidden>
+            <button type="button" data-sort="left1">Left context</button>
+            <button type="button" data-sort="right1">Right context</button>
+            <button type="button" data-sort="node">Node</button>
+            <button type="button" data-sort="random">Shuffle</button>
+            <button type="button" data-sort="none">Corpus order</button>
+            <div class="menu-sep"></div>
+            <div class="menu-form">
+              <label>Position <select id="sort-pos">
+                <option value="left3">3L</option><option value="left2">2L</option><option value="left1" selected>1L</option>
+                <option value="node">node</option>
+                <option value="right1">1R</option><option value="right2">2R</option><option value="right3">3R</option></select></label>
+              <label>by <select id="sort-attr"><option value="lc">word form</option><option value="word">word (case)</option><option value="lemma">lemma</option><option value="tag">tag</option><option value="pos">POS</option></select></label>
+              <button type="button" class="btn small primary" id="sort-apply">Sort</button>
+            </div>
+          </div>
+        </div>
+        <button type="button" data-act="filter" title="Filter by context"><i data-icon="filter"></i><span>Filter</span></button>
+        <div class="menu-wrap">
+          <button type="button" data-menu="sample" title="Reproducible random sample of the lines"><i data-icon="dice"></i><span>Sample</span></button>
+          <div class="menu wide" id="menu-sample" hidden>
+            <div class="menu-form">
+              <label>Lines <input id="smp-n" type="number" min="1" value="250"></label>
+              <label title="The same seed gives the same lines">Seed <input id="smp-seed" type="number" min="0"></label>
+              <button type="button" class="btn small" id="smp-reseed" title="Draw a new seed">New seed</button>
+              <label title="0 = no limit; 1 = at most one line per document">Max. per document <input id="smp-doc" type="number" min="0" value="0"></label>
+              <div class="row"><button type="button" class="btn small primary" id="smp-apply">Sample</button><button type="button" class="btn small" id="smp-off">All lines</button></div>
+              <p class="hint">Same lines as a coding project with the same seed and maximum. Applies to the concordance and its download.</p>
+            </div>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" data-menu="freq" title="Frequency"><i data-icon="freq"></i><span>Frequency</span></button>
+          <div class="menu" id="menu-freq" hidden></div>
+        </div>
+        <button type="button" data-act="coll" title="Collocations"><i data-icon="coll"></i><span>Collocations</span></button>
+        <div class="menu-wrap">
+          <button type="button" data-menu="view" title="View options"><i data-icon="view"></i><span>View</span></button>
+          <div class="menu wide" id="menu-view" hidden>
+            <div class="menu-form">
+              <div class="seg" id="view-mode"><button type="button" data-v="kwic" class="on">KWIC</button><button type="button" data-v="sentence">Sentence</button></div>
+              <label>Show <select id="show-attr"><option value="word">word</option><option value="word/lemma">word + lemma</option><option value="word/tag">word + tag</option><option value="word/pos">word + POS</option></select></label>
+              <label>Context <input id="ctx" type="number" min="1" max="60" value="10"> tokens</label>
+              <label>Lines per page <select id="page-size"><option>20</option><option selected>50</option><option>100</option><option>250</option></select></label>
+            </div>
+          </div>
+        </div>
+        <button type="button" data-act="csv" title="Download all lines as CSV"><i data-icon="download"></i><span>Download</span></button>
+      </div>
+      <div class="card filter-panel" id="filter-panel" hidden>
+        <div class="filter-form">
+          <select id="f-mode"><option value="pos">Keep lines containing</option><option value="neg">Remove lines containing</option></select>
+          <select id="f-attr"><option value="lemma">lemma</option><option value="lc">word form</option><option value="tag">tag</option><option value="pos">POS</option></select>
+          <input id="f-value" spellcheck="false" placeholder="regex, e.g. terror|terrorism">
+          <span>within</span> <input id="f-left" type="number" min="0" max="20" value="5"> <span>left</span>
+          <input id="f-right" type="number" min="0" max="20" value="5"> <span>right</span>
+          <button type="button" class="btn primary small" id="f-apply">Apply</button>
+          <button type="button" class="btn small" id="f-cancel">Cancel</button>
+        </div>
+      </div>
+      <div class="card table-card">
+        <table class="kwic" id="k-table"></table>
+      </div>
+      <div class="pager" id="k-pager"></div>
+    </div>
+  </section>
+
+  <!-- ================================================================ FREQUENCY -->
+  <section class="page" id="page-freq">
+    <h1>Frequency</h1>
+    <div class="card qbar-card" data-qbar></div>
+    <div class="card opts-card">
+      <label>Frequency of <select id="fr-by"></select></label>
+      <button type="button" id="fr-run" class="btn primary">Go</button>
+      <button type="button" id="fr-to-cmp" class="btn" title="Test the differences between these groups, pair by pair, at token and text level"><i data-icon="cmp"></i> Compare groups</button>
+      <span class="grow"></span>
+      <button type="button" id="fr-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="stat-line" id="fr-summary"></div>
+    <div class="cards" id="fr-stats"></div>
+    <div class="card table-card"><table class="data" id="fr-table"></table></div>
+  </section>
+
+  <!-- ================================================================ COLLOCATIONS -->
+  <section class="page" id="page-coll">
+    <h1>Collocations</h1>
+    <div class="card qbar-card" data-qbar></div>
+    <div class="card opts-card">
+      <label>Attribute <select id="c-attr"><option value="lemma">lemma</option><option value="lc">word form</option><option value="word">word (case)</option><option value="tag">tag</option><option value="pos">POS</option></select></label>
+      <label>Range <input id="c-left" type="number" min="0" max="20" value="5"> to the left,
+        <input id="c-right" type="number" min="0" max="20" value="5"> to the right</label>
+      <label>Min. co-frequency <input id="c-minab" type="number" min="1" value="3"></label>
+      <label>Min. frequency <input id="c-minb" type="number" min="1" value="3"></label>
+      <label><input id="c-sent" type="checkbox" checked> within sentence</label>
+      <label><input id="c-punct" type="checkbox" checked> ignore punctuation</label>
+      <label>Sort by <select id="c-sort"><option value="logdice">logDice</option><option value="ll">log-likelihood</option><option value="mi">MI</option><option value="mi3">MI3</option><option value="t">T-score</option></select></label>
+      <button type="button" id="c-run" class="btn primary">Go</button>
+      <span class="grow"></span>
+      <button type="button" id="c-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="view-switch">
+      <div class="seg" id="c-view"><button type="button" data-v="table" class="on">Table</button><button type="button" data-v="network">Network</button><button type="button" data-v="groups">By group</button></div>
+    </div>
+    <div class="stat-line" id="c-summary"></div>
+    <div id="c-view-table"><div class="card table-card"><table class="data" id="c-table"></table></div></div>
+
+    <div id="c-view-network" hidden>
+      <div class="card opts-card">
+        <label title="Collocates shown around each node">Collocates per node <input id="n-k" type="number" min="3" max="40" value="12"></label>
+        <span class="hint" style="margin:0">Click a word to see its details, double-click to expand its own collocates. Drag words to move them, drag the background to pan, scroll to zoom.</span>
+        <span class="grow"></span>
+        <button type="button" id="n-reset" class="btn">Reset layout</button>
+        <button type="button" id="n-svg" class="btn"><i data-icon="download"></i> SVG</button>
+      </div>
+      <div class="net-wrap">
+        <div class="card net-card"><div id="net"></div></div>
+        <div class="card pad net-side" id="net-side"><p class="hint">Select a word.</p></div>
+      </div>
+      <p class="hint">In the style of GraphColl (Brezina, McEnery &amp; Wattam 2015): collocates appearing mostly to the left of the node are drawn on its left, the others on its right; the shorter the link, the stronger the association (sorted statistic); the darker the word, the more frequent the co-occurrence. A word linked to several nodes is a shared collocate (ringed).</p>
+    </div>
+
+    <div id="c-view-groups" hidden>
+      <div class="card opts-card">
+        <label>Groups <select id="cg-by"></select></label>
+        <div id="cg-subcs" class="vchips" hidden></div>
+        <label title="Top collocates taken from each group">Top <input id="cg-top" type="number" min="3" max="300" value="25"> per group</label>
+        <label>Show <select id="cg-filter"><option value="all">all</option><option value="key">key for a group</option><option value="shared">in every group</option></select></label>
+        <button type="button" id="cg-run" class="btn primary">Go</button>
+        <span class="grow"></span>
+        <button type="button" id="cg-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
+      </div>
+      <div class="stat-line" id="cg-summary"></div>
+      <div class="card table-card"><table class="data cg-table" id="cg-table"></table></div>
+      <p class="hint">For each group: co-occurrences (f) and the sorted statistic. <b>Key for</b>: the group where the collocate co-occurs with the node significantly more often than in the other groups pooled (log-likelihood on co-occurrences per window position, Bonferroni-corrected, and at least twice as often: Log Ratio ≥ 1). Click P to see the lines of that group.</p>
+    </div>
+  </section>
+
+  <!-- ================================================================ KEYWORDS -->
+  <section class="page" id="page-kw">
+    <h1>Keywords</h1>
+    <div class="kw-compare">
+      <div class="card kw-side">
+        <div class="kw-side-title">Focus corpus</div>
+        <select id="kw-focus"></select>
+        <p class="hint">The part of the corpus whose characteristic vocabulary you want.</p>
+      </div>
+      <div class="kw-vs">vs</div>
+      <div class="card kw-side">
+        <div class="kw-side-title">Reference corpus</div>
+        <select id="kw-reftype"><option value="rest">rest of the corpus</option><option value="subcorpus">another subcorpus</option><option value="corpus">another corpus</option><option value="list">imported frequency list</option></select>
+        <select id="kw-refsub" hidden></select>
+        <div id="kw-refcorpus-l" class="row-inline" hidden><select id="kw-refcorpus" aria-label="Reference corpus"></select>
+          <select id="kw-refcorpus-sub" aria-label="Subcorpus of the reference corpus"></select></div>
+        <div id="kw-reflist-l" class="row-inline" hidden><select id="kw-reflist"></select>
+          <button type="button" class="btn small" id="kw-upload-btn"><i data-icon="upload"></i> Upload</button>
+          <input type="file" id="kw-upload" accept=".csv,.tsv,.txt" hidden></div>
+      </div>
+    </div>
+    <div class="card opts-card">
+      <label title="Occurrences: classic keyness on frequencies. Texts: text dispersion keyness (Egbert &amp; Biber 2019), on the number of documents that contain the item">Based on <select id="kw-basis"><option value="tokens">occurrences</option><option value="texts">texts (dispersion)</option></select></label>
+      <label>Items <select id="kw-attr"><option value="lc">word forms (lowercased)</option><option value="word">word forms (case-sensitive)</option><option value="lemma">lemmas</option></select></label>
+      <label>Show <select id="kw-dir"><option value="positive">positive keywords</option><option value="negative">negative keywords</option><option value="both">both</option></select></label>
+      <label>Sort by <select id="kw-sort"><option value="ll">log-likelihood</option><option value="log_ratio">Log Ratio</option><option value="pct_diff">%DIFF</option><option value="simple_maths">simple maths</option><option value="bic">BIC</option></select></label>
+      <label title="Which tokens are listed and counted in the corpus sizes">Count <select id="kw-unit">
+        <option value="tokens">all tokens</option>
+        <option value="words">words (no punctuation)</option>
+        <option value="nopunctnum" selected>words, no numbers</option>
+        <option value="alpha">letters only (is_alpha)</option></select></label>
+      <label>Min. frequency <input id="kw-min" type="number" min="1" value="5"></label>
+      <label>p ≤ <select id="kw-p"><option>0.05</option><option>0.01</option><option>0.001</option><option>0.0001</option><option value="1">no threshold</option></select></label>
+      <label><input type="checkbox" id="kw-bonf" checked> Bonferroni</label>
+      <details class="fold inline-fold">
+        <summary>More options</summary>
+        <div class="fold-body">
+          <label>Simple maths N <input id="kw-smn" type="number" min="0.001" step="any" value="1"></label>
+          <label>Item filter <input id="kw-regex" placeholder="regex, e.g. [a-z]+" spellcheck="false"></label>
+
+        </div>
+      </details>
+      <button type="button" id="kw-run" class="btn primary">Go</button>
+      <span class="grow"></span>
+      <button type="button" id="kw-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="stat-line" id="kw-summary"></div>
+    <div class="card table-card"><table class="data" id="kw-table"></table></div>
+  </section>
+
+  <!-- ================================================================ COMPARE GROUPS -->
+  <section class="page" id="page-cmp">
+    <h1>Compare groups</h1>
+    <div class="card qbar-card" data-qbar></div>
+    <div class="card opts-card">
+      <label>Groups <select id="cmp-by"></select></label>
+      <div id="cmp-subcs" class="vchips" hidden></div>
+      <label title="Documents shorter than this (in the per-million unit) are left out of the text-level tests">Min. document size <input id="cmp-min" type="number" min="0" value="0"></label>
+      <label>Bootstrap <select id="cmp-boot"><option value="0">off</option><option value="1000">1,000 samples</option><option value="2000" selected>2,000 samples</option><option value="5000">5,000 samples</option></select></label>
+      <button type="button" id="cmp-run" class="btn primary">Go</button>
+      <span class="grow"></span>
+      <button type="button" id="cmp-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="stat-line" id="cmp-summary"></div>
+    <div class="cards" id="cmp-stats"></div>
+    <div class="card pad" id="cmp-plot-card" hidden>
+      <h2>Relative frequency per document</h2>
+      <div id="cmp-plot"></div>
+      <p class="hint">Boxes: quartiles of the per-document frequency (per million); line: median; ◆: mean; whiskers: 1.5 × IQR; ▲: corpus-level frequency of the group (all its documents pooled).</p>
+    </div>
+    <div class="card table-card" style="margin-top:12px"><table class="data" id="cmp-groups"></table></div>
+    <h2 class="section-title">Pairwise comparisons</h2>
+    <div class="card table-card"><table class="data cmp-pairs" id="cmp-pairs"></table></div>
+    <div class="hint" id="cmp-notes"></div>
+  </section>
+
+  <!-- ================================================================ PATTERNS -->
+  <section class="page" id="page-pat">
+    <h1>Patterns</h1>
+    <div class="seg" id="pt-tabs" style="margin-bottom:12px"><button type="button" data-t="comp" class="on">What follows a word</button><button type="button" data-t="shell">Shell nouns</button></div>
+    <div id="pt-comp">
+      <div class="card opts-card">
+        <label>Lemma <input id="pt-lemma" type="text" placeholder="e.g. fear, afraid, terror" size="16"></label>
+        <label>Compare by <select id="pt-by"></select></label>
+        <label title="Hide patterns rarer than this">Min. frequency <input id="pt-min" type="number" min="1" value="2"></label>
+        <button type="button" class="btn primary" id="pt-run">Go</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" id="pt-csv" disabled><i data-icon="download"></i> CSV</button>
+      </div>
+      <div class="stat-line" id="pt-summary"></div>
+      <div class="cards" id="pt-stats"></div>
+      <div class="card table-card"><table class="data ct" id="pt-table"></table></div>
+      <p class="hint">Every use of the lemma, split by its part of speech (N, V, ADJ), labelled by what comes next, in the notation of pattern grammar (Hunston &amp; Francis 2000): <i>that</i> = <i>that</i>-clause, <i>wh</i> = <i>wh</i>-clause, <i>to-inf</i>, <i>-ing</i>, <i>of n</i> (or any other preposition), <i>n</i> = a noun group (object of a verb, or a noun after a noun), <i>+ verb</i> = a verb follows (e.g. the noun is a subject), <i>(end)</i> = punctuation, a conjunction or the end of the sentence. Up to two adverbs in between are skipped (<i>afraid not only of</i>…). This is surface pattern-matching on spaCy's tags, not a parse: <i>N that</i> includes relative clauses (<i>the fear that they spread</i>), and <i>V n</i> includes adverbial noun groups. P shows the lines; Code starts a coding project on them to sort such cases out. With "compare by", each cell is the share of the lemma's uses (of that part of speech) in the group; green / red = adjusted residual beyond ±1.96.</p>
+    </div>
+    <div id="pt-shell" hidden>
+      <div class="card opts-card">
+        <label>Noun lemmas <input id="ps-nouns" type="text" value="fear, terror" size="34" placeholder="comma-separated, e.g. fear, terror, threat"></label>
+        <label>Compare by <select id="ps-by"></select></label>
+        <label id="ps-show-l">Per group <select id="ps-show"><option value="pct">% of the noun's uses</option><option value="pm">per million tokens</option><option value="n">frequency</option></select></label>
+        <button type="button" class="btn primary" id="ps-run">Go</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" id="ps-csv" disabled><i data-icon="download"></i> CSV</button>
+      </div>
+      <div class="stat-line" id="ps-summary"></div>
+      <div class="card table-card"><table class="data ct" id="ps-table"></table></div>
+      <div class="hint">
+        <p>The four lexico-grammatical patterns of shell nouns (Schmid 2000): <b>N-cl</b> the noun followed by its complement clause (<i>the fear that…</i>, <i>the decision to…</i>, <i>the question whether…</i>); <b>N-be-cl</b> the noun as subject of <i>be</i> with a clause as complement (<i>the fear is that…</i>); <b>th-N</b> the noun with an anaphoric determiner (<i>this fear</i>, <i>such terror</i>); <b>th-be-N</b> a demonstrative subject with the noun as complement of <i>be</i> (<i>this is the fear…</i>).</p>
+        <p>The queries are approximations (open them with P): N-cl (that) also catches relative clauses; th-N catches non-anaphoric <i>that</i> + noun when spaCy tags <i>that</i> as a determiner; th-be-N with <i>it</i> includes cleft and extraposition uses. Schmid counts a noun as a shell use only when its content is spelled out in the clause or the context, so code a sample (Code) before reporting figures. % of the noun = share of all uses of the lemma as a noun.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ DUPLICATES -->
+  <section class="page" id="page-dup">
+    <h1>Duplicate documents</h1>
+    <div class="card opts-card">
+      <label title="Documents are compared as sets of overlapping word sequences of this length">Sequence length <select id="du-k"><option>4</option><option selected>5</option><option>6</option><option>8</option></select> words</label>
+      <label title="List pairs whose Jaccard or containment is at least this">Min. similarity <select id="du-min"><option value="0.3">0.3</option><option value="0.5" selected>0.5</option><option value="0.7">0.7</option><option value="0.9">0.9</option></select></label>
+      <label title="Word sequences found in more documents than this are ignored (formulas, boilerplate)">Ignore sequences in more than <input id="du-df" type="number" min="2" value="20" style="width:5em"> documents</label>
+      <button type="button" class="btn primary" id="du-run">Find duplicates</button>
+    </div>
+    <div class="card pad" id="du-excl-card" hidden>
+      <div class="row between"><h2 id="du-excl-title">Excluded documents</h2><button type="button" class="btn small" id="du-restore-all">Restore all</button></div>
+      <p class="hint">Excluded documents are left out of every search, count and statistic, the whole corpus included (coding projects keep the lines already sampled).</p>
+      <div class="table-card"><table class="data" id="du-excl"></table></div>
+    </div>
+    <div class="stat-line" id="du-summary"></div>
+    <div id="du-out"></div>
+    <div class="du-actions" id="du-actions" hidden>
+      <span id="du-count"></span>
+      <button type="button" class="btn primary" id="du-exclude">Exclude checked documents</button>
+    </div>
+    <p class="hint">Each document is reduced to the set of its word sequences of the chosen length (lowercased, punctuation ignored). <b>Jaccard</b> = shared sequences / all sequences of the two documents: near 1 = the same text. <b>Containment</b> = shared sequences / sequences of the shorter one: near 1 = the shorter text is inside the other (an excerpt, or a speech posted twice with extra material). <b>Exact</b> = identical word sequences. In each group the longest document is kept (on a tie, the shortest file name, so <i>x.txt</i> rather than <i>x-1.txt</i>); the others are ticked when they are exact or near-identical (Jaccard ≥ 0.9). Overlaps are not ticked: repeated stump-speech material can be legitimate, so decide case by case (Open shows the beginning of the text).</p>
+  </section>
+
+  <!-- ================================================================ CODING -->
+  <section class="page" id="page-code">
+    <h1>Coding</h1>
+    <div class="card opts-card cd-top">
+      <label>Project <select id="cd-proj"></select></label>
+      <label>Coder <select id="cd-coder"></select></label>
+      <button type="button" class="btn small" id="cd-coder-add" title="Add a coder (e.g. a second coder for agreement)">+ coder</button>
+      <span class="grow"></span>
+      <button type="button" class="btn small primary" id="cd-new">New project</button>
+      <button type="button" class="btn small" id="cd-edit" disabled>Scheme &amp; sample</button>
+      <button type="button" class="btn small" id="cd-csv" disabled><i data-icon="download"></i> CSV</button>
+      <button type="button" class="btn small" id="cd-json" disabled title="The whole project, to back it up or send it to a second coder"><i data-icon="download"></i> Project</button>
+      <label class="btn small" title="Import a project file (a second coder's work is merged into the same project)">Import<input type="file" id="cd-import" accept=".json" hidden></label>
+      <button type="button" class="btn small" id="cd-del" disabled>Delete</button>
+    </div>
+
+    <div class="card pad cd-form" id="cd-form" hidden>
+      <h2 id="cd-form-title">New coding project</h2>
+      <div id="cd-form-new">
+        <p class="hint" id="cd-form-query"></p>
+        <div class="cd-grid">
+          <label>Name <input id="cd-name" type="text" placeholder="e.g. fear: sense and experiencer"></label>
+          <label title="0 = code every hit">Lines to sample <input id="cd-size" type="number" min="0" value="300"></label>
+          <label title="Same seed = same sample. Leave empty for a random seed (it is recorded).">Seed <input id="cd-seed" type="number" min="0" placeholder="random"></label>
+          <label title="At most this many lines from one document (0 = no limit). Limits the weight of speeches that repeat the word.">Max. lines per document <input id="cd-maxdoc" type="number" min="0" value="0"></label>
+          <label>First coder <input id="cd-coder-name" type="text" value="A"></label>
+        </div>
+      </div>
+      <div id="cd-form-edit" hidden>
+        <div class="cd-grid">
+          <label>Name <input id="cd-ename" type="text"></label>
+          <label title="Enlarge the sample: the lines already drawn stay, new ones come from the same seeded order">Lines in the sample <input id="cd-esize" type="number" min="0"></label>
+        </div>
+        <p class="hint" id="cd-form-info"></p>
+      </div>
+      <h3>Coding scheme</h3>
+      <p class="hint">One card per dimension; one category per line. Each line gets one category per dimension. Renaming keeps the codes; removing a category removes its codes.</p>
+      <div id="cd-dims" class="cd-dims"></div>
+      <div class="row">
+        <button type="button" class="btn small" id="cd-dim-add">+ dimension</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" id="cd-form-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="cd-form-save">Create</button>
+      </div>
+    </div>
+
+    <div id="cd-empty" class="card pad" hidden>
+      <p>No coding project yet. Run a search (Concordance), then click <b>New project</b>: the app draws a reproducible random sample of its lines, which you code on your own dimensions.</p>
+    </div>
+
+    <div id="cd-main" hidden>
+      <div class="row cd-head">
+        <div class="seg" id="cd-tabs"><button type="button" data-t="code" class="on">Code</button><button type="button" data-t="analyse">Analyse</button></div>
+        <div class="stat-line" id="cd-info"></div>
+      </div>
+      <div class="alert" id="cd-mismatch" hidden></div>
+
+      <div id="cd-code">
+        <div class="card opts-card">
+          <label>Show <select id="cd-filter"></select></label>
+          <label>Order <select id="cd-order"><option value="sample">sample (random)</option><option value="corpus">corpus</option></select></label>
+          <label><input type="checkbox" id="cd-auto" checked> Next line when done</label>
+          <span class="grow"></span>
+          <div class="cd-progress"><div class="bar"><span id="cd-bar"></span></div><span id="cd-prog"></span></div>
+        </div>
+        <p class="hint cd-keys">Keys: <kbd>↑</kbd><kbd>↓</kbd> line · <kbd>←</kbd><kbd>→</kbd> or <kbd>Tab</kbd> dimension · <kbd>1</kbd>–<kbd>9</kbd> category · <kbd>0</kbd> clear · <kbd>N</kbd> note · <kbd>Enter</kbd> wider context. Click a category to set it.</p>
+        <div class="card table-card"><table class="data cd-lines" id="cd-lines"></table></div>
+        <div class="row" id="cd-pager"></div>
+      </div>
+
+      <div id="cd-analyse" hidden>
+        <div class="card opts-card">
+          <label>Analysis <select id="ca-kind">
+            <option value="summary">Overview (all dimensions)</option>
+            <option value="crosstab">Category × document attribute</option>
+            <option value="dimdim">Category × category</option>
+            <option value="time">Over time</option>
+            <option value="agreement">Agreement between coders</option></select></label>
+          <label id="ca-dim-l">Dimension <select id="ca-dim"></select></label>
+          <label id="ca-by-l">By <select id="ca-by"></select></label>
+          <label id="ca-bin-l" hidden>Bins of <select id="ca-bin"><option value="1">1 year</option><option value="2">2 years</option><option value="4" selected>4 years</option><option value="8">8 years</option></select></label>
+          <label id="ca-coder2-l" hidden>Second coder <select id="ca-coder2"></select></label>
+          <button type="button" class="btn primary" id="ca-run">Go</button>
+        </div>
+        <div class="cards" id="ca-stats"></div>
+        <div id="ca-out"></div>
+        <div class="hint" id="ca-notes"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ LEXICONS -->
+  <section class="page" id="page-lex">
+    <h1>Lexicons</h1>
+    <div class="card opts-card">
+      <label>Lexicon <select id="lx-lex"></select></label>
+      <label class="btn small" title="NRC word-level file, or a list: one word per line, or word&lt;TAB&gt;category">Upload…<input type="file" id="lx-upload" accept=".txt,.csv,.tsv" hidden></label>
+      <button type="button" class="btn small" id="lx-new">New list</button>
+      <button type="button" class="btn small" id="lx-edit" disabled>Edit words</button>
+      <button type="button" class="btn small" id="lx-del" disabled>Delete</button>
+    </div>
+    <div class="card pad" id="lx-form" hidden>
+      <h2 id="lx-form-title">New word list</h2>
+      <div class="cd-grid"><label>Name <input id="lx-name" type="text" placeholder="e.g. Fear lexemes"></label>
+        <label id="lx-cat-l">Category <input id="lx-cat" type="text" placeholder="same as the name if empty"></label></div>
+      <label class="lx-words-l">Words (one per line; a final * matches any ending: <i>terror*</i>)<textarea id="lx-words" rows="8"></textarea></label>
+      <div class="row"><span class="grow"></span><button type="button" class="btn" id="lx-cancel">Cancel</button><button type="button" class="btn primary" id="lx-save">Save</button></div>
+    </div>
+    <div id="lx-main" hidden>
+      <div class="card opts-card">
+        <label>Category <select id="lx-catsel"></select></label>
+        <label>Match <select id="lx-attr"><option value="lemma">lemmas</option><option value="lc">word forms</option></select></label>
+        <label>Compare by <select id="lx-by"></select></label>
+        <button type="button" class="btn primary" id="lx-run">Go</button>
+        <span class="grow"></span>
+        <button type="button" class="btn small" id="lx-kwic" disabled>Concordance</button>
+        <button type="button" class="btn small" id="lx-cmp" disabled title="Per-document densities and text-level tests">Compare groups</button>
+        <button type="button" class="btn small" id="lx-time" disabled>Over time</button>
+      </div>
+      <div class="stat-line" id="lx-summary"></div>
+      <div class="cards" id="lx-stats"></div>
+      <div class="card table-card" id="lx-groups-card" hidden><table class="data" id="lx-groups"></table></div>
+      <div class="lx-two">
+        <div>
+          <h2 class="section-title">Words that make up the hits</h2>
+          <div class="card table-card"><table class="data" id="lx-top"></table></div>
+          <div class="row"><button type="button" class="btn small" id="lx-stop-add" disabled>Exclude checked words from this category</button></div>
+        </div>
+        <div>
+          <h2 class="section-title">Excluded words</h2>
+          <div class="card pad" id="lx-stop"></div>
+          <div class="hint" id="lx-about"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card pad" id="lx-empty" hidden>
+      <p>No lexicon yet. Upload one, or make your own list with <b>New list</b> (e.g. your fear lexemes: <i>fear, afraid, terror*, scare*</i>).</p>
+      <p>The NRC Word-Emotion Association Lexicon (Mohammad &amp; Turney 2013) is free for research use but cannot be shipped with the app: download it from Saif Mohammad's site (search for "NRC Emotion Lexicon"), unzip it, and upload the word-level file (<code>NRC-Emotion-Lexicon-Wordlevel-v0.92.txt</code>). Its ten categories (anger, anticipation, disgust, fear, joy, sadness, surprise, trust, negative, positive) are read automatically.</p>
+    </div>
+  </section>
+
+  <!-- ================================================================ SIMILAR WORDS -->
+  <section class="page" id="page-thes">
+    <h1>Similar words</h1>
+    <div class="card opts-card">
+      <label>Lemma <input id="th-lemma" type="text" size="14" placeholder="e.g. fear"></label>
+      <label>As <select id="th-pos"><option value="">any part of speech</option><option value="N">noun</option><option value="V">verb</option><option value="ADJ">adjective</option><option value="ADV">adverb</option></select></label>
+      <label>Compare by <select id="th-by"></select></label>
+      <label title="Content words on each side (nouns, verbs, adjectives, adverbs, proper nouns), within the sentence">Window ± <select id="th-win"><option>2</option><option>3</option><option selected>4</option><option>5</option></select></label>
+      <label title="Words and contexts rarer than this in the selection are left out">Min. frequency <input id="th-min" type="number" min="2" value="10" style="width:5em"></label>
+      <label>Show <input id="th-top" type="number" min="5" max="200" value="30" style="width:5em"></label>
+      <button type="button" class="btn primary" id="th-run">Go</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="th-csv" disabled><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="stat-line" id="th-summary"></div>
+    <div id="th-out" class="th-out"></div>
+    <p class="hint">Words whose collocates are most like those of the lemma: each word is described by the content words around it (window ± n, within the sentence), weighted by positive pointwise mutual information with context-distribution smoothing (α = 0.75; Levy, Goldberg &amp; Dagan 2015), and compared with cosine similarity (Turney &amp; Pantel 2010). Hover a word for the collocates it shares with the lemma; click it to make it the new lemma. With <i>Compare by</i>, the model is built separately for each group: words in <b>bold</b> appear in that group's list only. Similarity reflects shared contexts, not synonymy: antonyms and co-hyponyms (<i>fear / hope</i>, <i>terror / violence</i>) score high too. Small groups (under about a million words) give noisy lists; raise the minimum frequency.</p>
+  </section>
+
+  <!-- ================================================================ LEXICAL DIVERSITY -->
+  <section class="page" id="page-div">
+    <h1>Lexical diversity</h1>
+    <div class="card opts-card">
+      <label>Types <select id="dv-attr"><option value="lc" selected>word forms (lowercased)</option><option value="word">word forms (case-sensitive)</option><option value="lemma">lemmas</option></select></label>
+      <label>Tokens <select id="dv-unit"><option value="words" selected>words (no punctuation)</option><option value="nopunctnum">words (no numbers)</option><option value="alpha">letter-only words</option><option value="tokens">all tokens</option></select></label>
+      <label title="Size of the moving window for MATTR, in tokens of the chosen kind. Documents shorter than the window get no MATTR.">MATTR window <input id="dv-win" type="number" min="10" step="10" value="500"></label>
+      <label>Groups <select id="dv-by"></select></label>
+      <div id="dv-subcs" class="vchips" hidden></div>
+      <label title="Documents shorter than this (in tokens of the chosen kind) are left out entirely">Min. document size <input id="dv-min" type="number" min="0" value="0"></label>
+      <button type="button" id="dv-run" class="btn primary">Go</button>
+      <span class="grow"></span>
+      <button type="button" id="dv-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="stat-line" id="dv-summary"></div>
+    <div class="cards" id="dv-stats"></div>
+    <div class="card table-card"><table class="data" id="dv-groups"></table></div>
+    <div class="card pad" id="dv-plot-card" hidden style="margin-top:12px">
+      <div class="row between"><h2 id="dv-plot-title">MATTR per document</h2>
+        <div class="seg" id="dv-metric"><button type="button" data-m="mattr" class="on">MATTR</button><button type="button" data-m="uber">Über</button></div></div>
+      <div id="dv-plot"></div>
+      <p class="hint">Boxes: quartiles of the per-document values; line: median; ◆: mean; whiskers: 1.5 × IQR; ▲: value of the group with all its documents pooled.</p>
+    </div>
+    <div id="dv-pairs-wrap" hidden>
+      <h2 class="section-title" id="dv-pairs-title">Pairwise comparisons</h2>
+      <div class="card table-card"><table class="data" id="dv-pairs"></table></div>
+    </div>
+    <h2 class="section-title">Documents</h2>
+    <div class="card table-card dv-docs"><table class="data" id="dv-docs"></table></div>
+    <p class="hint"><b>TTR</b> = types / tokens; it falls as texts get longer, so compare it only between texts of similar length.
+      <b>Über index</b> U = (log₁₀ N)² / (log₁₀ N − log₁₀ V) (Dugast 1979, as given in Tweedie &amp; Baayen 1998): higher = more diverse; less length-dependent than TTR, but not independent of length.
+      <b>MATTR</b> (Covington &amp; McFall 2010): the mean TTR of every window of <i>w</i> consecutive tokens; windows never cross documents, so it is largely independent of text length (as long as texts are longer than the window). A group's pooled MATTR is the mean over all the windows of its documents.
+      The tests treat each document as one observation (Kruskal-Wallis, then Mann-Whitney U with Bonferroni correction for up to 8 groups).</p>
+  </section>
+
+  <!-- ================================================================ OVER TIME -->
+  <section class="page" id="page-time">
+    <h1>Over time</h1>
+    <div class="card qbar-card" data-qbar></div>
+    <div class="card opts-card">
+      <label>Time <select id="t-attr"></select></label>
+      <label id="t-gran-l">by <select id="t-gran"><option value="year">year</option><option value="quarter">quarter</option><option value="month">month</option></select></label>
+      <label id="t-bin-l">grouped in <select id="t-bin"><option value="1">1 year</option><option value="2">2 years</option><option value="4">4 years</option><option value="8">8 years</option></select></label>
+      <label title="Colour the background by this attribute (e.g. presidency)">Bands <select id="t-band"></select></label>
+      <label title="Share of the periods used for each local fit">Smoothing <select id="t-frac"><option value="0.3">light</option><option value="0.5" selected>medium</option><option value="0.75">strong</option></select></label>
+      <label>Bootstrap CI <select id="t-boot"><option value="0">off</option><option value="1000" selected>1,000 samples</option><option value="2000">2,000 samples</option></select></label>
+      <label title="Shorter documents are left out">Min. document size <input id="t-min" type="number" min="0" value="0"></label>
+      <button type="button" id="t-run" class="btn primary">Go</button>
+      <span class="grow"></span>
+      <button type="button" id="t-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="stat-line" id="t-summary"></div>
+    <div class="cards" id="t-stats"></div>
+    <div class="card pad" id="t-chart-card" hidden>
+      <h2>Frequency per period</h2>
+      <div id="t-chart" class="chart"></div>
+      <p class="hint" id="t-legend"></p>
+    </div>
+    <div class="card table-card" style="margin-top:12px"><table class="data" id="t-table"></table></div>
+
+    <h2 class="section-title">Collocate fluctuation</h2>
+    <div class="card opts-card">
+      <label>Collocates <select id="u-attr"><option value="lemma">lemmas</option><option value="lc">word forms</option></select></label>
+      <label>Range <input id="u-left" type="number" min="0" max="20" value="5"> L <input id="u-right" type="number" min="0" max="20" value="5"> R</label>
+      <label>Top <input id="u-top" type="number" min="3" max="200" value="20"> by <select id="u-stat"><option value="logdice">logDice</option><option value="mi">MI</option><option value="ll">log-likelihood</option><option value="t">T-score</option></select></label>
+      <label title="Collocates need at least this many co-occurrences in a period">Min. co-freq <input id="u-minab" type="number" min="1" value="3"></label>
+      <label title="Periods where the search has fewer hits are left out">Min. hits per period <input id="u-minnode" type="number" min="1" value="10"></label>
+      <button type="button" id="u-run" class="btn primary">Run</button>
+      <span class="grow"></span>
+      <button type="button" id="u-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
+    </div>
+    <p class="hint">Uses the same query, periods and subcorpus as above. In the spirit of Usage Fluctuation Analysis (McEnery, Brezina &amp; Baker 2019): the top collocates of the search in each period, and how much that set changes from one period to the next.</p>
+    <div class="stat-line" id="u-summary"></div>
+    <div class="card pad" id="u-chart-card" hidden>
+      <h2>Change in collocates between adjacent periods</h2>
+      <div id="u-chart" class="chart"></div>
+      <p class="hint">Change = 1 − Dice overlap between the two periods' top-collocate sets (0 = same collocates, 1 = none in common). Line: LOWESS trend. Hover a point to see the collocates gained and lost.</p>
+    </div>
+    <div class="card table-card" style="margin-top:12px"><table class="data" id="u-table"></table></div>
+    <p class="hint" id="u-classes-help"></p>
+  </section>
+
+  <!-- ================================================================ SUBCORPORA -->
+  <section class="page" id="page-subc">
+    <h1>Subcorpora</h1>
+    <div class="twocol">
+      <div>
+        <div class="card table-card"><table class="data" id="sc-table"></table></div>
+        <div class="card opts-card">Create one subcorpus per value of
+          <select id="sc-split-attr"></select> <button type="button" id="sc-split" class="btn">Create</button></div>
+      </div>
+      <div class="card pad">
+        <h2 id="sc-form-title">New subcorpus</h2>
+        <label class="block">Name <input id="sc-name" placeholder="e.g. Obama, 2nd term"></label>
+        <div id="sc-fields"></div>
+        <div class="row"><button type="button" id="sc-save" class="btn primary">Save</button>
+          <button type="button" id="sc-reset" class="btn">Reset</button></div>
+        <p class="hint">A document is included when it matches every attribute you set. Leave an attribute empty to ignore it.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ INFO -->
+  <section class="page" id="page-info">
+    <h1>Corpus info &amp; help</h1>
+    <div class="twocol">
+      <div id="info-body"></div>
+      <div class="card pad help">
+        <h2>CQL cheat sheet</h2>
+        <table class="data compact">
+          <tr><td><code>"fear"</code></td><td>bare string: regex on the default attribute</td></tr>
+          <tr><td><code>[lemma="fear"]</code></td><td>attribute = regular expression (the whole token must match)</td></tr>
+          <tr><td><code>[lc="terror(ism|ist)?"]</code></td><td>regex alternatives</td></tr>
+          <tr><td><code>"Fear"%c</code></td><td><code>%c</code>: ignore case</td></tr>
+          <tr><td><code>[lemma="fear" &amp; tag="N.*"]</code></td><td>and; also <code>|</code>, <code>!</code>, parentheses</td></tr>
+          <tr><td><code>[lemma!="the"]</code></td><td>does not match</td></tr>
+          <tr><td><code>[lc=="u.s."]</code></td><td>literal comparison, no regex</td></tr>
+          <tr><td><code>[]</code></td><td>any token</td></tr>
+          <tr><td><code>X? X* X+ X{2} X{1,3}</code></td><td>repetition of a token or (group)</td></tr>
+          <tr><td><code>[lemma="be"] [lc="afraid"]</code></td><td>sequence</td></tr>
+          <tr><td><code>([lc="fear"] | [lc="terror"]) [lc="of"]</code></td><td>alternative sequences</td></tr>
+          <tr><td><code>[lemma="fear"] []{0,3} [pos="NOUN"]</code></td><td>gap of 0–3 tokens</td></tr>
+          <tr><td><code>… within s</code></td><td>no crossing of sentence boundaries</td></tr>
+          <tr><td><code>… within &lt;doc president="trump" year="201[78]"/&gt;</code></td><td>restrict by metadata (regex)</td></tr>
+        </table>
+        <p class="hint">Attributes: <b>word</b>, <b>lc</b> (lowercased), <b>lemma</b>, <b>tag</b> (Penn Treebank: NN, NNS, VBD, JJ…), <b>pos</b> (Universal POS: NOUN, VERB, ADJ…). Matches never cross documents; the longest match per start is kept; <code>*</code> and <code>+</code> stop after 25 tokens.</p>
+        <h2>Query types</h2>
+        <table class="data compact">
+          <tr><td>simple</td><td>word form <i>or</i> lemma, in any case (as in Sketch Engine), with <code>*</code> and <code>?</code> wildcards</td></tr>
+          <tr><td>lemma</td><td>each word is a lemma: <i>be afraid</i> finds <i>was afraid</i>, <i>are afraid</i>…</td></tr>
+          <tr><td>phrase / word</td><td>exact word forms, in sequence</td></tr>
+          <tr><td>character</td><td>word forms containing a string: <i>fear</i> finds <i>fearful</i>, <i>fearless</i>…</td></tr>
+          <tr><td>CQL</td><td>full query language (above)</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<aside id="drawer" class="drawer" hidden>
+  <div class="drawer-head"><div><div class="drawer-kicker">Context</div><div id="drawer-title"></div></div>
+    <button type="button" id="drawer-close" class="icon-btn" aria-label="Close"><i data-icon="close"></i></button></div>
+  <div id="drawer-meta" class="meta-grid"></div>
+  <div id="drawer-body" class="context"></div>
+  <div class="row"><button type="button" class="btn" id="ctx-more">Wider context</button></div>
+</aside>
+<div id="busy" class="busy" hidden><div class="spin"></div></div>
+<script src="/static/app.js"></script>
+<script src="/static/coding.js"></script>
+<script src="/static/patterns.js"></script>
+<script src="/static/lexthes.js"></script>
+</body>
+</html>

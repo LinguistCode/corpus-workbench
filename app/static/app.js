@@ -1,0 +1,1659 @@
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k instanceof Node ? k : document.createTextNode(k));
+  return e;
+};
+
+// ------------------------------------------------------------------ icons (inline, no external font)
+const P = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICONS = {
+  menu: P('<path d="M4 6h16M4 12h16M4 18h16"/>'),
+  kwic: P('<path d="M4 6h16M8 10h8M4 14h16M8 18h8"/>'),
+  db: P('<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>'),
+  dash: P('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
+  freq: P('<path d="M4 20h16"/><rect x="6" y="11" width="3" height="7" rx=".5"/><rect x="11" y="6" width="3" height="12" rx=".5"/><rect x="16" y="13" width="3" height="5" rx=".5"/>'),
+  coll: P('<circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="18" cy="19" r="2"/><circle cx="5" cy="18" r="2"/><path d="M6.5 6.5l3.3 3.3M17.6 7.3l-3.4 3M16.6 17.6l-2.5-3.4M6.5 16.6l3.3-2.9"/>'),
+  key: P('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>'),
+  subc: P('<path d="M12 4l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4M4 16l8 4 8-4"/>'),
+  info: P('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'),
+  search: P('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
+  filter: P('<path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z"/>'),
+  sort: P('<path d="M8 4v16M4.5 7.5L8 4l3.5 3.5M16 20V4M12.5 16.5L16 20l3.5-3.5"/>'),
+  view: P('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+  download: P('<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/>'),
+  upload: P('<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19h14"/>'),
+  close: P('<path d="M6 6l12 12M18 6L6 18"/>'),
+  pat: P('<path d="M4 6h7M4 12h11M4 18h5"/><path d="M15 5l3 3-3 3M19 15l2 2-2 2"/>'),
+  dup: P('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),
+  dice: P('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="9" cy="15" r="1.2"/>'),
+  lex: P('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/><path d="M9 8h6"/>'),
+  thes: P('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-3.8M8.3 13l7.4 3.8"/>'),
+  tag: P('<path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>'),
+  div: P('<path d="M4 20V10M9 20V6M14 20v-8M19 20V4"/><path d="M3 20h18"/>'),
+  time: P('<path d="M4 19h16"/><path d="M4 15l4-5 4 3 7-8"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="13" r="1"/>'),
+  cmp: P('<path d="M7 4v16M17 4v16"/><rect x="4" y="8" width="6" height="7" rx="1"/><rect x="14" y="6" width="6" height="9" rx="1"/>'),
+};
+function paintIcons(root = document) {
+  for (const i of $$("i[data-icon]", root)) if (!i.firstChild) i.innerHTML = ICONS[i.dataset.icon] || "";
+}
+const icon = name => { const i = el("i", { "data-icon": name }); i.innerHTML = ICONS[name] || ""; return i; };
+
+// ------------------------------------------------------------------ state
+const QTYPES = { simple: "simple", lemma: "lemma", phrase: "phrase", word: "word", character: "character", cql: "CQL" };
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("corpus." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("corpus." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+};
+const S = {
+  info: null, page: "dash", corpus: null, corpora: [], collView: "table",
+  q: store.get("q", { qtype: "simple", text: "", match_case: false, default_attr: "word" }),
+  filter: null,
+  view: store.get("view", { view: "kwic", show: "word", ctx: 10, pageSize: 50, sort: "none", sortAttr: "lc" }),
+  kwic: null, kwicPage: 1, showForm: true,
+  ranFor: { freq: null, coll: null, cmp: null, time: null }, tables: {}, ctxLine: null, ctxWidth: 120,
+};
+
+// ------------------------------------------------------------------ utilities
+const fmtInt = n => (n ?? 0).toLocaleString("en-US");
+const fmtNum = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x)) ? "–" :
+  (!Number.isFinite(x) ? (x > 0 ? "∞" : "−∞") : x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const fmtP = p => p === null || p === undefined ? "–" : (p < 0.0001 ? p.toExponential(1) : p.toFixed(4));
+const rxEscape = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const quote = s => s.replace(/"/g, '\\"');
+
+let busyCount = 0;
+function busy(on) { busyCount += on ? 1 : -1; $("#busy").hidden = busyCount <= 0; }
+function showError(msg) { const e = $("#error"); e.textContent = msg || ""; e.hidden = !msg; if (msg) window.scrollTo({ top: 0 }); }
+
+async function api(path, body, method) {
+  busy(true);
+  try {
+    const opts = { method: method || (body ? "POST" : "GET"), headers: {} };
+    if (S.corpus && path !== "/api/corpora" && !path.includes("?")) {
+      if (body && !(body instanceof FormData)) { if (body.corpus === undefined) body = { ...body, corpus: S.corpus }; }
+      else if (!body) path += "?corpus=" + encodeURIComponent(S.corpus);
+    }
+    if (body instanceof FormData) opts.body = body;
+    else if (body) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+    const r = await fetch(path, opts);
+    if (!r.ok) {
+      let msg = r.statusText;
+      try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch { /* not JSON */ }
+      throw new Error(msg);
+    }
+    return (r.headers.get("content-type") || "").includes("json") ? r.json() : r.blob();
+  } finally { busy(false); }
+}
+function download(blob, name) {
+  const a = el("a", { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function csvOf(cols, rows) {
+  const esc = v => { const s = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const c2 = cols.filter(c => !c.noCsv);
+  return [c2.map(c => esc(c.label)).join(","), ...rows.map(r => c2.map(c => esc(c.csv ? c.csv(r) : r[c.key])).join(","))].join("\n");
+}
+
+// sortable table. cols: {key,label,num,fmt,link,title,sortVal,noCsv}
+function renderTable(id, cols, rows, opts = {}) {
+  const t = $("#" + id);
+  const st = S.tables[id] = { cols, rows, opts, sortKey: null, desc: false };
+  const draw = () => {
+    t.replaceChildren();
+    t.append(el("thead", {}, el("tr", {}, cols.map(c => el("th", {
+      class: c.num ? "num" : "", title: c.title || "",
+      onclick: () => {
+        if (c.noSort) return;
+        st.desc = st.sortKey === c.key ? !st.desc : !!c.num;
+        st.sortKey = c.key;
+        const v = r => (c.sortVal ? c.sortVal(r) : r[c.key]);
+        rows.sort((a, b) => { const x = v(a), y = v(b); const cmp = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y)); return st.desc ? -cmp : cmp; });
+        draw();
+      },
+    }, c.label + (st.sortKey === c.key ? (st.desc ? " ▾" : " ▴") : ""))))));
+    const body = el("tbody");
+    for (const r of rows) {
+      body.append(el("tr", {}, cols.map(c => {
+        const content = c.fmt ? c.fmt(r) : r[c.key];
+        const td = el("td", { class: [c.num ? "num" : "", c.link ? "link" : "", c.cls || ""].join(" ").trim() });
+        if (content instanceof Node) td.append(content); else td.textContent = content ?? "";
+        if (c.link) td.addEventListener("click", () => c.link(r));
+        return td;
+      })));
+    }
+    if (!rows.length) body.append(el("tr", {}, el("td", { colspan: cols.length, class: "empty" }, opts.empty || "No results")));
+    t.append(body);
+  };
+  draw();
+}
+const pnButtons = (onP, onN) => el("span", {},
+  onP && el("button", { class: "pn-btn", title: "Positive: show these lines", onclick: e => { e.stopPropagation(); onP(); } }, "P"),
+  onN && el("button", { class: "pn-btn", title: "Negative: show the other lines", onclick: e => { e.stopPropagation(); onN(); } }, "N"));
+
+// ------------------------------------------------------------------ query
+const UNIT_LABEL = { tokens: "tokens", words: "words", nopunctnum: "words (no numbers)", alpha: "letter-only words" };
+const unit = () => $("#unit").value || "tokens";
+const unitLabel = (u = unit()) => UNIT_LABEL[u] || u;
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+function queryBody() {
+  return { query: S.q.text, qtype: S.q.qtype, match_case: !!S.q.match_case, default_attr: S.q.default_attr || "word",
+    subcorpus: $("#subc").value || null, filter: S.filter, unit: unit() };
+}
+const qKey = () => JSON.stringify(queryBody());
+const subcName = () => $("#subc").selectedOptions[0]?.textContent || "Whole corpus";
+
+function setQuery(q, { history = true } = {}) {
+  S.q = { ...S.q, ...q };
+  store.set("q", S.q);
+  if (history && S.q.text.trim()) {
+    const h = store.get("history", []).filter(x => !(x.qtype === S.q.qtype && x.text === S.q.text));
+    h.unshift({ qtype: S.q.qtype, text: S.q.text, match_case: S.q.match_case, default_attr: S.q.default_attr });
+    store.set("history", h.slice(0, 12));
+  }
+}
+
+function fillForm() {
+  const q = S.q;
+  const basic = q.qtype === "simple" && !S.filter;
+  setFormTab(basic ? "basic" : "advanced");
+  $("#q-basic").value = q.qtype === "simple" ? q.text : "";
+  $$("input[name=qtype]").forEach(r => { r.checked = r.value === q.qtype; });
+  $("#q-adv").value = q.qtype !== "cql" ? q.text : "";
+  $("#q-cql").value = q.qtype === "cql" ? q.text : "";
+  $("#match-case").checked = !!q.match_case;
+  $("#default-attr").value = q.default_attr || "word";
+  if (S.filter) {
+    $("#ff-mode").value = S.filter.mode; $("#ff-attr").value = S.filter.attr; $("#ff-value").value = S.filter.value;
+    $("#ff-left").value = S.filter.left; $("#ff-right").value = S.filter.right;
+  } else $("#ff-value").value = "";
+  syncQtype();
+}
+function setFormTab(t) {
+  $$("[data-ftab]").forEach(b => b.classList.toggle("on", b.dataset.ftab === t));
+  $("#ftab-basic").hidden = t !== "basic";
+  $("#ftab-advanced").hidden = t !== "advanced";
+  (t === "basic" ? $("#q-basic") : (currentQtype() === "cql" ? $("#q-cql") : $("#q-adv"))).focus();
+}
+const currentQtype = () => $("input[name=qtype]:checked")?.value || "simple";
+const HINTS = {
+  simple: "Each word matches a word form or a lemma, in any case (as in Sketch Engine): fear also finds fears, feared, fearing. * = any characters, ? = one character.",
+  lemma: "Each word is a lemma: “be afraid” finds was afraid, are afraid…",
+  phrase: "Exact word forms in sequence: “fear itself”.",
+  word: "Exact word form(s).",
+  character: "Word forms containing this string: “fear” finds fearful, fearless, fearmongering…",
+  cql: "Corpus Query Language. Ctrl+Enter to search.",
+};
+function syncQtype() {
+  const t = currentQtype();
+  const cql = t === "cql";
+  const wasCql = !$("#q-cql").hidden;
+  if (cql !== wasCql) {
+    const from = cql ? $("#q-adv") : $("#q-cql"), to = cql ? $("#q-cql") : $("#q-adv");
+    if (!to.value.trim() && from.value.trim() && !(cql === false && /[\[\]"]/.test(from.value))) to.value = from.value;
+  }
+  $("#q-adv").hidden = cql; $("#q-cql").hidden = !cql;
+  $("#opt-case").hidden = cql; $("#opt-default").hidden = !cql; $("#cql-help-link").hidden = !cql;
+  $("#q-adv").placeholder = { simple: "fear*  ·  afraid of", lemma: "be afraid", phrase: "fear itself", word: "terror", character: "fear" }[t] || "";
+  $("#qtype-hint").textContent = HINTS[t];
+}
+
+function submitForm() {
+  const basic = !$("#ftab-basic").hidden;
+  let q;
+  if (basic) {
+    const txt = $("#q-basic").value.trim();
+    // A query that looks like CQL ([attr="…"], "…", or a parenthesised group) is run as CQL
+    const looksCql = /^[\[(]/.test(txt) || /^"[^"]*"(%c)?(\s|$)/.test(txt);
+    q = { qtype: looksCql ? "cql" : "simple", text: txt, match_case: false };
+  }
+  else {
+    const t = currentQtype();
+    q = { qtype: t, text: (t === "cql" ? $("#q-cql").value : $("#q-adv").value).trim(),
+      match_case: $("#match-case").checked, default_attr: $("#default-attr").value };
+  }
+  if (!q.text) { showError("Type a query first."); return; }
+  const fv = basic ? "" : $("#ff-value").value.trim();
+  S.filter = fv ? { mode: $("#ff-mode").value, attr: $("#ff-attr").value, value: fv, left: +$("#ff-left").value || 0, right: +$("#ff-right").value || 0 } : null;
+  setQuery(q);
+  S.view.sort = "none";
+  runKwic(1);
+}
+
+// compact query bar on Frequency / Collocations
+function renderQbars() {
+  for (const box of $$("[data-qbar]")) {
+    const sel = el("select", { "aria-label": "Query type" }, Object.entries(QTYPES).map(([v, l]) => el("option", { value: v, selected: v === S.q.qtype }, l)));
+    const inp = el("input", { value: S.q.text, spellcheck: "false", class: S.q.qtype === "cql" ? "mono" : "", placeholder: "query" });
+    sel.addEventListener("change", () => { inp.className = sel.value === "cql" ? "mono" : ""; });
+    const go = () => {
+      if (!inp.value.trim()) { showError("Type a query first."); return; }
+      setQuery({ qtype: sel.value, text: inp.value.trim() });
+      const pg = box.closest(".page").id.replace("page-", "");
+      ({ freq: runFreq, coll: runColl, cmp: runCmp, time: runTime })[pg]();
+    };
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+    const filterChip = S.filter ? el("span", { class: "chip" }, el("span", { class: "k" }, S.filter.mode === "pos" ? "with" : "without"),
+      `${S.filter.attr} ${S.filter.value}`, el("button", { title: "Remove filter", onclick: () => { S.filter = null; renderQbars(); } }, "×")) : null;
+    box.replaceChildren(el("div", { class: "qbar" }, icon("search"), sel, inp, filterChip,
+      el("button", { class: "btn primary", type: "button", onclick: go }, "Search")));
+  }
+}
+
+// ------------------------------------------------------------------ navigation
+function setPage(p, push = true) {
+  if (!$("#page-" + p)) p = "dash";
+  S.page = p;
+  $$(".page").forEach(s => s.classList.toggle("on", s.id === "page-" + p));
+  $$(".sidebar a").forEach(a => a.classList.toggle("on", a.dataset.page === p));
+  $("#sidebar").classList.remove("open");
+  closeMenus();
+  showError("");
+  if (push && location.hash !== "#" + p) history.pushState(null, "", "#" + p);
+  if (p === "kwic") showKwicView();
+  if (p === "dash") renderHistory();
+  if (p === "div" && S.info && S.dvKey !== dvKey()) runDiv();
+  if (p === "code" && typeof codingEnter === "function") codingEnter();
+  if ((p === "pat" || p === "dup") && typeof patEnter === "function") patEnter(p);
+  if ((p === "lex" || p === "thes") && typeof lexEnter === "function") lexEnter(p);
+  if (["freq", "coll", "cmp", "time"].includes(p)) {
+    renderQbars();
+    const extra = p === "freq" ? $("#fr-by").value : p === "cmp" ? cmpKey() : p === "time" ? timeKey() : "";
+    if (S.q.text.trim() && S.ranFor[p] !== qKey() + extra) ({ freq: runFreq, coll: runColl, cmp: runCmp, time: runTime })[p]();
+  }
+  window.scrollTo({ top: 0 });
+}
+function showKwicView() {
+  const results = !S.showForm && S.kwic;
+  $("#kwic-form-view").hidden = !!results;
+  $("#kwic-results-view").hidden = !results;
+  if (!results) fillForm();
+}
+
+// ------------------------------------------------------------------ concordance
+function tokSpan(t, show) {
+  const [w, lemma, tag, pos] = t;
+  const s = el("span", { class: "tok", title: `${lemma} · ${tag} · ${pos}` }, w);
+  if (show !== "word") {
+    const which = show.split("/")[1];
+    s.append(el("sub", {}, which === "lemma" ? lemma : which === "tag" ? tag : pos));
+  }
+  return s;
+}
+function tokRun(tokens, show, trailing = false) {
+  const frag = document.createDocumentFragment();
+  tokens.forEach((t, i) => { frag.append(tokSpan(t, show)); if ((trailing || i < tokens.length - 1) && t[t.length - 1]) frag.append(" "); });
+  return frag;
+}
+function refLabel(meta) {
+  const keys = (S.info?.doc_attrs || []).map(a => a.name).filter(k => k !== "year" || !meta.date);
+  const parts = keys.slice(0, 2).map(k => meta[k]).filter(Boolean);
+  return parts.length ? parts.join(" · ") : meta.file;
+}
+
+async function runKwic(page = 1) {
+  showError("");
+  closeMenus();
+  const v = S.view;
+  const body = { ...queryBody(), page, page_size: v.pageSize, sort: v.sort, sort_attr: v.sortAttr, ctx: v.ctx, view: v.view };
+  const qk = JSON.stringify([S.q.text, S.q.qtype, S.q.match_case, $("#subc").value, S.filter]);
+  if (S.sample && S.sample.key !== qk) S.sample = null;   // a new search drops the sample
+  if (S.sample) body.sample = { n: S.sample.n, seed: S.sample.seed, per_doc: S.sample.per_doc };
+  try {
+    const res = await api("/api/kwic", body);
+    S.kwic = { body, res };
+    S.kwicPage = page;
+    S.showForm = false;
+    store.set("view", S.view);
+    if (S.page !== "kwic") setPage("kwic"); else showKwicView();
+    renderKwic(res);
+  } catch (e) {
+    showError(e.message);
+    if (S.page === "kwic" && !S.kwic) { S.showForm = true; showKwicView(); }
+  }
+}
+
+function renderKwic(res) {
+  const v = S.view;
+  const chips = $("#k-chips");
+  chips.replaceChildren(
+    el("span", { class: "chip" }, el("span", { class: "k" }, QTYPES[S.q.qtype]), S.q.qtype === "cql" ? el("code", {}, S.q.text) : S.q.text),
+    el("span", { class: "chip" }, el("span", { class: "k" }, "in"), subcName()),
+  );
+  if (S.q.qtype !== "cql") chips.append(el("span", { class: "chip", title: "The query as CQL" }, el("span", { class: "k" }, "CQL"), el("code", {}, res.cql)));
+  if (S.filter) chips.append(el("span", { class: "chip" }, el("span", { class: "k" }, S.filter.mode === "pos" ? "containing" : "not containing"),
+    `${S.filter.attr} “${S.filter.value}” (${S.filter.left}L ${S.filter.right}R)`,
+    el("button", { title: "Remove filter", onclick: () => { S.filter = null; runKwic(1); } }, "×")));
+  if (res.sample) chips.append(el("span", { class: "chip" }, el("span", { class: "k" }, "random sample"),
+    `${fmtInt(res.total)} of ${fmtInt(res.all_hits)} · seed ${res.sample.seed}` + (res.sample.per_doc ? ` · ≤ ${res.sample.per_doc} per document` : ""),
+    el("button", { title: "All lines", onclick: () => { S.sample = null; runKwic(1); } }, "×")));
+  if (v.sort !== "none") chips.append(el("span", { class: "chip" }, el("span", { class: "k" }, "sorted"),
+    v.sort === "random" ? "shuffled" : `${v.sort.replace(/left(\d)/, "$1L").replace(/right(\d)/, "$1R")} by ${v.sortAttr}`,
+    el("button", { title: "Corpus order", onclick: () => { S.view.sort = "none"; runKwic(1); } }, "×")));
+  $("#k-hits").replaceChildren(res.sample ? el("div", {}, el("b", {}, fmtInt(res.total)), ` lines sampled from ${fmtInt(res.all_hits)} hits`) : el("div", {}, el("b", {}, fmtInt(res.total)), " hits"),
+    el("div", {}, `${fmtNum(res.pm, 2)} per million ${unitLabel()} · ${fmtInt(res.sample ? res.all_docs : res.docs_with_hits)} documents${res.sample ? ` (sample: ${fmtInt(res.docs_with_hits)})` : ""} · ${res.ms} ms`));
+  $$("#view-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === v.view));
+  $("#show-attr").value = v.show; $("#ctx").value = v.ctx; $("#page-size").value = String(v.pageSize);
+
+  const t = $("#k-table");
+  const sentence = v.view === "sentence";
+  t.className = "kwic" + (sentence ? " sentence" : "");
+  t.replaceChildren(sentence
+    ? el("colgroup", {}, el("col", { style: "width:52px" }), el("col", { style: "width:170px" }), el("col"))
+    : el("colgroup", {}, el("col", { style: "width:52px" }), el("col", { style: "width:170px" }), el("col", { style: "width:42%" }), el("col", { style: "width:16%" }), el("col", { style: "width:42%" })));
+  const body = el("tbody");
+  const offset = (res.page - 1) * res.page_size;
+  res.lines.forEach((l, i) => {
+    const n = el("td", { class: "n" }, String(offset + i + 1));
+    const ref = el("td", { class: "ref", title: Object.entries(l.meta).map(([k, x]) => `${k}: ${x}`).join("\n"), onclick: () => openContext(l) }, refLabel(l.meta));
+    if (sentence) {
+      body.append(el("tr", {}, n, ref, el("td", { class: "sent" }, tokRun(l.left, v.show, true),
+        el("span", { class: "nd", onclick: () => openContext(l) }, tokRun(l.node, v.show)), l.right.length && l.node.at(-1).at(-1) ? " " : "", tokRun(l.right, v.show))));
+    } else {
+      body.append(el("tr", {}, n, ref,
+        el("td", { class: "left" }, el("div", {}, tokRun(l.left, v.show))),
+        el("td", { class: "node", onclick: () => openContext(l) }, tokRun(l.node, v.show)),
+        el("td", { class: "right" }, tokRun(l.right, v.show))));
+    }
+  });
+  if (!res.lines.length) body.append(el("tr", {}, el("td", { colspan: sentence ? 3 : 5, class: "empty" }, "No hits. Check the query, the subcorpus or the filter.")));
+  t.append(body);
+
+  const pages = Math.max(1, Math.ceil(res.total / res.page_size));
+  const p = $("#k-pager");
+  p.replaceChildren();
+  if (pages > 1) {
+    const go = k => runKwic(Math.max(1, Math.min(pages, k)));
+    p.append(el("button", { onclick: () => go(1), disabled: res.page === 1, title: "First" }, "«"),
+      el("button", { onclick: () => go(res.page - 1), disabled: res.page === 1 }, "‹ Previous"),
+      el("span", { class: "dim" }, "Page"), el("input", { type: "number", min: 1, max: pages, value: res.page, onchange: e => go(+e.target.value) }),
+      el("span", { class: "dim" }, `of ${fmtInt(pages)}`),
+      el("button", { onclick: () => go(res.page + 1), disabled: res.page === pages }, "Next ›"),
+      el("button", { onclick: () => go(pages), disabled: res.page === pages, title: "Last" }, "»"));
+  }
+}
+
+async function openContext(line, width) {
+  S.ctxLine = line;
+  S.ctxWidth = width || 120;
+  try {
+    const res = await api("/api/context", { start: line.start, end: line.end, width: S.ctxWidth });
+    $("#drawer-title").textContent = refLabel(res.meta);
+    $("#drawer-meta").replaceChildren(...Object.entries(res.meta).flatMap(([k, v]) => [el("span", { class: "k" }, k), el("span", {}, v)]));
+    const box = $("#drawer-body");
+    box.replaceChildren();
+    let p = el("p");
+    if (!res.at_doc_start) p.append("… ");
+    res.tokens.forEach((t, i) => {
+      const pos = res.offset + i;
+      p.append(el("span", { class: pos >= res.start && pos < res.end ? "hit" : "", title: `${t[1]} · ${t[2]}` }, t[0]));
+      const ws = t[t.length - 1];
+      if (ws === 2) { box.append(p); p = el("p"); } else if (ws === 1) p.append(" ");
+    });
+    if (!res.at_doc_end) p.append(" …");
+    box.append(p);
+    $("#drawer").hidden = false;
+    box.querySelector(".hit")?.scrollIntoView({ block: "center" });
+  } catch (e) { showError(e.message); }
+}
+
+function concordanceFor(cql, subcorpus, filter) {
+  setQuery({ qtype: "cql", text: cql });
+  if (subcorpus !== undefined) setSubc(subcorpus || "");
+  S.filter = filter || null;
+  S.view.sort = "none";
+  runKwic(1);
+}
+function withDoc(cql, attr, value) {
+  const clause = `${attr}="${quote(rxEscape(value))}"`;
+  if (/within\s*<doc[^>]*\/?>\s*$/.test(cql)) return cql.replace(/within\s*<doc([^>]*?)\s*\/?>\s*$/, `within <doc$1 ${clause}/>`);
+  return `${cql} within <doc ${clause}/>`;
+}
+
+// menus
+function closeMenus() { $$(".menu").forEach(m => { m.hidden = true; }); $$("[data-menu]").forEach(b => b.classList.remove("on")); }
+function toggleMenu(name, btn) {
+  const m = $("#menu-" + name);
+  const open = m.hidden;
+  closeMenus();
+  m.hidden = !open;
+  btn.classList.toggle("on", open);
+}
+function buildFreqMenu() {
+  const m = $("#menu-freq");
+  const go = by => () => { closeMenus(); $("#fr-by").value = by; setPage("freq"); };
+  m.replaceChildren(el("div", { class: "menu-title" }, "Text types"),
+    ...(S.info?.doc_attrs || []).filter(a => a.name !== "date").map(a => el("button", { onclick: go("doc_attr:" + a.name) }, `by ${a.name}`)),
+    el("button", { onclick: go("doc") }, "by document"),
+    el("button", { onclick: () => { closeMenus(); setPage("time"); } }, "over time…"),
+    el("div", { class: "menu-sep" }), el("div", { class: "menu-title" }, "Node"),
+    el("button", { onclick: go("node:lc") }, "word forms"), el("button", { onclick: go("node:lemma") }, "lemmas"),
+    el("button", { onclick: go("node:tag") }, "tags"), el("button", { onclick: go("node:pos") }, "POS"));
+}
+
+// ------------------------------------------------------------------ frequency
+async function runFreq() {
+  if (!S.q.text.trim()) { showError("Type a query first."); return; }
+  showError("");
+  const [by, attr] = $("#fr-by").value.split(":");
+  try {
+    const res = await api("/api/frequency", { ...queryBody(), by, attr: attr || null });
+    S.ranFor.freq = qKey() + $("#fr-by").value;
+    renderFreq(res, by, attr);
+  } catch (e) { showError(e.message); }
+}
+function renderFreq(res, by, attr) {
+  const sm = res.summary;
+  $("#fr-summary").replaceChildren(el("b", {}, fmtInt(sm.total)), " hits · ", el("b", {}, fmtNum(sm.pm, 2)), ` per million ${unitLabel()} · ${subcName()} (${fmtInt(sm.size)} ${unitLabel()})`);
+  const cards = $("#fr-stats");
+  cards.replaceChildren();
+  const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
+  if (sm.dispersion) {
+    card("Range (documents)", `${fmtInt(sm.dispersion.range)} / ${fmtInt(sm.dispersion.parts)}`);
+    card("DP / DPnorm", `${fmtNum(sm.dispersion.dp, 3)} / ${fmtNum(sm.dispersion.dp_norm, 3)}`,
+      "Deviation of proportions over documents (Gries 2008; Lijffijt & Gries 2012): 0 = even, 1 = maximally uneven.");
+  }
+  if (sm.arf !== undefined) card("ARF", `${fmtNum(sm.arf, 1)}  (${fmtNum(100 * sm.arf / Math.max(1, sm.total), 1)}% of f)`,
+    "Average reduced frequency (Savický & Hlaváčová 2002): the frequency discounted for clustering. Equal to f when the hits are evenly spread through the searched text, close to 1 when they all occur together.");
+  const g = res.gof;
+  if (g) {
+    card(`χ² (df = ${g.df})`, `${fmtNum(g.chi2, 2)}  ·  p = ${fmtP(g.chi2_p)}`, "Goodness of fit: observed hits per category vs expected hits proportional to category size.");
+    card(`G (df = ${g.df})`, `${fmtNum(g.g, 2)}  ·  p = ${fmtP(g.g_p)}`);
+    card("Cohen's w", fmtNum(g.cohen_w, 3), "√(χ²/n). Benchmarks: 0.1 small, 0.3 medium, 0.5 large.");
+    if (g.min_expected < 5) card("Warning", `min. expected = ${fmtNum(g.min_expected, 1)} (< 5)`, "", true);
+  }
+  const maxPm = Math.max(1e-9, ...res.rows.map(r => r.pm || 0));
+  const maxPct = Math.max(1e-9, ...res.rows.map(r => r.pct || 0));
+  const bar = (v, max) => el("span", {}, el("span", { class: "bar", style: `width:${Math.round(90 * v / max)}px` }), " ", fmtNum(v, 2));
+  const cql = res.cql;
+  const sub = $("#subc").value || null;
+  const keepFilter = S.filter;
+  let cols;
+  if (by === "doc_attr") {
+    cols = [
+      { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, attr, r.value === "(none)" ? "" : r.value), sub, keepFilter)) },
+      { key: "value", label: attr },
+      { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
+      { key: "pm", label: "Rel. freq (pm)", num: true, fmt: r => bar(r.pm, maxPm) },
+      { key: "size", label: cap(unitLabel()), num: true, fmt: r => fmtInt(r.size) },
+      { key: "docs_with_hits", label: "Docs with hits", num: true, fmt: r => `${fmtInt(r.docs_with_hits)} / ${fmtInt(r.docs)}` },
+      { key: "expected", label: "Expected", num: true, fmt: r => fmtNum(r.expected, 1) },
+      { key: "residual", label: "Std. residual", num: true, title: "(O − E)/√E; beyond ±1.96 ≈ p < .05 for that cell",
+        fmt: r => el("span", { class: r.residual > 1.96 ? "pos-res" : r.residual < -1.96 ? "neg-res" : "" }, fmtNum(r.residual, 2)) },
+    ];
+  } else if (by === "doc") {
+    const extra = (S.info.doc_attrs || []).filter(a => a.name !== "year").slice(0, 2).map(a => ({ key: "m_" + a.name, label: a.name, sortVal: r => r.meta[a.name] || "", fmt: r => r.meta[a.name] || "", csv: r => r.meta[a.name] || "" }));
+    cols = [
+      { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, "file", r.value), sub, keepFilter)) },
+      { key: "value", label: "Document" }, ...extra,
+      { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
+      { key: "pm", label: "Rel. freq (pm)", num: true, fmt: r => bar(r.pm, maxPm) },
+      { key: "size", label: cap(unitLabel()), num: true, fmt: r => fmtInt(r.size) },
+    ];
+  } else {
+    cols = [
+      { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(r.value.split(" ").map(x => `[${attr}=="${quote(x)}"]`).join(" "), sub)) },
+      { key: "value", label: { lc: "word form", lemma: "lemma", tag: "tag", pos: "POS", word: "word" }[attr] || attr },
+      { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
+      { key: "pct", label: "% of hits", num: true, fmt: r => bar(r.pct, maxPct) },
+      { key: "arf", label: "ARF", num: true, fmt: r => fmtNum(r.arf, 1), title: "Average reduced frequency (Savický & Hlaváčová 2002): frequency discounted for clustering in the searched text" },
+      { key: "arf_pct", label: "ARF / f", num: true, sortVal: r => r.arf / r.hits, fmt: r => fmtNum(100 * r.arf / r.hits, 1) + "%", csv: r => r.arf / r.hits, title: "100% = evenly spread; low = bursty" },
+    ];
+  }
+  renderTable("fr-table", cols, res.rows, { empty: "No hits" });
+  $("#fr-csv").disabled = !res.rows.length;
+}
+
+// ------------------------------------------------------------------ collocations
+async function runColl() {
+  if (!S.q.text.trim()) { showError("Type a query first."); return; }
+  showError("");
+  const body = { ...queryBody(), attr: $("#c-attr").value, left: +$("#c-left").value, right: +$("#c-right").value,
+    within_s: $("#c-sent").checked, exclude_punct: $("#c-punct").checked, min_fab: +$("#c-minab").value || 1,
+    min_fb: +$("#c-minb").value || 1, sort: $("#c-sort").value };
+  try {
+    const res = await api("/api/collocations", body);
+    S.collRes = res; S.collBody = body;
+    S.ranFor.coll = qKey();
+    $("#c-summary").replaceChildren("Node: ", el("b", {}, fmtInt(res.f_a)), ` hits · ${subcName()} (N = ${fmtInt(res.n)} ${unitLabel()}) · range ${body.left}L–${body.right}R${body.within_s ? " within sentence" : ""} · `,
+      el("b", {}, fmtInt(res.rows.length)), " collocates");
+    const attr = res.attr;
+    const sub = $("#subc").value || null;
+    const flt = (mode, r) => ({ mode, attr, value: rxEscape(r.item), left: body.left, right: body.right });
+    const cols = [
+      { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(res.cql, sub, flt("pos", r)), () => concordanceFor(res.cql, sub, flt("neg", r))) },
+      { key: "item", label: "Collocate" },
+      { key: "f_ab", label: "Co-occ.", num: true, fmt: r => fmtInt(r.f_ab), title: "Co-occurrences in the range" },
+      { key: "f_b", label: "Candidate freq", num: true, fmt: r => fmtInt(r.f_b), title: "Frequency of the collocate in the (sub)corpus" },
+      { key: "left", label: "L", num: true, fmt: r => fmtInt(r.left) },
+      { key: "right", label: "R", num: true, fmt: r => fmtInt(r.right) },
+      { key: "logdice", label: "logDice", num: true, fmt: r => fmtNum(r.logdice, 2), title: "Rychlý (2008); max 14" },
+      { key: "mi", label: "MI", num: true, fmt: r => fmtNum(r.mi, 2), title: "Church & Hanks (1990)" },
+      { key: "mi3", label: "MI3", num: true, fmt: r => fmtNum(r.mi3, 2) },
+      { key: "t", label: "T-score", num: true, fmt: r => fmtNum(r.t, 2) },
+      { key: "ll", label: "Log-likelihood", num: true, fmt: r => fmtNum(r.ll, 1), title: "Dunning (1993)" },
+    ];
+    renderTable("c-table", cols, res.rows, { empty: "No collocates above the thresholds" });
+    $("#c-csv").disabled = !res.rows.length;
+    if (S.collView === "network") netInit();
+    if (S.collView === "groups") runCollGroups();
+  } catch (e) { showError(e.message); }
+}
+function collBody() {
+  return { ...queryBody(), attr: $("#c-attr").value, left: +$("#c-left").value, right: +$("#c-right").value,
+    within_s: $("#c-sent").checked, exclude_punct: $("#c-punct").checked, min_fab: +$("#c-minab").value || 1,
+    min_fb: +$("#c-minb").value || 1, sort: $("#c-sort").value };
+}
+function setCollView(v) {
+  S.collView = v;
+  $$("#c-view button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  $("#c-view-table").hidden = v !== "table";
+  $("#c-view-network").hidden = v !== "network";
+  $("#c-view-groups").hidden = v !== "groups";
+  if (v === "network" && S.collRes && !NET.nodes.length) netInit();
+  if (v === "groups" && S.q.text.trim() && S.cgKey !== qKey() + cgKey()) runCollGroups();
+}
+
+// ------------------------------------------------------------------ collocation network (GraphColl style)
+const NET = { nodes: [], edges: [], byKey: new Map(), sel: null, tf: { x: 0, y: 0, k: 1 }, root: null };
+const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function mix(c1, c2, t) {
+  const h = c => { c = c.replace("#", ""); if (c.length === 3) c = [...c].map(x => x + x).join(""); return [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)); };
+  const a = h(c1), b = h(c2);
+  return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+const netKey = (attr, item) => attr + ":" + item.toLowerCase();
+function netInit() {
+  const res = S.collRes;
+  if (!res) return;
+  NET.nodes = []; NET.edges = []; NET.byKey = new Map(); NET.sel = null; NET.tf = { x: 0, y: 0, k: 1 };
+  NET.attr = res.attr; NET.body = S.collBody; NET.cql = res.cql; NET.sub = $("#subc").value || null;
+  const single = S.q.qtype !== "cql" && S.q.text.trim().split(/\s+/).length === 1 && !/[*?]/.test(S.q.text);
+  const root = { key: single ? netKey(res.attr, S.q.text.trim()) : "__root", label: S.q.text.trim(), x: 0, y: 0, level: 0, expanded: true, isRoot: true, f_a: res.f_a };
+  NET.root = root;
+  NET.nodes.push(root); NET.byKey.set(root.key, root);
+  netAddChildren(root, res.rows.slice(0, +$("#n-k").value || 12), res.sort || $("#c-sort").value);
+  netFit();
+  netSelect(root);
+  netDraw();
+}
+function netAddChildren(parent, rows, sort) {
+  const sortKey = S.collBody?.sort || "logdice";
+  rows = rows.filter(r => netKey(NET.attr, r.item) !== parent.key);
+  if (!rows.length) return;
+  const sc = rows.map(r => r[sortKey]);
+  const lo = Math.min(...sc), hi = Math.max(...sc);
+  const norm = v => hi > lo ? (v - lo) / (hi - lo) : 1;
+  const fmax = Math.max(...rows.map(r => r.f_ab));
+  const isRoot = parent.isRoot;
+  const away = isRoot ? 0 : Math.atan2(parent.y - NET.root.y, parent.x - NET.root.x);
+  const base = isRoot ? 1 : 0.95;
+  const before = new Set(NET.nodes.map(n => n.key));
+  const place = (group, center, spread) => {
+    const g = group.slice().sort((a, b) => b[sortKey] - a[sortKey]);
+    const n = g.length;
+    const offsets = g.map((_, i) => (i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2))).map(o => n > 1 ? o * spread / Math.max(1, n - 1) * 2 : 0);
+    g.forEach((r, i) => {
+      const ang = center + offsets[i];
+      const d = (110 + 230 * (1 - norm(r[sortKey]))) * base;
+      netLink(parent, r, parent.x + d * Math.cos(ang), parent.y + d * Math.sin(ang), Math.log1p(r.f_ab) / Math.log1p(fmax), sortKey);
+    });
+  };
+  if (isRoot) {
+    const left = rows.filter(r => r.left > r.right), right = rows.filter(r => !(r.left > r.right));
+    place(left, Math.PI, Math.min(1.25, 0.18 * left.length));
+    place(right, 0, Math.min(1.25, 0.18 * right.length));
+  } else {
+    place(rows, away, Math.min(1.5, 0.2 * rows.length));
+  }
+  netRelax(NET.nodes.filter(n => !before.has(n.key)));
+}
+function netFit() {
+  if (!NET.nodes.length) return;
+  const xs = NET.nodes.map(n => n.x), ys = NET.nodes.map(n => n.y);
+  const x0 = Math.min(...xs) - 70, x1 = Math.max(...xs) + 70, y0 = Math.min(...ys) - 30, y1 = Math.max(...ys) + 30;
+  const k = Math.min(1.4, Math.max(0.3, Math.min(1120 / (x1 - x0), 660 / (y1 - y0))));
+  NET.tf = { k, x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k };
+}
+function netRelax(fresh) {
+  // push newly placed words apart from every other word (simple collision avoidance)
+  const w = n => Math.max(34, n.label.length * 7.6 + 18);
+  for (let it = 0; it < 40; it++) {
+    let moved = false;
+    for (const a of fresh) for (const b of NET.nodes) {
+      if (a === b) continue;
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const minX = (w(a) + w(b)) / 2 + 6, minY = 30;
+      if (Math.abs(dx) < minX && Math.abs(dy) < minY) {
+        const push = (minY - Math.abs(dy)) / 2 + 1;
+        a.y += dy >= 0 ? push : -push;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
+function netLink(parent, r, x, y, shade, sortKey) {
+  const key = netKey(NET.attr, r.item);
+  let n = NET.byKey.get(key);
+  if (!n) {
+    n = { key, label: r.item, x, y, level: parent.level + 1, expanded: false, shade, parent: parent.key };
+    NET.nodes.push(n); NET.byKey.set(key, n);
+  }
+  if (!NET.edges.some(e => (e.a === parent.key && e.b === key) || (e.a === key && e.b === parent.key)))
+    NET.edges.push({ a: parent.key, b: key, score: r[sortKey], f_ab: r.f_ab, left: r.left, right: r.right, shade, stat: sortKey });
+}
+async function netExpand(node) {
+  if (node.expanded) return;
+  const k = +$("#n-k").value || 12;
+  const body = { ...NET.body, query: `[${NET.attr}=="${quote(node.label)}"]`, qtype: "cql", filter: null, limit: k };
+  try {
+    const res = await api("/api/collocations", body);
+    node.expanded = true;
+    netAddChildren(node, res.rows.slice(0, k + 1));
+    netFit();
+    netDraw();
+    netSelect(node);
+  } catch (e) { showError(e.message); }
+}
+function netDraw() {
+  const box = $("#net");
+  const ns = "http://www.w3.org/2000/svg";
+  let svg = box.querySelector("svg");
+  if (!svg) {
+    svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "-560 -330 1120 660");
+    box.append(svg);
+    netBindEvents(svg);
+  }
+  svg.replaceChildren();
+  const g = document.createElementNS(ns, "g");
+  g.setAttribute("transform", `translate(${NET.tf.x} ${NET.tf.y}) scale(${NET.tf.k})`);
+  svg.append(g);
+  const col = { light: cssv("--secondary-container") || "#cce5dc", dark: cssv("--primary") || "#024127", line: cssv("--outline-variant") || "#bfc9c4",
+    node: cssv("--node") || "#693527", ink: cssv("--on-surface") || "#1a1c1c", sel: cssv("--surface-tint") || "#29695b", bg: cssv("--surface-lowest") || "#fff" };
+  const degree = {};
+  for (const e of NET.edges) { degree[e.a] = (degree[e.a] || 0) + 1; degree[e.b] = (degree[e.b] || 0) + 1; }
+  for (const e of NET.edges) {
+    const a = NET.byKey.get(e.a), b = NET.byKey.get(e.b);
+    const l = svgEl(g, "line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: col.line, "stroke-width": a.isRoot ? 1.6 : 1.1 });
+    svgEl(l, "title", {}, `${a.label} — ${b.label}: ${e.stat} ${fmtNum(e.score, 2)}, co-freq ${fmtInt(e.f_ab)} (L ${e.left} / R ${e.right})`);
+  }
+  for (const n of NET.nodes) {
+    const w = Math.max(34, n.label.length * (n.isRoot ? 9.5 : 7.6) + 18), h = n.isRoot ? 32 : 24;
+    const grp = svgEl(g, "g", { class: "nd", transform: `translate(${n.x} ${n.y})`, "data-key": n.key });
+    const fill = n.isRoot ? col.node : mix(col.light, col.dark, Math.min(1, Math.max(0, n.shade ?? 0.5)));
+    const dark = n.isRoot || (n.shade ?? 0.5) > 0.55;
+    const shared = !n.isRoot && (degree[n.key] || 0) >= 2;
+    svgEl(grp, "rect", { x: -w / 2, y: -h / 2, width: w, height: h, rx: h / 2, fill,
+      stroke: NET.sel === n ? col.sel : shared ? col.node : "none", "stroke-width": NET.sel === n ? 3 : shared ? 2 : 0 });
+    if (n.expanded && !n.isRoot) svgEl(grp, "circle", { cx: w / 2 - 4, cy: -h / 2 + 4, r: 3.5, fill: col.node });
+    svgEl(grp, "text", { x: 0, y: 4.5, "text-anchor": "middle", "font-size": n.isRoot ? 15 : 12.5, "font-weight": n.isRoot ? 700 : 600, fill: dark ? "#ffffff" : col.ink }, n.label);
+    svgEl(grp, "title", {}, n.isRoot ? `${n.label} (${fmtInt(n.f_a)} hits)` : `${n.label}${n.expanded ? " (expanded)" : " — double-click to expand"}`);
+  }
+}
+function netBindEvents(svg) {
+  let drag = null;
+  const toWorld = (ev) => {
+    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    return { x: (p.x - NET.tf.x) / NET.tf.k, y: (p.y - NET.tf.y) / NET.tf.k, sx: p.x, sy: p.y };
+  };
+  svg.addEventListener("pointerdown", ev => {
+    const nd = ev.target.closest(".nd");
+    const w = toWorld(ev);
+    if (nd) {
+      const n = NET.byKey.get(nd.dataset.key);
+      drag = { type: "node", n, dx: w.x - n.x, dy: w.y - n.y, moved: false };
+    } else drag = { type: "pan", sx: w.sx, sy: w.sy, tx: NET.tf.x, ty: NET.tf.y, moved: false };
+    svg.setPointerCapture(ev.pointerId);
+    svg.classList.add("dragging");
+  });
+  svg.addEventListener("pointermove", ev => {
+    if (!drag) return;
+    const w = toWorld(ev);
+    if (drag.type === "node") {
+      const nx = w.x - drag.dx, ny = w.y - drag.dy;
+      if (Math.abs(nx - drag.n.x) + Math.abs(ny - drag.n.y) > 0.5) drag.moved = true;
+      drag.n.x = nx; drag.n.y = ny;
+    } else {
+      NET.tf.x = drag.tx + (w.sx - drag.sx); NET.tf.y = drag.ty + (w.sy - drag.sy);
+      drag.moved = true;
+    }
+    netDraw();
+  });
+  let lastClick = { key: null, t: 0 };
+  svg.addEventListener("pointerup", () => {
+    if (drag && drag.type === "node" && !drag.moved) {
+      const now = Date.now();
+      // the SVG is redrawn on every click, so double-clicks are detected here rather than with "dblclick"
+      if (lastClick.key === drag.n.key && now - lastClick.t < 400) { netExpand(drag.n); lastClick = { key: null, t: 0 }; }
+      else { lastClick = { key: drag.n.key, t: now }; netSelect(drag.n); }
+    }
+    drag = null;
+    svg.classList.remove("dragging");
+  });
+  svg.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    const w = toWorld(ev);
+    const k = Math.min(4, Math.max(0.25, NET.tf.k * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+    NET.tf.x = w.sx - w.x * k; NET.tf.y = w.sy - w.y * k; NET.tf.k = k;
+    netDraw();
+  }, { passive: false });
+}
+function netSelect(n) {
+  NET.sel = n;
+  netDraw();
+  const side = $("#net-side");
+  const links = NET.edges.filter(e => e.a === n.key || e.b === n.key);
+  const sub = NET.sub;
+  const kv = [];
+  if (n.isRoot) kv.push(["Hits", fmtInt(n.f_a)], ["Collocates shown", fmtInt(links.length)]);
+  else {
+    const e = links.find(l => l.a === n.parent || l.b === n.parent) || links[0];
+    const par = NET.byKey.get(n.parent);
+    kv.push(["Collocate of", par ? par.label : "–"], [e.stat, fmtNum(e.score, 2)], ["Co-frequency", fmtInt(e.f_ab)], ["Left / right", `${fmtInt(e.left)} / ${fmtInt(e.right)}`]);
+    if (links.length > 1) kv.push(["Linked to", links.map(l => NET.byKey.get(l.a === n.key ? l.b : l.a).label).join(", ")]);
+  }
+  const conc = () => {
+    if (n.isRoot) return concordanceFor(NET.cql, sub);
+    const par = NET.byKey.get(n.parent);
+    const parentCql = par.isRoot ? NET.cql : `[${NET.attr}=="${quote(par.label)}"]`;
+    concordanceFor(parentCql, sub, { mode: "pos", attr: NET.attr, value: rxEscape(n.label), left: NET.body.left, right: NET.body.right });
+  };
+  side.replaceChildren(
+    el("h3", {}, n.label),
+    el("div", { class: "kv" }, kv.flatMap(([k, v]) => [el("span", {}, k), el("span", {}, v)])),
+    el("div", { class: "row" },
+      !n.expanded ? el("button", { class: "btn primary small", onclick: () => netExpand(n) }, "Expand") : null,
+      el("button", { class: "btn small", onclick: conc }, n.isRoot ? "Concordance" : "Lines with both"),
+      !n.isRoot ? el("button", { class: "btn small", onclick: () => concordanceFor(`[${NET.attr}=="${quote(n.label)}"]`, sub) }, "Concordance of this word") : null));
+}
+function netExportSvg() {
+  const svg = $("#net svg");
+  if (!svg) return;
+  const c = svg.cloneNode(true);
+  c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  c.setAttribute("width", "1120"); c.setAttribute("height", "660");
+  const st = document.createElementNS("http://www.w3.org/2000/svg", "style");
+  st.textContent = "text{font-family:Manrope,Arial,sans-serif}";
+  c.prepend(st);
+  download(new Blob([new XMLSerializer().serializeToString(c)], { type: "image/svg+xml" }), "collocation_network.svg");
+}
+
+// ------------------------------------------------------------------ collocates by group
+function cgGroups() {
+  const v = $("#cg-by").value;
+  if (v === "__subc") return { group_subcorpora: $$("#cg-subcs input:checked").map(i => i.value) };
+  return { group_attr: v.replace(/^attr:/, "") };
+}
+const cgKey = () => JSON.stringify([cgGroups(), $("#cg-top").value, collBody()]);
+function buildCgOptions() {
+  const sel = $("#cg-by"), prev = sel.value;
+  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.name !== "date" && a.values.length >= 2 && a.values.length <= 8);
+  sel.replaceChildren(...attrs.map(a => el("option", { value: "attr:" + a.name }, `by ${a.name}`)), el("option", { value: "__subc" }, "chosen subcorpora…"));
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  const box = $("#cg-subcs");
+  box.replaceChildren(...((S.info?.subcorpora || []).length ? S.info.subcorpora.map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id }), sc.name)) : [el("span", { class: "hint" }, "No subcorpora yet.")]));
+  box.hidden = sel.value !== "__subc";
+}
+async function runCollGroups() {
+  if (!S.q.text.trim()) { showError("Type a query first."); return; }
+  const g = cgGroups();
+  if (g.group_subcorpora && g.group_subcorpora.length < 2) { showError("Tick at least two subcorpora."); return; }
+  showError("");
+  try {
+    const res = await api("/api/collocations/groups", { ...collBody(), ...g, top_n: +$("#cg-top").value || 25 });
+    S.cgRes = res; S.cgKey = qKey() + cgKey(); S.cgGroupsSel = g;
+    renderCollGroups();
+  } catch (e) { showError(e.message); }
+}
+function renderCollGroups() {
+  const res = S.cgRes;
+  if (!res) return;
+  const filter = $("#cg-filter").value;
+  const n = res.groups.length;
+  const rows = res.rows.filter(r => filter === "all" || (filter === "key" ? r.key_for : r.shared === n));
+  const statName = { logdice: "logDice", ll: "LL", mi: "MI", mi3: "MI3", t: "T" }[res.sort] || res.sort;
+  $("#cg-summary").replaceChildren(`${fmtInt(res.rows.length)} collocates (top ${res.top_n} of each group, union) · `,
+    ...res.groups.flatMap((g, i) => [i ? " · " : "", el("b", {}, g.label), ` ${fmtInt(g.f_a)} hits`]), ` · ${res.ms} ms`);
+  const sub = $("#subc").value || null;
+  const sel = S.cgGroupsSel;
+  const lines = (gi, item) => {
+    const flt = { mode: "pos", attr: res.attr, value: rxEscape(item), left: S.collBody?.left ?? 5, right: S.collBody?.right ?? 5 };
+    if (sel.group_subcorpora) concordanceFor(res.cql, sel.group_subcorpora[gi], flt);
+    else concordanceFor(withDoc(res.cql, sel.group_attr, res.groups[gi].label), sub, flt);
+  };
+  const t = $("#cg-table");
+  t.replaceChildren(
+    el("thead", {},
+      el("tr", {}, el("th", {}, ""), ...res.groups.map(g => el("th", { colspan: 3, class: "grp sep" }, g.label)), el("th", { class: "sep" }, "")),
+      el("tr", {}, el("th", {}, "Collocate"), ...res.groups.flatMap(() => [el("th", { class: "num sep" }, "f"), el("th", { class: "num" }, statName), el("th", {}, "")]),
+        el("th", { class: "sep" }, "Key for (Log Ratio)"))),
+    el("tbody", {}, rows.length ? rows.map(r => el("tr", {},
+      el("td", {}, el("b", {}, r.item)),
+      ...r.groups.flatMap((g, gi) => {
+        const isKey = r.key_for === res.groups[gi].label;
+        return [el("td", { class: "num sep" + (g.f_ab ? "" : " miss") }, fmtInt(g.f_ab)),
+          el("td", { class: "num" + (isKey ? " key" : "") + (g.score === null ? " miss" : "") }, g.score === null ? "–" : fmtNum(g.score, 2)),
+          el("td", { class: "pn" }, g.f_ab ? pnButtons(() => lines(gi, r.item)) : "")];
+      }),
+      el("td", { class: "sep" }, r.key_for ? `${r.key_for} (${fmtNum(r.groups[res.groups.findIndex(g => g.label === r.key_for)].log_ratio, 2)})` : "–")))
+      : [el("tr", {}, el("td", { colspan: 2 + 3 * n, class: "empty" }, "No collocates for this filter"))]));
+  $("#cg-csv").disabled = !res.rows.length;
+}
+function exportCollGroups() {
+  const res = S.cgRes;
+  if (!res) return;
+  const head = ["collocate", ...res.groups.flatMap(g => [`${g.label}_f`, `${g.label}_${res.sort}`, `${g.label}_LL`, `${g.label}_p`, `${g.label}_LogRatio`]), "key_for"];
+  const lines = res.rows.map(r => [r.item, ...r.groups.flatMap(g => [g.f_ab, g.score ?? "", g.ll ?? "", g.p ?? "", g.log_ratio ?? ""]), r.key_for || ""].map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(","));
+  download(new Blob([`# query: ${res.cql}; Bonferroni alpha ${res.alpha}\n` + [head.join(","), ...lines].join("\n")], { type: "text/csv" }), "collocates_by_group.csv");
+}
+
+// ------------------------------------------------------------------ compare groups
+function cmpGroups() {
+  const v = $("#cmp-by").value;
+  if (v === "__subc") return { group_subcorpora: $$("#cmp-subcs input:checked").map(i => i.value) };
+  return { group_attr: v.replace(/^attr:/, "") };
+}
+const cmpKey = () => JSON.stringify([cmpGroups(), $("#cmp-min").value, $("#cmp-boot").value]);
+function buildCmpOptions() {
+  const sel = $("#cmp-by");
+  const prev = sel.value;
+  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.name !== "date" && a.values.length >= 2 && a.values.length <= 12);
+  sel.replaceChildren(...attrs.map(a => el("option", { value: "attr:" + a.name }, `by ${a.name}`)), el("option", { value: "__subc" }, "chosen subcorpora…"));
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  const box = $("#cmp-subcs");
+  box.replaceChildren(...(S.info?.subcorpora || []).map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id }), sc.name)));
+  if (!(S.info?.subcorpora || []).length) box.replaceChildren(el("span", { class: "hint" }, "No subcorpora yet: create some in Subcorpora."));
+  box.hidden = sel.value !== "__subc";
+}
+async function runCmp() {
+  if (!S.q.text.trim()) { showError("Type a query first."); return; }
+  const g = cmpGroups();
+  if (g.group_subcorpora && g.group_subcorpora.length < 2) { showError("Tick at least two subcorpora."); return; }
+  showError("");
+  try {
+    const res = await api("/api/compare", { ...queryBody(), ...g, min_size: +$("#cmp-min").value || 0, n_boot: +$("#cmp-boot").value });
+    S.ranFor.cmp = qKey() + cmpKey();
+    renderCmp(res);
+  } catch (e) { showError(e.message); }
+}
+function boxPlot(groups, o = {}) {
+  const W = 1100, rowH = 46, padL = 160, padR = 30, top = 10;
+  const H = top + groups.length * rowH + 52;
+  const pooled = o.pooled || (g => g.pm);
+  const descOf = o.desc || (g => g.desc);
+  const fmtTick = o.fmt || (v => fmtInt(Math.round(v)));
+  const hi = Math.max(1e-9, ...groups.map(g => descOf(g) ? Math.max(descOf(g).whisker_hi, pooled(g) ?? 0, descOf(g).mean) : 0));
+  let min = 0;
+  if (o.zoom) {
+    const lo = Math.min(...groups.map(g => descOf(g) ? Math.min(descOf(g).whisker_lo, pooled(g) ?? Infinity, descOf(g).mean) : Infinity));
+    min = Math.max(0, lo - (hi - lo) * 0.08);
+  }
+  const max = min + (hi - min) * 1.05 || 1;
+  const x = v => padL + (W - padL - padR) * (v - min) / (max - min);
+  groups = groups.map(g => ({ ...g, desc: descOf(g), pm: pooled(g) }));
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const add = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
+  const axisY = top + groups.length * rowH + 6;
+  const span = max - min;
+  const step = Math.pow(10, Math.floor(Math.log10(span / 4)));
+  const tick = [1, 2, 2.5, 5, 10].map(m => m * step).find(t => span / t <= 6) || step * 10;
+  for (let v = Math.ceil(min / tick - 1e-9) * tick; v <= max + 1e-12; v += tick) {
+    add("line", { x1: x(v), x2: x(v), y1: top, y2: axisY, stroke: "var(--surface-container)" });
+    add("text", { x: x(v), y: axisY + 16, "text-anchor": "middle" }, fmtTick(v, tick));
+  }
+  groups.forEach((g, i) => {
+    const cy = top + i * rowH + rowH / 2;
+    add("text", { x: padL - 12, y: cy + 4, "text-anchor": "end", class: "lab" }, g.label);
+    const d = g.desc;
+    if (!d) return;
+    add("line", { x1: x(d.whisker_lo), x2: x(d.q1), y1: cy, y2: cy, stroke: "var(--outline)" });
+    add("line", { x1: x(d.q3), x2: x(d.whisker_hi), y1: cy, y2: cy, stroke: "var(--outline)" });
+    for (const w of [d.whisker_lo, d.whisker_hi]) add("line", { x1: x(w), x2: x(w), y1: cy - 7, y2: cy + 7, stroke: "var(--outline)" });
+    add("rect", { x: x(d.q1), y: cy - 13, width: Math.max(1, x(d.q3) - x(d.q1)), height: 26, rx: 3, fill: "var(--secondary-container)", stroke: "var(--surface-tint)" });
+    add("line", { x1: x(d.median), x2: x(d.median), y1: cy - 13, y2: cy + 13, stroke: "var(--primary)", "stroke-width": 2.5 });
+    const m = x(d.mean);
+    add("path", { d: `M${m} ${cy - 5} L${m + 5} ${cy} L${m} ${cy + 5} L${m - 5} ${cy} Z`, fill: "var(--node)" });
+    if (g.pm === null || g.pm === undefined) return;
+    const p = x(g.pm);
+    add("path", { d: `M${p} ${cy - 21} L${p + 5} ${cy - 14} L${p - 5} ${cy - 14} Z`, fill: "var(--primary)" });
+  });
+  add("text", { x: (padL + W - padR) / 2, y: H - 4, "text-anchor": "middle" }, o.axis || `per million ${unitLabel()}, per document`);
+  return svg;
+}
+function renderCmp(res) {
+  const ul = unitLabel(res.unit);
+  $("#cmp-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), ` hits for `, el("code", {}, res.cql), ` · ${subcName()} · ${res.groups.length} groups, ${res.n_pairs} pairs (Bonferroni ×${res.n_pairs}) · ${res.ms} ms`,
+    res.excluded_small ? ` · ${fmtInt(res.excluded_small)} documents under ${fmtInt(res.min_size)} ${ul} left out` : "");
+  const cards = $("#cmp-stats");
+  cards.replaceChildren();
+  const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
+  if (res.kruskal) card(`Kruskal-Wallis (text level, df = ${res.kruskal.df})`, `H = ${fmtNum(res.kruskal.h, 2)} · p = ${fmtP(res.kruskal.p)} · ε² = ${fmtNum(res.kruskal.epsilon2, 3)}`,
+    "Do the groups differ in per-document frequency? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.");
+  if (res.overlap_docs) card("Warning", `${fmtInt(res.overlap_docs)} documents are in more than one group: the tests assume independent groups`, "", true);
+  $("#cmp-plot-card").hidden = false;
+  $("#cmp-plot").replaceChildren(boxPlot(res.groups));
+  renderTable("cmp-groups", [
+    { key: "label", label: "Group" },
+    { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
+    { key: "docs_with_hits", label: "With hits", num: true, fmt: r => `${fmtInt(r.docs_with_hits)} (${fmtNum(100 * r.docs_with_hits / Math.max(1, r.docs), 0)}%)` },
+    { key: "hits", label: "Hits", num: true, fmt: r => fmtInt(r.hits) },
+    { key: "size", label: cap(ul), num: true, fmt: r => fmtInt(r.size) },
+    { key: "pm", label: "pm (pooled)", num: true, fmt: r => fmtNum(r.pm, 2), title: "Corpus-level: all hits of the group / its size" },
+    { key: "mean", label: "Mean pm / doc", num: true, sortVal: r => r.desc?.mean ?? 0, fmt: r => fmtNum(r.desc?.mean, 2), csv: r => r.desc?.mean },
+    { key: "median", label: "Median pm / doc", num: true, sortVal: r => r.desc?.median ?? 0, fmt: r => fmtNum(r.desc?.median, 2), csv: r => r.desc?.median },
+    { key: "sd", label: "SD", num: true, sortVal: r => r.desc?.sd ?? 0, fmt: r => fmtNum(r.desc?.sd, 2), csv: r => r.desc?.sd },
+  ], res.groups);
+
+  const t = $("#cmp-pairs");
+  const boot = res.n_boot > 0;
+  const sig = p => p !== undefined && p !== null && p <= 0.05;
+  const pcell = (p, extra = "") => el("td", { class: "num" + (sig(p) ? " sig" : "") + extra }, fmtP(p));
+  const ci = (v, lo, hi) => `${fmtNum(v, 2)} [${fmtNum(lo, 2)}, ${fmtNum(hi, 2)}]`;
+  t.replaceChildren(
+    el("thead", {},
+      el("tr", {}, el("th", { colspan: 3 }, ""), el("th", { colspan: 3, class: "grp sep" }, "Token level (all hits pooled)"),
+        el("th", { colspan: boot ? 8 : 6, class: "grp sep" }, "Text level (frequency per document)")),
+      el("tr", {}, el("th", {}, "Pair"), el("th", { class: "num" }, "pm A"), el("th", { class: "num" }, "pm B"),
+        el("th", { class: "num sep", title: "Log-likelihood, signed (+ = more frequent in A)" }, "LL"), el("th", { class: "num" }, "p (Bonf.)"),
+        el("th", { class: "num", title: "log2 of the ratio of relative frequencies, 95% CI (Poisson approximation)" }, "Log Ratio [95% CI]"),
+        el("th", { class: "num sep", title: "Mann-Whitney U on per-document frequencies" }, "U"), el("th", { class: "num" }, "p (Bonf.)"),
+        el("th", { class: "num", title: "Rank-biserial correlation (+ = A tends higher)" }, "r"),
+        el("th", { class: "num", title: "Welch's t-test on per-document frequencies" }, "Welch p (Bonf.)"),
+        el("th", { class: "num", title: "Cohen's d on per-document frequencies" }, "d"),
+        el("th", { class: "num", title: "Difference of mean per-document frequency" }, "Δ mean"),
+        boot ? el("th", { class: "num", title: "Bootstrap over documents: 95% CI of the log2 ratio of pooled frequencies" }, "Bootstrap log2 CI") : null,
+        boot ? el("th", { class: "num" }, "p (Bonf.)") : null)),
+    el("tbody", {}, res.pairs.map(r => el("tr", {},
+      el("td", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b)),
+      el("td", { class: "num" }, fmtNum(r.pm_a, 1)), el("td", { class: "num" }, fmtNum(r.pm_b, 1)),
+      el("td", { class: "num sep" }, fmtNum(r.ll, 2)), pcell(r.ll_p_adj), el("td", { class: "num" }, ci(r.lr, r.lr_lo, r.lr_hi)),
+      el("td", { class: "num sep" }, fmtNum(r.mw_u, 0)), pcell(r.mw_p_adj), el("td", { class: "num" }, fmtNum(r.r_rb, 2)),
+      pcell(r.welch_p_adj), el("td", { class: "num" }, fmtNum(r.cohen_d, 2)), el("td", { class: "num" }, fmtNum(r.mean_a - r.mean_b, 1)),
+      boot ? el("td", { class: "num" }, `[${fmtNum(r.boot_lr_lo, 2)}, ${fmtNum(r.boot_lr_hi, 2)}]`) : null,
+      boot ? pcell(r.boot_p_adj) : null))));
+  S.cmpRes = res;
+  $("#cmp-csv").disabled = false;
+  const notes = [el("p", {}, "Bold p-values are ≤ .05 after Bonferroni correction. Token-level tests treat every token as independent; text-level tests treat each document as one observation, which accounts for the fact that some speeches use a word much more than others (Lijffijt et al. 2016).")];
+  const unstable = res.pairs.filter(r => sig(r.ll_p_adj) && !(boot ? sig(r.boot_p_adj) : sig(r.welch_p_adj)));
+  const opposite = res.pairs.filter(r => sig(r.ll_p_adj) && sig(r.mw_p_adj) && Math.sign(r.ll) !== Math.sign(r.r_rb) && r.r_rb !== 0);
+  if (unstable.length) notes.push(el("p", {}, el("b", {}, "Significant at token level only: " + unstable.map(r => `${r.a} vs ${r.b}`).join(", ") + ". "),
+    "The pooled difference does not hold when documents are resampled: it is probably driven by a few speeches. Check them with Frequency → documents."));
+  if (opposite.length) notes.push(el("p", {}, el("b", {}, "Opposite directions: " + opposite.map(r => `${r.a} vs ${r.b}`).join(", ") + ". "),
+    "The pooled frequency is higher in one group, but most documents of that group use the query less (Mann-Whitney): a few documents with many hits outweigh the rest."));
+  $("#cmp-notes").replaceChildren(...notes);
+}
+function exportCmp() {
+  const r = S.cmpRes;
+  if (!r) return;
+  const cols = ["a", "b", "pm_a", "pm_b", "ll", "ll_p", "ll_p_adj", "lr", "lr_lo", "lr_hi", "mw_u", "mw_p", "mw_p_adj", "r_rb", "welch_t", "welch_p", "welch_p_adj", "cohen_d", "mean_a", "mean_b", "median_a", "median_b", "boot_lr_lo", "boot_lr_hi", "boot_p", "boot_p_adj"];
+  const csv = [cols.join(","), ...r.pairs.map(p => cols.map(c => p[c] ?? "").join(","))].join("\n");
+  const g = csvOf(S.tables["cmp-groups"].cols, S.tables["cmp-groups"].rows);
+  download(new Blob([`# query: ${r.cql}\n# groups\n${g}\n\n# pairs (Bonferroni over ${r.n_pairs})\n${csv}\n`], { type: "text/csv" }), "compare_groups.csv");
+}
+
+// ------------------------------------------------------------------ lexical diversity
+function dvGroups() {
+  const v = $("#dv-by").value;
+  if (v === "__subc") return { group_subcorpora: $$("#dv-subcs input:checked").map(i => i.value) };
+  if (v === "") return {};
+  return { group_attr: v.replace(/^attr:/, "") };
+}
+const dvKey = () => JSON.stringify([dvGroups(), $("#dv-attr").value, $("#dv-unit").value, $("#dv-win").value, $("#dv-min").value, $("#subc").value]);
+function buildDvOptions() {
+  const sel = $("#dv-by"), prev = sel.value;
+  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.name !== "date" && a.values.length >= 2 && a.values.length <= 40);
+  sel.replaceChildren(el("option", { value: "" }, "none"), ...attrs.map(a => el("option", { value: "attr:" + a.name }, `by ${a.name}`)), el("option", { value: "__subc" }, "chosen subcorpora…"));
+  sel.value = S.dvByTouched && [...sel.options].some(o => o.value === prev) ? prev : (attrs.length ? "attr:" + attrs[0].name : "");
+  const box = $("#dv-subcs");
+  box.replaceChildren(...((S.info?.subcorpora || []).length ? S.info.subcorpora.map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id }), sc.name)) : [el("span", { class: "hint" }, "No subcorpora yet.")]));
+  box.hidden = sel.value !== "__subc";
+}
+async function runDiv() {
+  const g = dvGroups();
+  if (g.group_subcorpora && g.group_subcorpora.length < 2) { showError("Tick at least two subcorpora."); return; }
+  showError("");
+  $("#dv-summary").replaceChildren("Computing…");
+  try {
+    const res = await api("/api/diversity", { subcorpus: $("#subc").value || null, attr: $("#dv-attr").value, unit: $("#dv-unit").value,
+      window: +$("#dv-win").value || 500, min_size: +$("#dv-min").value || 0, ...g });
+    S.dvRes = res; S.dvKey = dvKey(); S.dvSel = g;
+    renderDiv();
+  } catch (e) { $("#dv-summary").replaceChildren(); showError(e.message); }
+}
+const DV_UNIT = { tokens: "tokens", words: "words", nopunctnum: "words", alpha: "letter-only words" };
+function renderDiv() {
+  const res = S.dvRes;
+  if (!res) return;
+  const metric = S.dvMetric || "mattr";
+  const mname = metric === "mattr" ? `MATTR (w = ${res.window})` : "Über index";
+  const ul = DV_UNIT[res.unit] || res.unit;
+  const typeName = { lc: "word forms", word: "case-sensitive forms", lemma: "lemmas" }[res.attr];
+  $("#dv-summary").replaceChildren(`${subcName()} · ${fmtInt(res.overall.docs)} documents · ${fmtInt(res.overall.tokens)} ${ul} · types = ${typeName} · ${res.ms} ms`,
+    res.short_docs ? ` · ${fmtInt(res.short_docs)} documents shorter than the window have no MATTR` : "",
+    res.excluded_small ? ` · ${fmtInt(res.excluded_small)} documents under ${fmtInt(res.min_size)} ${ul} left out` : "");
+  const cards = $("#dv-stats");
+  cards.replaceChildren();
+  const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
+  const T = res.tests[metric];
+  if (T?.kruskal) card(`Kruskal-Wallis on ${metric === "mattr" ? "MATTR" : "Über"} (df = ${T.kruskal.df})`, `H = ${fmtNum(T.kruskal.h, 2)} · p = ${fmtP(T.kruskal.p)} · ε² = ${fmtNum(T.kruskal.epsilon2, 3)}`,
+    "Do the groups differ in per-document lexical diversity? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.");
+  if (res.trend?.mattr) card(`Trend: Spearman ρ, ${res.trend.attr} × MATTR`, `ρ = ${fmtNum(res.trend.mattr.rho, 3)} · p = ${fmtP(res.trend.mattr.p)} · n = ${fmtInt(res.trend.mattr.n)}`,
+    "Rank correlation between each document's " + res.trend.attr + " and its MATTR");
+  const rows = res.groups.length ? [...res.groups, res.overall] : [res.overall];
+  renderTable("dv-groups", [
+    { key: "label", label: "Group", fmt: r => r.label === "All" && res.groups.length ? el("b", {}, "All") : r.label },
+    { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
+    { key: "tokens", label: cap(ul), num: true, fmt: r => fmtInt(r.tokens) },
+    { key: "types", label: "Types", num: true, fmt: r => fmtInt(r.types) },
+    { key: "ttr", label: "TTR", num: true, fmt: r => fmtNum(r.ttr, 4), title: "Pooled: types of the whole group / its tokens. Depends heavily on size." },
+    { key: "uber", label: "Über (pooled)", num: true, fmt: r => fmtNum(r.uber, 2), title: "Über index of the group as one text" },
+    { key: "uber_med", label: "Über median / doc", num: true, sortVal: r => r.desc_uber?.median ?? 0, fmt: r => fmtNum(r.desc_uber?.median, 2), csv: r => r.desc_uber?.median },
+    { key: "mattr", label: "MATTR (pooled)", num: true, fmt: r => fmtNum(r.mattr, 4), title: "Mean TTR over every window of the group's documents" },
+    { key: "mattr_med", label: "MATTR median / doc", num: true, sortVal: r => r.desc_mattr?.median ?? 0, fmt: r => fmtNum(r.desc_mattr?.median, 4), csv: r => r.desc_mattr?.median },
+    { key: "mattr_sd", label: "SD", num: true, sortVal: r => r.desc_mattr?.sd ?? 0, fmt: r => fmtNum(r.desc_mattr?.sd, 4), csv: r => r.desc_mattr?.sd },
+    { key: "docs_mattr", label: "Docs ≥ window", num: true, fmt: r => fmtInt(r.docs_mattr) },
+  ], rows);
+  // plot
+  $("#dv-plot-card").hidden = false;
+  $("#dv-plot-title").textContent = `${mname} per document`;
+  $$("#dv-metric button").forEach(b => b.classList.toggle("on", b.dataset.m === metric));
+  const dk = metric === "mattr" ? "desc_mattr" : "desc_uber";
+  $("#dv-plot").replaceChildren(boxPlot(rows.filter(r => r[dk]), { zoom: true, desc: r => r[dk], pooled: r => r[metric], axis: `${mname}, per document`,
+    fmt: (v, tick) => fmtNum(v, Math.max(0, -Math.floor(Math.log10(tick)) + (tick * 10 ** Math.floor(-Math.log10(tick)) % 1 ? 1 : 0))) }));
+  // pairs
+  const pairs = T?.pairs || [];
+  $("#dv-pairs-wrap").hidden = !pairs.length;
+  $("#dv-pairs-title").textContent = `Pairwise comparisons (${metric === "mattr" ? "MATTR" : "Über"} per document, Bonferroni ×${pairs.length})`;
+  const dg = metric === "mattr" ? 4 : 2;
+  renderTable("dv-pairs", [
+    { key: "pair", label: "Pair", sortVal: r => r.a + r.b, fmt: r => el("span", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b)), csv: r => `${r.a} vs ${r.b}` },
+    { key: "median_a", label: "Median A", num: true, fmt: r => fmtNum(r.median_a, dg) },
+    { key: "median_b", label: "Median B", num: true, fmt: r => fmtNum(r.median_b, dg) },
+    { key: "mw_u", label: "U", num: true, fmt: r => fmtNum(r.mw_u, 0) },
+    { key: "mw_p_adj", label: "p (Bonf.)", num: true, fmt: r => el("span", { class: r.mw_p_adj <= 0.05 ? "sig" : "" }, fmtP(r.mw_p_adj)) },
+    { key: "r_rb", label: "r (rank-biserial)", num: true, fmt: r => fmtNum(r.r_rb, 2), title: "+ = A tends higher" },
+    { key: "cohen_d", label: "Cohen's d", num: true, fmt: r => fmtNum(r.cohen_d, 2) },
+  ], pairs);
+  // documents
+  const docs = res.docs;
+  renderTable("dv-docs", [
+    { key: "file", label: "Document" },
+    ...(res.groups.length ? [{ key: "group", label: "Group" }] : []),
+    { key: "tokens", label: cap(ul), num: true, fmt: r => fmtInt(r.tokens) },
+    { key: "types", label: "Types", num: true, fmt: r => fmtInt(r.types) },
+    { key: "ttr", label: "TTR", num: true, fmt: r => fmtNum(r.ttr, 4) },
+    { key: "uber", label: "Über", num: true, fmt: r => fmtNum(r.uber, 2) },
+    { key: "mattr", label: `MATTR (w = ${res.window})`, num: true, sortVal: r => r.mattr ?? -1, fmt: r => r.mattr === null ? el("span", { class: "muted", title: "Shorter than the window" }, "–") : fmtNum(r.mattr, 4) },
+  ], docs);
+  $("#dv-csv").disabled = false;
+}
+function exportDiv() {
+  const r = S.dvRes;
+  if (!r) return;
+  const g = csvOf(S.tables["dv-groups"].cols, S.tables["dv-groups"].rows);
+  const d = csvOf(S.tables["dv-docs"].cols, r.docs);
+  const p = S.tables["dv-pairs"] ? csvOf(S.tables["dv-pairs"].cols, S.tables["dv-pairs"].rows) : "";
+  download(new Blob([`# lexical diversity: types = ${r.attr}, tokens = ${r.unit}, MATTR window = ${r.window}\n# groups\n${g}\n\n# pairwise (${S.dvMetric || "mattr"})\n${p}\n\n# documents\n${d}\n`], { type: "text/csv" }), "lexical_diversity.csv");
+}
+
+// ------------------------------------------------------------------ over time
+const BAND_COLORS = ["#cce5dc", "#ffdbd1", "#dfe3f5", "#fbefc4", "#d9ecf6", "#eedcf2", "#e3f0cf", "#f3e0d0"];
+function timeParams() {
+  const attr = $("#t-attr").value;
+  return { time_attr: attr || null, granularity: attr === "date" ? $("#t-gran").value : "year",
+    bin_size: (attr !== "date" || $("#t-gran").value === "year") ? +$("#t-bin").value : 1,
+    band_attr: $("#t-band").value || null, frac: +$("#t-frac").value, n_boot: +$("#t-boot").value, min_size: +$("#t-min").value || 0 };
+}
+const timeKey = () => JSON.stringify(timeParams());
+function syncTimeOpts() {
+  const date = $("#t-attr").value === "date";
+  $("#t-gran-l").hidden = !date;
+  $("#t-bin-l").hidden = date && $("#t-gran").value !== "year";
+}
+function buildTimeOptions() {
+  const I = S.info;
+  const tattrs = [...(I.doc_attrs.some(a => a.name === "date") ? ["date"] : []), ...I.doc_attrs.filter(a => a.numeric).map(a => a.name)];
+  const t = $("#t-attr"), prev = t.value;
+  t.replaceChildren(...(tattrs.length ? tattrs.map(a => el("option", { value: a }, a)) : [el("option", { value: "" }, "(no date or year)")]));
+  if (tattrs.includes(prev)) t.value = prev;
+  const b = $("#t-band"), prevB = b.value;
+  const cats = I.doc_attrs.filter(a => !a.numeric && a.values && a.name !== "date" && a.values.length <= 12);
+  b.replaceChildren(el("option", { value: "" }, "none"), ...cats.map(a => el("option", { value: a.name }, a.name)));
+  b.value = cats.some(a => a.name === prevB) ? prevB : (cats[0]?.name || "");
+  syncTimeOpts();
+}
+async function runTime() {
+  if (!S.q.text.trim()) { showError("Type a query first."); return; }
+  showError("");
+  try {
+    const res = await api("/api/time", { ...queryBody(), ...timeParams() });
+    S.ranFor.time = qKey() + timeKey();
+    S.timeRes = res;
+    renderTime(res);
+  } catch (e) { showError(e.message); }
+}
+function svgEl(svg, tag, attrs, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  svg.append(e);
+  return e;
+}
+function timeChart(rows, { yKey = "pm", lo = "ci_lo", hi = "ci_hi", fit = "lowess", yLabel = "", status = true, yMax = null, tips = null } = {}) {
+  const W = 1100, H = 380, L = 72, R = 20, T = 30, B = 58;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const xs = rows.map(r => r.key);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const step = rows.length > 1 ? (x1 - x0) / (rows.length - 1) : 1;
+  const pad = step / 2;
+  const x = v => L + (W - L - R) * (v - (x0 - pad)) / ((x1 + pad) - (x0 - pad) || 1);
+  const top = yMax ?? Math.max(1e-9, ...rows.map(r => Math.max(r[yKey] ?? 0, r[hi] ?? 0, r[fit] ?? 0))) * 1.08;
+  const y = v => T + (H - T - B) * (1 - v / top);
+  // bands
+  if (rows[0].band !== undefined) {
+    let start = 0;
+    const colors = {};
+    rows.forEach((r, i) => {
+      if (i === rows.length - 1 || rows[i + 1].band !== r.band) {
+        if (!(r.band in colors)) colors[r.band] = BAND_COLORS[Object.keys(colors).length % BAND_COLORS.length];
+        const xa = x(rows[start].key) - (start === 0 ? pad * (W - L - R) / ((x1 + pad) - (x0 - pad)) : (x(rows[start].key) - x(rows[start - 1].key)) / 2);
+        const xb = i === rows.length - 1 ? W - R : (x(r.key) + x(rows[i + 1].key)) / 2;
+        svgEl(svg, "rect", { x: xa, y: T, width: Math.max(0, xb - xa), height: H - T - B, fill: colors[r.band], class: "band" });
+        svgEl(svg, "text", { x: (xa + xb) / 2, y: T - 10, "text-anchor": "middle", class: "band-label" }, r.band);
+        start = i + 1;
+      }
+    });
+  }
+  // y grid
+  const raw = top / 5, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const tick = [1, 2, 2.5, 5, 10].map(m => m * mag).find(t => t >= raw) || raw;
+  for (let v = 0; v <= top; v += tick) {
+    svgEl(svg, "line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--outline-variant)", "stroke-width": .6 });
+    svgEl(svg, "text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v >= 1000 ? fmtInt(Math.round(v)) : (v === 0 ? "0" : fmtNum(v, v < 1 ? 2 : 0)));
+  }
+  svgEl(svg, "text", { x: 16, y: (T + H - B) / 2, transform: `rotate(-90 16 ${(T + H - B) / 2})`, "text-anchor": "middle" }, yLabel);
+  // x labels
+  const every = Math.max(1, Math.ceil(rows.length / 22));
+  rows.forEach((r, i) => {
+    if (i % every) return;
+    const t = svgEl(svg, "text", { x: x(r.key), y: H - B + 18, "text-anchor": rows.length > 12 ? "end" : "middle" }, r.label);
+    if (rows.length > 12) t.setAttribute("transform", `rotate(-40 ${x(r.key)} ${H - B + 18})`);
+  });
+  // raw line
+  const pts = rows.filter(r => r[yKey] !== null && r[yKey] !== undefined);
+  svgEl(svg, "path", { d: pts.map((r, i) => `${i ? "L" : "M"}${x(r.key)} ${y(r[yKey])}`).join(" "), fill: "none", stroke: "var(--outline)", "stroke-width": 1, "stroke-dasharray": "3 3" });
+  // CIs
+  for (const r of rows) if (r[lo] !== null && r[lo] !== undefined) {
+    svgEl(svg, "line", { x1: x(r.key), x2: x(r.key), y1: y(r[lo]), y2: y(r[hi]), stroke: "var(--on-surface-variant)", "stroke-width": 1.2 });
+    for (const v of [r[lo], r[hi]]) svgEl(svg, "line", { x1: x(r.key) - 4, x2: x(r.key) + 4, y1: y(v), y2: y(v), stroke: "var(--on-surface-variant)", "stroke-width": 1.2 });
+  }
+  // fit
+  const fp = rows.filter(r => r[fit] !== undefined && r[fit] !== null);
+  if (fp.length > 1) svgEl(svg, "path", { d: fp.map((r, i) => `${i ? "L" : "M"}${x(r.key)} ${y(r[fit])}`).join(" "), fill: "none", stroke: "var(--primary)", "stroke-width": 3, "stroke-linejoin": "round" });
+  // points
+  pts.forEach(r => {
+    const cx = x(r.key), cy = y(r[yKey]);
+    let shape;
+    if (status && r.status === "peak") shape = svgEl(svg, "path", { d: `M${cx} ${cy - 8} L${cx + 7} ${cy + 5} L${cx - 7} ${cy + 5} Z`, fill: "var(--node)" });
+    else if (status && r.status === "trough") shape = svgEl(svg, "path", { d: `M${cx} ${cy + 8} L${cx + 7} ${cy - 5} L${cx - 7} ${cy - 5} Z`, fill: "#2f5d8a" });
+    else shape = svgEl(svg, "circle", { cx, cy, r: 4.5, fill: "var(--surface-lowest)", stroke: "var(--primary)", "stroke-width": 2 });
+    const tip = tips ? tips(r) : `${r.label}: ${fmtNum(r[yKey], 1)}`;
+    svgEl(shape, "title", {}, tip);
+  });
+  return svg;
+}
+function renderTime(res) {
+  const ul = unitLabel(res.unit);
+  $("#t-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), " hits for ", el("code", {}, res.cql), ` · ${subcName()} · ${res.rows.length} periods by ${res.time_attr}${res.granularity !== "year" ? " (" + res.granularity + ")" : ""}`);
+  const cards = $("#t-stats");
+  cards.replaceChildren();
+  const card = (k, v, title) => cards.append(el("div", { class: "stat", title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
+  const tr = res.trend;
+  const unitT = res.granularity === "month" || res.granularity === "quarter" ? "year" : (res.time_attr === "date" ? "year" : res.time_attr);
+  if (tr) {
+    card(`Kendall's τ (periods, n = ${tr.n})`, `τ = ${fmtNum(tr.tau, 2)} · p = ${fmtP(tr.tau_p)}`, "Monotonic trend of the per-period frequency (Mann-Kendall test).");
+    card("Theil-Sen slope", `${fmtNum(tr.slope, 2)} pm per ${unitT} [${fmtNum(tr.slope_lo, 2)}, ${fmtNum(tr.slope_hi, 2)}]`, "Median of pairwise slopes, with a 95% confidence interval (Sen 1968).");
+  }
+  const sp = res.spearman_docs;
+  if (sp) card(`Spearman ρ (documents, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, "Text level: date of each document vs its frequency per million.");
+  const peaks = res.rows.filter(r => r.status === "peak").map(r => r.label), troughs = res.rows.filter(r => r.status === "trough").map(r => r.label);
+  if (res.n_boot) card("Peaks / troughs", `${peaks.length ? "▲ " + peaks.join(", ") : "no peak"} · ${troughs.length ? "▼ " + troughs.join(", ") : "no trough"}`,
+    "Periods whose bootstrap 95% CI lies entirely above (peak) or below (trough) the LOWESS trend. Periods with fewer than 5 documents are not classified.");
+  $("#t-chart-card").hidden = false;
+  $("#t-chart").replaceChildren(timeChart(res.rows, { yLabel: `per million ${ul}`,
+    tips: r => `${r.label}: ${fmtNum(r.pm, 1)} pm (${fmtInt(r.hits)} hits, ${fmtInt(r.docs)} docs)` + (r.ci_lo !== null ? `\n95% CI ${fmtNum(r.ci_lo, 1)}–${fmtNum(r.ci_hi, 1)}` : "") + `\ntrend ${fmtNum(r.lowess, 1)}` + (r.status ? `\n${r.status}` : "") }));
+  $("#t-legend").textContent = `Points: pooled frequency per period. ${res.n_boot ? "Bars: 95% bootstrap CI (documents resampled). " : ""}Thick line: LOWESS trend (Cleveland 1979). ▲ peak / ▼ trough: CI entirely above / below the trend. Dashed line joins the observed values.`;
+  renderTable("t-table", [
+    { key: "label", label: "Period", sortVal: r => r.key },
+    ...(res.rows[0].band !== undefined ? [{ key: "band", label: $("#t-band").value || "band", fmt: r => r.band + (r.band_mixed ? " *" : "") }] : []),
+    { key: "docs", label: "Docs", num: true, fmt: r => fmtInt(r.docs) },
+    { key: "hits", label: "Hits", num: true, fmt: r => fmtInt(r.hits) },
+    { key: "size", label: cap(ul), num: true, fmt: r => fmtInt(r.size) },
+    { key: "pm", label: "pm", num: true, fmt: r => fmtNum(r.pm, 2) },
+    { key: "ci", label: "95% CI", num: true, sortVal: r => r.ci_lo ?? 0, fmt: r => r.ci_lo === null ? "–" : `${fmtNum(r.ci_lo, 1)} – ${fmtNum(r.ci_hi, 1)}`, csv: r => r.ci_lo === null ? "" : `${r.ci_lo};${r.ci_hi}` },
+    { key: "lowess", label: "Trend", num: true, fmt: r => fmtNum(r.lowess, 1) },
+    { key: "status", label: "", fmt: r => r.status === "peak" ? "▲ peak" : r.status === "trough" ? "▼ trough" : "" },
+  ], res.rows.slice());
+  $("#t-csv").disabled = false;
+}
+async function runUfa() {
+  if (!S.q.text.trim()) { showError("Type a query first."); return; }
+  showError("");
+  const body = { ...queryBody(), ...timeParams(), attr: $("#u-attr").value, left: +$("#u-left").value, right: +$("#u-right").value,
+    stat: $("#u-stat").value, top_n: +$("#u-top").value || 20, min_fab: +$("#u-minab").value || 1, min_node: +$("#u-minnode").value || 1 };
+  try {
+    const res = await api("/api/ufa", body);
+    S.ufaRes = res;
+    renderUfa(res);
+  } catch (e) { showError(e.message); }
+}
+function renderUfa(res) {
+  const used = res.periods.filter(p => p.enough).length;
+  $("#u-summary").replaceChildren(`${used} of ${res.periods.length} periods have at least ${res.min_node} hits · top ${res.top_n} ${res.attr === "lemma" ? "lemmas" : "forms"} by ${res.stat} · ${res.ms} ms`);
+  const rows = res.change.filter(Boolean).map(c => ({ ...c, label: `${c.from}→${c.to}`, y: c.change }));
+  $("#u-chart-card").hidden = !rows.length;
+  if (rows.length) $("#u-chart").replaceChildren(timeChart(rows.map(r => ({ ...r, key: r.key, label: r.to })), { yKey: "change", lo: "_", hi: "_", fit: "lowess", yLabel: "change (1 − overlap)", status: false, yMax: 1,
+    tips: r => `${r.from} → ${r.to}: change ${fmtNum(r.change, 2)}\n+ ${r.new.join(", ") || "–"}\n− ${r.lost.join(", ") || "–"}` }));
+  const labels = res.usable_labels;
+  renderTable("u-table", [
+    { key: "item", label: "Collocate" },
+    { key: "class", label: "Profile", fmt: r => el("span", { class: "cls cls-" + r.class }, r.class) },
+    { key: "periods", label: "Periods", num: true, fmt: r => `${r.periods} / ${labels.length}` },
+    { key: "presence", label: labels.length ? `${labels[0]} → ${labels.at(-1)}` : "", noSort: true,
+      fmt: r => el("span", { class: "presence" }, r.presence.map((p, i) => el("span", { class: p ? "on" : "", title: labels[i] }))),
+      csv: r => r.presence.map(p => (p ? 1 : 0)).join("") },
+  ], res.classes, { empty: "No collocates: lower the minimum hits per period or the minimum co-frequency" });
+  $("#u-csv").disabled = !res.classes.length;
+  $("#u-classes-help").textContent = "Profiles (over the periods with enough hits): consistent = in the top collocates of at least 80% of the periods; initiating = absent at first, then present up to the last period; terminating = present from the first period, then absent at the end; transient = in 25% of the periods or fewer; intermittent = everything else. These categories follow the idea of UFA's classes but use the definitions given here.";
+}
+
+// ------------------------------------------------------------------ keywords
+async function runKw() {
+  showError("");
+  const body = {
+    focus: $("#kw-focus").value || null, ref_type: $("#kw-reftype").value,
+    ref_corpus: $("#kw-refcorpus").value || null,
+    ref_id: $("#kw-refsub").value || null, ref_list: $("#kw-reflist").value || null,
+    attr: $("#kw-attr").value, direction: $("#kw-dir").value, sort: $("#kw-sort").value,
+    min_freq: +$("#kw-min").value || 1, p_max: +$("#kw-p").value, bonferroni: $("#kw-bonf").checked,
+    sm_n: +$("#kw-smn").value || 1, item_regex: $("#kw-regex").value.trim(), unit: $("#kw-unit").value,
+    basis: $("#kw-basis").value,
+  };
+  if (body.basis === "texts" && body.ref_type === "list") { showError("Keywords based on texts need a reference made of documents: choose the rest of the corpus, a subcorpus or another corpus."); return; }
+  if (body.ref_type === "subcorpus" && !body.ref_id) body.ref_id = "all";
+  if (body.ref_type === "corpus") body.ref_id = $("#kw-refcorpus-sub").value || null;
+  try {
+    const res = await api("/api/keywords", body);
+    const ul = res.basis === "texts" ? "documents" : unitLabel(body.unit);
+    $("#kw-summary").replaceChildren(res.basis === "texts" ? el("span", { class: "chip" }, "text dispersion") : "", res.basis === "texts" ? " " : "",el("b", {}, res.focus_name), ` (${fmtInt(res.focus_size)} ${ul}) vs `,
+      el("b", {}, res.ref_name), ` (${fmtInt(res.ref_size)} ${body.ref_type === "list" ? "in the list" : ul}) · `, el("b", {}, fmtInt(res.n_significant)),
+      body.p_max < 1 ? ` significant at p ≤ ${fmtP(res.alpha)}` : " items", body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${fmtInt(res.n_tests)} tests)` : "");
+    const attr = res.attr;
+    const cols = [
+      { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(`[${attr}=="${quote(r.item)}"]`, body.focus)) },
+      { key: "item", label: "Item" },
+      { key: "focus", label: "Freq focus", num: true, fmt: r => fmtInt(r.focus) },
+      { key: "pmw_focus", label: "pm focus", num: true, fmt: r => fmtNum(r.pmw_focus, 1) },
+      { key: "arf_focus", label: "ARF focus", num: true, fmt: r => fmtNum(r.arf_focus, 1), title: "Average reduced frequency in the focus corpus (Savický & Hlaváčová 2002): low compared with the frequency = the item clusters in a few places" },
+      { key: "ref", label: "Freq ref.", num: true, fmt: r => fmtInt(r.ref) },
+      { key: "pmw_ref", label: "pm ref.", num: true, fmt: r => fmtNum(r.pmw_ref, 1) },
+      { key: "ll", label: "LL", num: true, fmt: r => fmtNum(r.ll, 2), title: "Log-likelihood (Dunning 1993; Rayson & Garside 2000); negative = underused in focus" },
+      { key: "p", label: "p", num: true, fmt: r => fmtP(r.p) },
+      { key: "log_ratio", label: "Log Ratio", num: true, fmt: r => fmtNum(r.log_ratio, 2), title: "Hardie (2014)" },
+      { key: "pct_diff", label: "%DIFF", num: true, fmt: r => fmtNum(r.pct_diff, 1), title: "Gabrielatos & Marchi (2012)" },
+      { key: "simple_maths", label: "Simple maths", num: true, fmt: r => fmtNum(r.simple_maths, 2), title: "Kilgarriff (2009), N = " + body.sm_n },
+      { key: "bic", label: "BIC", num: true, fmt: r => fmtNum(r.bic, 1), title: "Wilson (2013): >2 positive, >6 strong, >10 very strong evidence" },
+    ];
+    if (res.basis === "texts") {
+      cols.splice(2, 5,
+        { key: "focus", label: "Docs focus", num: true, fmt: r => fmtInt(r.focus), title: "Documents of the focus that contain the item" },
+        { key: "pct_focus", label: "% docs focus", num: true, fmt: r => fmtNum(r.pct_focus, 1) },
+        { key: "ref", label: "Docs ref.", num: true, fmt: r => fmtInt(r.ref) },
+        { key: "pct_ref", label: "% docs ref.", num: true, fmt: r => fmtNum(r.pct_ref, 1) },
+        { key: "focus_tokens", label: "Freq focus", num: true, fmt: r => fmtInt(r.focus_tokens) },
+        { key: "ref_tokens", label: "Freq ref.", num: true, fmt: r => fmtInt(r.ref_tokens) });
+      const lr = cols.find(c => c.key === "log_ratio");
+      if (lr) lr.title = "log2 of the ratio of the proportions of documents containing the item";
+    }
+    renderTable("kw-table", cols, res.rows, { empty: "No significant keywords with these settings" });
+    $("#kw-csv").disabled = !res.rows.length;
+  } catch (e) { showError(e.message); }
+}
+function syncRefType() {
+  const t = $("#kw-reftype").value;
+  $("#kw-refsub").hidden = t !== "subcorpus";
+  $("#kw-reflist-l").hidden = t !== "list";
+  $("#kw-refcorpus-l").hidden = t !== "corpus";
+  if (t === "corpus") loadRefCorpusSubs();
+}
+async function loadRefCorpusSubs() {
+  const id = $("#kw-refcorpus").value;
+  const sel = $("#kw-refcorpus-sub");
+  sel.replaceChildren(el("option", { value: "" }, "whole corpus"));
+  if (!id) return;
+  try {
+    const info = id === S.corpus ? S.info : await api(`/api/info?corpus=${encodeURIComponent(id)}`);
+    sel.append(...(info.subcorpora || []).map(sc => el("option", { value: sc.id }, sc.name)));
+  } catch (e) { showError(e.message); }
+}
+
+// ------------------------------------------------------------------ corpora
+async function loadCorpora() {
+  const r = await api("/api/corpora");
+  S.corpora = r.corpora;
+  const saved = store.get("corpus", null);
+  S.corpus = r.corpora.some(c => c.id === saved) ? saved : r.default;
+  const opts = () => r.corpora.map(c => el("option", { value: c.id }, c.name));
+  $("#corpus").replaceChildren(...opts());
+  $("#corpus").value = S.corpus;
+  $("#kw-refcorpus").replaceChildren(...opts());
+  const other = r.corpora.find(c => c.id !== S.corpus);
+  $("#kw-refcorpus").value = other ? other.id : S.corpus;
+}
+async function switchCorpus(id) {
+  S.corpus = id;
+  store.set("corpus", id);
+  S.kwic = null; S.showForm = true; S.filter = null;
+  S.ranFor = { freq: null, coll: null, cmp: null, time: null };
+  for (const t of ["fr-table", "c-table", "kw-table", "cmp-groups", "cmp-pairs", "t-table", "u-table"]) { $("#" + t).replaceChildren(); delete S.tables[t]; }
+  for (const x of ["#t-summary", "#t-stats", "#u-summary", "#u-classes-help"]) $(x).replaceChildren();
+  $("#t-chart-card").hidden = true; $("#u-chart-card").hidden = true; $("#t-csv").disabled = true; $("#u-csv").disabled = true;
+  for (const x of ["#fr-summary", "#c-summary", "#kw-summary", "#fr-stats", "#cmp-summary", "#cmp-stats", "#cmp-notes"]) $(x).replaceChildren();
+  $("#cmp-plot-card").hidden = true; S.cmpRes = null; $("#cmp-csv").disabled = true;
+  if (typeof codingReset === "function") codingReset();
+  S.dvRes = null; S.dvKey = null; $("#dv-plot-card").hidden = true; $("#dv-pairs-wrap").hidden = true; $("#dv-groups").replaceChildren(); $("#dv-docs").replaceChildren(); $("#dv-stats").replaceChildren(); $("#dv-summary").replaceChildren();
+  S.collRes = null; S.cgRes = null; S.cgKey = null; NET.nodes = []; $("#net").replaceChildren(); $("#cg-table").replaceChildren(); $("#cg-summary").replaceChildren();
+  await loadInfo();
+  const sc = store.get("subc." + S.corpus, "");
+  setSubc([...$("#subc").options].some(o => o.value === sc) ? sc : "");
+  syncRefType();
+  setPage(S.page, false);
+}
+
+// ------------------------------------------------------------------ subcorpora
+let editingId = null;
+function buildSubcForm(sc) {
+  const box = $("#sc-fields");
+  box.replaceChildren();
+  editingId = sc ? sc.id : null;
+  $("#sc-form-title").textContent = sc ? `Edit “${sc.name}”` : "New subcorpus";
+  $("#sc-name").value = sc ? sc.name : "";
+  for (const a of S.info.doc_attrs) {
+    if (a.name === "date") continue;
+    const f = el("div", { class: "field", "data-attr": a.name, "data-numeric": a.numeric ? "1" : "" }, el("div", { class: "name" }, a.name));
+    if (a.numeric) {
+      const r = sc?.ranges?.[a.name] || [];
+      f.append(el("div", {}, "from ", el("input", { type: "number", class: "lo", value: r[0] ?? "", placeholder: a.values?.[0] ?? "", style: "width:6.5em" }),
+        " to ", el("input", { type: "number", class: "hi", value: r[1] ?? "", placeholder: a.values?.at(-1) ?? "", style: "width:6.5em" })));
+    } else if (a.values) {
+      const sel = new Set(sc?.filters?.[a.name] || []);
+      f.append(el("div", { class: "vchips" }, a.values.map(v => el("label", {}, el("input", { type: "checkbox", value: v, checked: sel.has(String(v)) }), String(v)))));
+    } else f.append(el("div", { class: "hint" }, `${a.n_values} distinct values: too many to list`));
+    box.append(f);
+  }
+}
+async function saveSubc() {
+  const filters = {}, ranges = {};
+  for (const f of $$("#sc-fields .field")) {
+    const name = f.dataset.attr;
+    if (f.dataset.numeric) {
+      const lo = f.querySelector(".lo").value, hi = f.querySelector(".hi").value;
+      if (lo !== "" || hi !== "") ranges[name] = [lo === "" ? null : +lo, hi === "" ? null : +hi];
+    } else {
+      const vals = $$("input:checked", f).map(i => i.value);
+      if (vals.length) filters[name] = vals;
+    }
+  }
+  try {
+    const res = await api("/api/subcorpora", { id: editingId, name: $("#sc-name").value, filters, ranges });
+    S.info.subcorpora = res.subcorpora;
+    refreshSubcLists();
+    buildSubcForm(null);
+  } catch (e) { showError(e.message); await loadInfo(); }
+}
+function setSubc(v) {
+  for (const id of ["#subc", "#subc-form"]) $(id).value = v;
+  store.set("subc." + S.corpus, v);
+}
+function refreshSubcLists() {
+  const scs = S.info.subcorpora || [];
+  if ($("#cmp-by")) buildCmpOptions();
+  if ($("#cg-by")) buildCgOptions();
+  if ($("#dv-by")) buildDvOptions();
+  for (const id of ["#subc", "#subc-form", "#kw-focus", "#kw-refsub"]) {
+    const s = $(id);
+    const cur = s.value;
+    s.replaceChildren(el("option", { value: "" }, "Whole corpus"), ...scs.map(sc => el("option", { value: sc.id }, sc.name)));
+    if ([...s.options].some(o => o.value === cur)) s.value = cur;
+  }
+  renderTable("sc-table", [
+    { key: "name", label: "Name", link: r => buildSubcForm(r) },
+    { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
+    { key: "tokens", label: "Tokens", num: true, fmt: r => fmtInt(r.tokens) },
+    { key: "def", label: "Definition", sortVal: r => r.name, fmt: r => [
+      ...Object.entries(r.filters || {}).map(([k, v]) => `${k} ∈ {${v.join(", ")}}`),
+      ...Object.entries(r.ranges || {}).map(([k, v]) => `${v[0] ?? "…"} ≤ ${k} ≤ ${v[1] ?? "…"}`)].join("; ") },
+    { key: "del", label: "", noCsv: true, noSort: true, fmt: r => el("button", { class: "btn small", onclick: async ev => {
+        ev.stopPropagation();
+        if (!confirm(`Delete subcorpus “${r.name}”?`)) return;
+        try { const res = await api("/api/subcorpora/" + r.id, null, "DELETE"); S.info.subcorpora = res.subcorpora; refreshSubcLists(); }
+        catch (e) { showError(e.message); }
+      } }, "Delete") },
+  ], scs, { empty: "No subcorpora yet" });
+}
+
+// ------------------------------------------------------------------ info & dashboard
+function renderHistory() {
+  const h = store.get("history", []);
+  const box = $("#history");
+  box.replaceChildren(...(h.length ? h.map(x => el("button", { onclick: () => { setQuery(x, { history: false }); S.filter = null; S.view.sort = "none"; runKwic(1); } },
+    el("span", { class: "qt" }, QTYPES[x.qtype] || x.qtype), x.qtype === "cql" ? el("code", {}, x.text) : el("span", {}, x.text)))
+    : [el("p", { class: "hint" }, "Your searches will appear here.")]));
+}
+async function loadInfo() {
+  try { S.info = await api("/api/info"); } catch (e) { showError(e.message); return; }
+  const I = S.info;
+  document.title = I.name;
+  const ex = I.excluded || { docs: 0, tokens: 0 };
+  $("#corpus-size").textContent = `${fmtInt(I.tokens - ex.tokens)} tokens` + (ex.docs ? ` · ${fmtInt(ex.docs)} docs excluded` : "");
+  refreshSubcLists();
+  const by = $("#fr-by");
+  const prev = by.value;
+  by.replaceChildren(
+    el("optgroup", { label: "Text types" }, I.doc_attrs.filter(a => a.name !== "date").map(a => el("option", { value: "doc_attr:" + a.name }, a.name)), el("option", { value: "doc" }, "documents")),
+    el("optgroup", { label: "Node" }, [["lc", "word forms"], ["lemma", "lemmas"], ["tag", "tags"], ["pos", "POS"], ["word", "word forms (case)"]].map(([a, l]) => el("option", { value: "node:" + a }, l))));
+  if (prev) by.value = prev;
+  buildFreqMenu();
+  buildCmpOptions();
+  buildTimeOptions();
+  buildCgOptions();
+  buildDvOptions();
+  $("#sc-split-attr").replaceChildren(...I.doc_attrs.filter(a => a.values && a.name !== "date").map(a => el("option", {}, a.name)));
+  $("#kw-reflist").replaceChildren(...(I.reference_lists.length ? I.reference_lists.map(n => el("option", {}, n)) : [el("option", { value: "" }, "(none: upload one)")]));
+  buildSubcForm(null);
+  const stat = (n, l) => el("div", {}, el("div", { class: "num" }, n), el("div", { class: "lab" }, l));
+  $("#dash-corpus").replaceChildren(el("div", { class: "name" }, I.name), stat(fmtInt(I.tokens - ex.tokens), "tokens"), stat(fmtInt(I.words - (ex.units?.words || 0)), "words"),
+    stat(fmtInt(I.docs - ex.docs), "documents"), stat(fmtInt(I.sentences), "sentences"), stat(fmtInt((I.subcorpora || []).length), "subcorpora"));
+  const corporaCard = S.corpora.length > 1 ? el("div", { class: "card table-card", style: "margin-top:16px" },
+    el("table", { class: "data" }, el("thead", {}, el("tr", {}, el("th", {}, "Corpora"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "Documents"), el("th", {}, "Built"), el("th", {}, ""))),
+      el("tbody", {}, S.corpora.map(c => el("tr", {}, el("td", {}, c.name), el("td", { class: "num" }, fmtInt(c.tokens)), el("td", { class: "num" }, fmtInt(c.docs)),
+        el("td", {}, c.built || "–"),
+        el("td", {}, c.id === S.corpus ? el("span", { class: "chip" }, "current") : el("button", { class: "btn small", onclick: () => { $("#corpus").value = c.id; switchCorpus(c.id); } }, "Switch"))))))) : null;
+  $("#info-body").replaceChildren(
+    ex.docs ? el("p", { class: "hint" }, `${fmtInt(ex.docs)} documents (${fmtInt(ex.tokens)} tokens) are excluded (see Duplicates) and left out of the figures below, except the tables by attribute.`) : "",
+    el("div", { class: "info-stats" }, ...[["Tokens", I.tokens - ex.tokens], ["Words (no punctuation)", I.units.words - (ex.units?.words || 0)], ["Words, no numbers", I.units.nopunctnum - (ex.units?.nopunctnum || 0)],
+      ["Letter-only words (is_alpha)", I.units.alpha - (ex.units?.alpha || 0)], ["Documents", I.docs - ex.docs], ["Sentences", I.sentences]]
+      .map(([k, v]) => el("div", { class: "stat" }, el("div", { class: "k" }, k), el("div", { class: "v" }, fmtInt(v))))),
+    ...(corporaCard ? [corporaCard] : []),
+    el("p", { class: "hint" }, `Corpus id: ${I.id} · hyphenated words ${I.hyphenated_words} · annotation: spaCy ${I.model || ""} · index built ${I.built || "–"}. Words = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). Letter-only words = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`),
+    ...Object.entries(I.sizes).map(([attr, rows]) => el("div", { class: "card table-card", style: "margin-top:16px" },
+      el("table", { class: "data" }, el("thead", {}, el("tr", {}, el("th", {}, attr), el("th", { class: "num" }, "Documents"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "%"))),
+        el("tbody", {}, rows.map(r => el("tr", {}, el("td", {}, r.value || "(none)"), el("td", { class: "num" }, fmtInt(r.docs)),
+          el("td", { class: "num" }, fmtInt(r.tokens)), el("td", { class: "num" }, fmtNum(100 * r.tokens / I.tokens, 1)))))))));
+}
+
+// ------------------------------------------------------------------ wiring
+function init() {
+  paintIcons();
+  $("#menu-btn").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+  window.addEventListener("popstate", () => setPage(location.hash.slice(1) || "dash", false));
+  $$("a[href^='#']").forEach(a => a.addEventListener("click", e => {
+    const p = a.getAttribute("href").slice(1);
+    if ($("#page-" + p)) {
+      e.preventDefault();
+      if (p === "kwic" && S.page === "kwic") S.showForm = true;
+      setPage(p);
+    }
+  }));
+  // concordance form
+  $$("[data-ftab]").forEach(b => b.addEventListener("click", () => setFormTab(b.dataset.ftab)));
+  $$("input[name=qtype]").forEach(r => r.addEventListener("change", syncQtype));
+  $("#kwic-form").addEventListener("submit", e => { e.preventDefault(); submitForm(); });
+  $("#q-cql").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitForm(); } });
+  $("#subc-form").addEventListener("change", () => setSubc($("#subc-form").value));
+  const newSeed = () => { $("#smp-seed").value = String(Math.floor(Math.random() * 1e6)); };
+  newSeed();
+  $("#smp-reseed").addEventListener("click", newSeed);
+  $("#smp-apply").addEventListener("click", () => {
+    if ($("#smp-seed").value === "") newSeed();
+    S.sample = { n: Math.max(1, +$("#smp-n").value || 250), seed: +$("#smp-seed").value, per_doc: +$("#smp-doc").value || 0,
+      key: JSON.stringify([S.q.text, S.q.qtype, S.q.match_case, $("#subc").value, S.filter]) };
+    runKwic(1);
+  });
+  $("#smp-off").addEventListener("click", () => { S.sample = null; runKwic(1); });
+  $("#unit").value = store.get("unit", "tokens");
+  $("#unit").addEventListener("change", () => {
+    store.set("unit", unit());
+    if (S.page === "kwic" && S.kwic && !S.showForm) runKwic(S.kwicPage);
+    else if (["freq", "coll", "cmp", "time"].includes(S.page)) setPage(S.page, false);
+  });
+  $("#subc").addEventListener("change", () => {
+    setSubc($("#subc").value);
+    if (S.page === "div") runDiv();
+    if (S.page === "kwic" && S.kwic && !S.showForm) runKwic(1);
+    else if (["freq", "coll", "cmp", "time"].includes(S.page)) setPage(S.page, false);
+  });
+  // results toolbar
+  $$("[data-menu]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); toggleMenu(b.dataset.menu, b); }));
+  $$(".menu").forEach(m => m.addEventListener("click", e => e.stopPropagation()));
+  document.addEventListener("click", closeMenus);
+  $$("[data-sort]").forEach(b => b.addEventListener("click", () => {
+    S.view.sort = b.dataset.sort;
+    if (["left1", "right1", "node"].includes(b.dataset.sort)) S.view.sortAttr = "lc";
+    runKwic(1);
+  }));
+  $("#sort-apply").addEventListener("click", () => { S.view.sort = $("#sort-pos").value; S.view.sortAttr = $("#sort-attr").value; runKwic(1); });
+  $$("#view-mode button").forEach(b => b.addEventListener("click", () => { S.view.view = b.dataset.v; runKwic(S.kwicPage); }));
+  $("#show-attr").addEventListener("change", e => { S.view.show = e.target.value; store.set("view", S.view); renderKwic(S.kwic.res); });
+  $("#ctx").addEventListener("change", e => { S.view.ctx = Math.max(1, Math.min(60, +e.target.value || 10)); runKwic(S.kwicPage); });
+  $("#page-size").addEventListener("change", e => { S.view.pageSize = +e.target.value; runKwic(1); });
+  $("[data-act=new]").addEventListener("click", () => { S.showForm = true; showKwicView(); });
+  $("[data-act=filter]").addEventListener("click", () => {
+    const p = $("#filter-panel");
+    p.hidden = !p.hidden;
+    if (!p.hidden) {
+      const f = S.filter || { mode: "pos", attr: "lemma", value: "", left: 5, right: 5 };
+      $("#f-mode").value = f.mode; $("#f-attr").value = f.attr; $("#f-value").value = f.value; $("#f-left").value = f.left; $("#f-right").value = f.right;
+      $("#f-value").focus();
+    }
+  });
+  const applyFilter = () => {
+    const v = $("#f-value").value.trim();
+    S.filter = v ? { mode: $("#f-mode").value, attr: $("#f-attr").value, value: v, left: +$("#f-left").value || 0, right: +$("#f-right").value || 0 } : null;
+    $("#filter-panel").hidden = true;
+    runKwic(1);
+  };
+  $("#f-apply").addEventListener("click", applyFilter);
+  $("#f-value").addEventListener("keydown", e => { if (e.key === "Enter") applyFilter(); });
+  $("#f-cancel").addEventListener("click", () => { $("#filter-panel").hidden = true; });
+  $("[data-act=coll]").addEventListener("click", () => setPage("coll"));
+  $("[data-act=csv]").addEventListener("click", async () => {
+    if (!S.kwic) return;
+    try { download(await api("/api/kwic.csv", S.kwic.body), "concordance.csv"); } catch (e) { showError(e.message); }
+  });
+  // other tools
+  $("#fr-run").addEventListener("click", runFreq);
+  $("#fr-by").addEventListener("change", () => S.q.text.trim() && runFreq());
+  $("#c-run").addEventListener("click", runColl);
+  $$("#c-view button").forEach(b => b.addEventListener("click", () => setCollView(b.dataset.v)));
+  $("#n-reset").addEventListener("click", netInit);
+  $("#n-k").addEventListener("change", netInit);
+  $("#n-svg").addEventListener("click", netExportSvg);
+  $("#cg-run").addEventListener("click", runCollGroups);
+  $("#cg-filter").addEventListener("change", renderCollGroups);
+  $("#cg-csv").addEventListener("click", exportCollGroups);
+  $("#cg-by").addEventListener("change", () => { $("#cg-subcs").hidden = $("#cg-by").value !== "__subc"; });
+  $("#kw-run").addEventListener("click", runKw);
+  $("#cmp-run").addEventListener("click", runCmp);
+  $("#dv-run").addEventListener("click", runDiv);
+  $("#dv-csv").addEventListener("click", exportDiv);
+  $("#dv-by").addEventListener("change", () => { S.dvByTouched = true; $("#dv-subcs").hidden = $("#dv-by").value !== "__subc"; });
+  $$("#dv-metric button").forEach(b => b.addEventListener("click", () => { S.dvMetric = b.dataset.m; renderDiv(); }));
+  $("#t-run").addEventListener("click", runTime);
+  $("#u-run").addEventListener("click", runUfa);
+  $("#t-attr").addEventListener("change", syncTimeOpts);
+  $("#t-gran").addEventListener("change", syncTimeOpts);
+  $("#t-csv").addEventListener("click", () => { const t = S.tables["t-table"]; if (t) download(new Blob([csvOf(t.cols, t.rows)], { type: "text/csv" }), "over_time.csv"); });
+  $("#u-csv").addEventListener("click", () => {
+    const r = S.ufaRes; if (!r) return;
+    const ch = ["from,to,change,overlap,gained,lost", ...r.change.filter(Boolean).map(c => [c.from, c.to, c.change, c.overlap, `"${c.new.join(" ")}"`, `"${c.lost.join(" ")}"`].join(","))].join("\n");
+    const cl = csvOf(S.tables["u-table"].cols, S.tables["u-table"].rows);
+    download(new Blob([`# periods: ${r.usable_labels.join(" ")}\n${cl}\n\n${ch}\n`], { type: "text/csv" }), "collocate_fluctuation.csv");
+  });
+  $("#cmp-csv").addEventListener("click", exportCmp);
+  $("#cmp-by").addEventListener("change", () => { $("#cmp-subcs").hidden = $("#cmp-by").value !== "__subc"; });
+  $("#fr-to-cmp").addEventListener("click", () => {
+    const [by, attr] = $("#fr-by").value.split(":");
+    if (by === "doc_attr" && [...$("#cmp-by").options].some(o => o.value === "attr:" + attr)) $("#cmp-by").value = "attr:" + attr;
+    $("#cmp-subcs").hidden = $("#cmp-by").value !== "__subc";
+    setPage("cmp");
+  });
+  $("#kw-reftype").addEventListener("change", syncRefType);
+  $("#kw-upload-btn").addEventListener("click", () => $("#kw-upload").click());
+  $("#kw-upload").addEventListener("change", async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const fd = new FormData(); fd.append("file", f);
+    try { const r = await api("/api/reference", fd); S.info.reference_lists = r.reference_lists;
+      $("#kw-reflist").replaceChildren(...r.reference_lists.map(n => el("option", {}, n))); $("#kw-reflist").value = f.name; }
+    catch (err) { showError(err.message); }
+    e.target.value = "";
+  });
+  for (const [btn, tbl, name] of [["#fr-csv", "fr-table", "frequency.csv"], ["#c-csv", "c-table", "collocations.csv"], ["#kw-csv", "kw-table", "keywords.csv"]]) {
+    $(btn).addEventListener("click", () => { const t = S.tables[tbl]; if (t) download(new Blob([csvOf(t.cols, t.rows)], { type: "text/csv" }), name); });
+  }
+  $("#sc-save").addEventListener("click", saveSubc);
+  $("#sc-reset").addEventListener("click", () => buildSubcForm(null));
+  $("#sc-split").addEventListener("click", async () => {
+    try { const r = await api("/api/subcorpora/split", { attr: $("#sc-split-attr").value }); S.info.subcorpora = r.subcorpora; refreshSubcLists(); }
+    catch (e) { showError(e.message); }
+  });
+  $("#drawer-close").addEventListener("click", () => { $("#drawer").hidden = true; });
+  $("#ctx-more").addEventListener("click", () => S.ctxLine && openContext(S.ctxLine, S.ctxWidth * 2));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#drawer").hidden = true; closeMenus(); } });
+
+  $("#corpus").addEventListener("change", () => switchCorpus($("#corpus").value));
+  $("#kw-refcorpus").addEventListener("change", loadRefCorpusSubs);
+  loadCorpora().then(loadInfo).then(() => {
+    const sc = store.get("subc." + S.corpus, "");
+    if ([...$("#subc").options].some(o => o.value === sc)) setSubc(sc);
+    syncRefType();
+    fillForm();
+    setPage(location.hash.slice(1) || "dash", false);
+  });
+}
+init();
