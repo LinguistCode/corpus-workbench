@@ -363,7 +363,7 @@
       <div id="cmp-subcs" class="vchips" hidden></div>
       <label title="Documents shorter than this (in the per-million unit) are left out of the text-level tests">Min. document size <input id="cmp-min" type="number" min="0" value="0"></label>
       <label title="Unit of observation of the text-level tests. Documents by default; when the corpus declares a hierarchy (Corpus info → Metadata, e.g. author › work for chapters), the outermost level nested in the groups, so that documents of the same work are not counted as independent observations.">Units <select id="cmp-units"><option value="auto">automatic</option></select></label>
-      <label>Bootstrap <select id="cmp-boot"><option value="0">off</option><option value="1000">1,000 samples</option><option value="2000" selected>2,000 samples</option><option value="5000">5,000 samples</option></select></label>
+      <label title="Number of bootstrap replicates of each group, and of random relabellings for the permutation test (all relabellings are enumerated when there are no more than this)">Bootstrap / permutations <select id="cmp-boot"><option value="0">off</option><option value="1000">1,000 samples</option><option value="2000" selected>2,000 samples</option><option value="5000">5,000 samples</option></select></label>
       <button type="button" id="cmp-run" class="btn primary">Go</button>
       <span class="grow"></span>
       <button type="button" id="cmp-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>

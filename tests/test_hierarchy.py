@@ -3,6 +3,8 @@ in authors): choice of the unit, pooled values checked by hand, identity with th
 results when no hierarchy is declared, and the type I error rate that motivates it."""
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 from scipy import stats as st
@@ -188,3 +190,104 @@ def test_type_one_error_documents_vs_works():
     assert doc_mw > 0.25 and doc_boot > 0.25
     # works as units: close to 5% (Monte Carlo SE about 1.1 points)
     assert work_mw < 0.08 and work_boot < 0.09
+
+
+# ----------------------------------------------------------------------------- permutation test on units
+def _perm_brute(ha, za, hb, zb, studentize):
+    """Every relabelling, statistic written out with plain Python loops."""
+    import itertools
+    h, z = list(ha) + list(hb), list(za) + list(zb)
+    n, na = len(h), len(ha)
+
+    def stat(A):
+        B = [i for i in range(n) if i not in A]
+        ra = sum(h[i] for i in A) / sum(z[i] for i in A)
+        rb = sum(h[i] for i in B) / sum(z[i] for i in B)
+        if not studentize:
+            return abs(ra - rb)
+        va = len(A) / (len(A) - 1) * sum((h[i] - ra * z[i]) ** 2 for i in A) / sum(z[i] for i in A) ** 2
+        vb = len(B) / (len(B) - 1) * sum((h[i] - rb * z[i]) ** 2 for i in B) / sum(z[i] for i in B) ** 2
+        se = (va + vb) ** 0.5
+        return abs(ra - rb) / se if se else (0.0 if ra == rb else float("inf"))
+
+    t0 = stat(tuple(range(na)))
+    ts = [stat(A) for A in itertools.combinations(range(n), na)]
+    return sum(t >= t0 - 1e-9 * max(1, t0) for t in ts) / len(ts)
+
+
+@pytest.mark.parametrize("na,nb", [(3, 4), (5, 5), (2, 6)])
+def test_permutation_exact_against_brute_force(na, nb):
+    rng = np.random.default_rng(na * 10 + nb)
+    for _ in range(5):
+        za, zb = rng.integers(500, 5000, na).astype(float), rng.integers(500, 5000, nb).astype(float)
+        ha, hb = rng.poisson(0.003 * za).astype(float), rng.poisson(0.004 * zb).astype(float)
+        r = stats.permutation_pair(ha, za, hb, zb, 2000, rng)
+        assert r["perm_exact"] and r["perm_n"] == math.comb(na + nb, na)
+        assert r["perm_p"] == pytest.approx(_perm_brute(ha, za, hb, zb, True))
+        # swapping the groups changes nothing (two-sided)
+        assert stats.permutation_pair(hb, zb, ha, za, 2000, rng)["perm_p"] == pytest.approx(r["perm_p"])
+
+
+def test_permutation_unstudentized_with_one_unit_and_edge_cases():
+    rng = np.random.default_rng(0)
+    ha, za = np.array([7.0]), np.array([1000.0])
+    hb, zb = np.array([1.0, 2, 0, 3]), np.array([900.0, 1100, 800, 1200])
+    r = stats.permutation_pair(ha, za, hb, zb, 2000, rng)
+    assert r["perm_p"] == pytest.approx(_perm_brute(ha, za, hb, zb, False)) == pytest.approx(1 / 5)
+    # no hits at all: no evidence of a difference
+    assert stats.permutation_pair(np.zeros(4), za.repeat(4), np.zeros(5), zb[:4].tolist() + [700], 2000, rng)["perm_p"] == 1.0
+    assert stats.permutation_pair([], [], hb, zb, 2000, rng)["perm_p"] is None
+    assert stats.permutation_pair(hb, zb, hb, zb, 0, rng)["perm_p"] is None
+
+
+def test_permutation_monte_carlo():
+    rng = np.random.default_rng(5)
+    za, zb = rng.integers(500, 5000, 9).astype(float), rng.integers(500, 5000, 8).astype(float)
+    ha, hb = rng.poisson(0.002 * za).astype(float), rng.poisson(0.004 * zb).astype(float)
+    exact = stats.permutation_pair(ha, za, hb, zb, 10**6, rng)                    # C(17, 9) = 24,310
+    assert exact["perm_exact"] and exact["perm_n"] == 24310
+    mc = stats.permutation_pair(ha, za, hb, zb, 20000, np.random.default_rng(1), max_exact=0)
+    assert not mc["perm_exact"] and mc["perm_n"] == 20000
+    # p = (1 + b) / (1 + B) (Phipson & Smyth 2010); Monte Carlo SE <= sqrt(.25 / 20000) = .0035
+    assert abs(mc["perm_p"] - exact["perm_p"]) < 0.015
+    again = stats.permutation_pair(ha, za, hb, zb, 20000, np.random.default_rng(1), max_exact=0)
+    assert again == mc
+    # an extreme difference: the smallest possible Monte Carlo p is 1 / (B + 1)
+    far = stats.permutation_pair(np.full(30, 50.0), np.full(30, 1000.0), np.zeros(30), np.full(30, 1000.0), 999,
+                                 np.random.default_rng(2))
+    assert far["perm_p"] == pytest.approx(1 / 1000)
+
+
+def test_permutation_keeps_nominal_level_with_few_units():
+    # 6 works x 8 chapters per group, no true difference (the design where the bootstrap test
+    # rejects about 10% of the time): the exact permutation test has level <= 5% by construction
+    rng = np.random.default_rng(8)
+    rej_perm = rej_boot = 0
+    n_sims = 300
+    for _ in range(n_sims):
+        G = []
+        for _g in range(2):
+            rate = rng.gamma(2.0, 0.001, size=6)
+            z = rng.integers(2000, 6001, size=(6, 8)).astype(float)
+            G.append((rng.poisson(rate[:, None] * z).sum(1).astype(float), z.sum(1)))
+        (ha, za), (hb, zb) = G
+        rej_perm += stats.permutation_pair(ha, za, hb, zb, 2000, rng)["perm_p"] <= 0.05
+        rej_boot += stats.bootstrap_pair(stats.bootstrap_rel(ha, za, 500, rng),
+                                         stats.bootstrap_rel(hb, zb, 500, rng))["boot_p"] <= 0.05
+    # Monte Carlo SE of a 5% rate over 300 runs: 1.3 points
+    assert rej_perm / n_sims < 0.085
+    assert rej_boot > rej_perm
+
+
+def test_compare_reports_permutation_p(lit):
+    r = lit.compare(Q, group_attr="author", n_boot=500)
+    sizes = {g["label"]: g["units"] for g in r["groups"]}
+    for p in r["pairs"]:
+        assert p["perm_exact"] and p["perm_n"] == math.comb(sizes[p["a"]] + sizes[p["b"]], sizes[p["a"]])
+        assert 0 < p["perm_p"] <= 1 and p["perm_p_adj"] == min(1.0, p["perm_p"] * r["n_pairs"])
+    # by hand, from the pooled works
+    pw = _per_work(lit, ["Hugo"]), _per_work(lit, ["Zola"])
+    (ha, za), (hb, zb) = (np.array(list(d.values()), float).T for d in pw)
+    row = next(p for p in r["pairs"] if {p["a"], p["b"]} == {"Hugo", "Zola"})
+    assert row["perm_p"] == pytest.approx(_perm_brute(ha, za, hb, zb, True))
+    assert lit.compare(Q, group_attr="author", n_boot=0)["pairs"][0].get("perm_p") is None

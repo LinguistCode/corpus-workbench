@@ -279,6 +279,89 @@ def bootstrap_rel(hits, sizes, n_boot, rng):
     return out
 
 
+# Permutation test on units (texts or units of observation).
+# - Janssen, A. (1997). Studentized permutation tests for non-i.i.d. hypotheses and the generalized
+#   Behrens-Fisher problem. Statistics & Probability Letters 36(1), 9-21.
+# - Chung, E. & Romano, J. P. (2013). Exact and asymptotically robust permutation tests.
+#   The Annals of Statistics 41(2), 484-507.
+# - Phipson, B. & Smyth, G. K. (2010). Permutation p-values should never be zero: calculating exact
+#   p-values when permutations are randomly drawn. Statistical Applications in Genetics and
+#   Molecular Biology 9(1), article 39.
+# - Cochran, W. G. (1977). Sampling Techniques, 3rd ed. New York: Wiley.  (ch. 6: variance of a ratio
+#   estimator)
+def _pooled_t(m, h, z, studentize):
+    """For each row of the boolean matrix m (True = group A), the difference of pooled relative
+    frequencies r_A - r_B, divided by its linearisation standard error when studentize."""
+    mf = m.astype(float)
+    nf = 1.0 - mf
+    HA, ZA = mf @ h, mf @ z
+    HB, ZB = nf @ h, nf @ z
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ra, rb = HA / ZA, HB / ZB
+        d = ra - rb
+        if not studentize:
+            return d
+        na, nb = mf.sum(1), nf.sum(1)
+        # Var(r) ~ n/(n-1) * sum_i (h_i - r z_i)^2 / Z^2 (Cochran 1977: section 6.3), expanded so that
+        # it needs only matrix products: sum (h - r z)^2 = sum h^2 - 2 r sum h z + r^2 sum z^2
+        h2, hz, z2 = h * h, h * z, z * z
+        sa = mf @ h2 - 2 * ra * (mf @ hz) + ra * ra * (mf @ z2)
+        sb = nf @ h2 - 2 * rb * (nf @ hz) + rb * rb * (nf @ z2)
+        v = na / (na - 1) * np.maximum(sa, 0) / ZA ** 2 + nb / (nb - 1) * np.maximum(sb, 0) / ZB ** 2
+        se = np.sqrt(v)
+        t = np.where(se > 0, d / se, np.where(d == 0, 0.0, np.sign(d) * np.inf))
+    return t
+
+
+def permutation_pair(ha, za, hb, zb, n_perm, rng, max_exact=None):
+    """Two-sided permutation test of H0: the units of A and B are exchangeable (same distribution
+    of hits and sizes), with the statistic of the bootstrap test (difference of the pooled relative
+    frequencies Sum h / Sum z of the two groups), studentized with the linearisation variance of a
+    ratio estimator when each group has at least 2 units (Janssen 1997; Chung & Romano 2013: the
+    studentized test stays exact under exchangeability and is asymptotically valid for equality of
+    the pooled frequencies when the groups differ in variance or size).
+    The labels are permuted among the na + nb units. When C(na + nb, na) <= max_exact (default
+    n_perm), every relabelling is enumerated and p is exact; otherwise n_perm random relabellings
+    are drawn and p = (1 + #{|T*| >= |T|}) / (1 + n_perm) (Phipson & Smyth 2010).
+    Returns {"perm_p", "perm_exact", "perm_n"}."""
+    import itertools
+    import math
+    ha, za, hb, zb = (np.asarray(x, float) for x in (ha, za, hb, zb))
+    na, nb = len(ha), len(hb)
+    if na == 0 or nb == 0 or n_perm <= 0:
+        return {"perm_p": None, "perm_exact": None, "perm_n": 0}
+    h, z = np.r_[ha, hb], np.r_[za, zb]
+    n = na + nb
+    studentize = na > 1 and nb > 1
+    obs = np.zeros((1, n), bool)
+    obs[0, :na] = True
+    t0 = abs(float(_pooled_t(obs, h, z, studentize)[0]))
+    tol = 1e-9 * max(1.0, t0) if np.isfinite(t0) else 0.0
+    total = math.comb(n, na)
+    exact = total <= (max_exact if max_exact is not None else n_perm)
+    count, done = 0, 0
+    step = max(1, 2_000_000 // n)                       # bound memory: step x n booleans
+    if exact:
+        combos = itertools.combinations(range(n), na)
+        while True:
+            block = list(itertools.islice(combos, step))
+            if not block:
+                break
+            m = np.zeros((len(block), n), bool)
+            m[np.arange(len(block))[:, None], np.array(block)] = True
+            count += int((np.abs(_pooled_t(m, h, z, studentize)) >= t0 - tol).sum())
+            done += len(block)
+        return {"perm_p": count / total, "perm_exact": True, "perm_n": int(total)}
+    base = np.zeros(n, bool)
+    base[:na] = True
+    while done < n_perm:
+        k = min(step, n_perm - done)
+        m = rng.permuted(np.tile(base, (k, 1)), axis=1)
+        count += int((np.abs(_pooled_t(m, h, z, studentize)) >= t0 - tol).sum())
+        done += k
+    return {"perm_p": (1 + count) / (1 + n_perm), "perm_exact": False, "perm_n": int(n_perm)}
+
+
 def bootstrap_pair(ra, rb):
     """Two-tailed bootstrap test of Lijffijt et al. (2016: section 3.7, eqs 5-7) and percentile 95% CI of
     log2(ra/rb). ra[i], rb[i]: the i-th bootstrap replicates of the two groups (texts resampled).

@@ -1053,7 +1053,7 @@ function renderCmp(res) {
   t.replaceChildren(
     el("thead", {},
       el("tr", {}, el("th", { colspan: 3 }, ""), el("th", { colspan: 3, class: "grp sep" }, "Token level (all hits pooled)"),
-        el("th", { colspan: boot ? 8 : 6, class: "grp sep" }, `Text level (frequency per ${un})`)),
+        el("th", { colspan: boot ? 9 : 6, class: "grp sep" }, `Text level (frequency per ${un})`)),
       el("tr", {}, el("th", {}, "Pair"), el("th", { class: "num" }, "pm A"), el("th", { class: "num" }, "pm B"),
         el("th", { class: "num sep", title: "Log-likelihood, signed (+ = more frequent in A)" }, "LL"), el("th", { class: "num" }, "p (Bonf.)"),
         el("th", { class: "num", title: "log2 of the ratio of relative frequencies, 95% CI (Poisson approximation)" }, "Log Ratio [95% CI]"),
@@ -1063,7 +1063,8 @@ function renderCmp(res) {
         el("th", { class: "num", title: `Cohen's d on the frequencies per ${un}` }, "d"),
         el("th", { class: "num", title: `Difference of the mean frequency per ${un}` }, "Δ mean"),
         boot ? el("th", { class: "num", title: `Bootstrap over ${unitsName(res.units).toLowerCase()} (resampled with replacement within each group): 95% CI of the log2 ratio of pooled frequencies` }, "Bootstrap log2 CI") : null,
-        boot ? el("th", { class: "num" }, "p (Bonf.)") : null)),
+        boot ? el("th", { class: "num", title: `Bootstrap test of Lijffijt et al. (2016) on the pooled frequencies` }, "Boot. p (Bonf.)") : null,
+        boot ? el("th", { class: "num", title: `Permutation test: the ${unitsName(res.units).toLowerCase()} are relabelled between the two groups (all relabellings when there are at most ${fmtInt(res.n_boot)}, otherwise ${fmtInt(res.n_boot)} random ones); statistic: difference of pooled frequencies divided by its standard error (Janssen 1997; Chung & Romano 2013). Exact level when units are exchangeable under H0.` }, "Perm. p (Bonf.)") : null)),
     el("tbody", {}, res.pairs.map(r => el("tr", {},
       el("td", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b)),
       el("td", { class: "num" }, fmtNum(r.pm_a, 1)), el("td", { class: "num" }, fmtNum(r.pm_b, 1)),
@@ -1071,17 +1072,18 @@ function renderCmp(res) {
       el("td", { class: "num sep" }, fmtNum(r.mw_u, 0)), pcell(r.mw_p_adj), el("td", { class: "num" }, fmtNum(r.r_rb, 2)),
       pcell(r.welch_p_adj), el("td", { class: "num" }, fmtNum(r.cohen_d, 2)), el("td", { class: "num" }, fmtNum(r.mean_a - r.mean_b, 1)),
       boot ? el("td", { class: "num" }, `[${fmtNum(r.boot_lr_lo ?? -Infinity, 2)}, ${fmtNum(r.boot_lr_hi ?? Infinity, 2)}]`) : null,
-      boot ? pcell(r.boot_p_adj) : null))));
+      boot ? pcell(r.boot_p_adj) : null,
+      boot ? pcell(r.perm_p_adj) : null))));
   S.cmpRes = res;
   $("#cmp-csv").disabled = false;
   const notes = [el("p", {}, `Bold p-values are ≤ .05 after Bonferroni correction. Token-level tests treat every token as independent; text-level tests treat each ${un} as one observation, which accounts for the fact that some texts use a word much more than others (Lijffijt et al. 2016).` +
     (res.units?.attr ? ` Documents are nested in ${res.units.label.toLowerCase()} units, so the ${un} rather than the document is the independent observation.` : ""))];
   if (res.units?.few_units && boot) notes.push(el("p", {}, el("b", {}, `Few ${res.units.attr ? un + " units" : "documents"} per group (smallest group: ${res.units.min_units}). `),
-    "With fewer than about 20 units per group the bootstrap test rejects too often (in simulations at α = .05: about 11% with 6 units per group, 8% with 12, 6–7% with 20–24); Mann-Whitney U keeps its nominal level, so give it more weight."));
-  const unstable = res.pairs.filter(r => sig(r.ll_p_adj) && !(boot ? sig(r.boot_p_adj) : sig(r.welch_p_adj)));
+    "With fewer than about 20 units per group the bootstrap test rejects too often (in simulations at α = .05: about 10–11% with 6 units per group, 8% with 12, 6–7% with 20–24) and its confidence interval is too narrow. The permutation test compares the same pooled frequencies and keeps its nominal level when the units of the two groups are exchangeable under H0: use its p-value."));
+  const unstable = res.pairs.filter(r => sig(r.ll_p_adj) && !(boot ? sig(r.perm_p_adj) : sig(r.welch_p_adj)));
   const opposite = res.pairs.filter(r => sig(r.ll_p_adj) && sig(r.mw_p_adj) && Math.sign(r.ll) !== Math.sign(r.r_rb) && r.r_rb !== 0);
   if (unstable.length) notes.push(el("p", {}, el("b", {}, "Significant at token level only: " + unstable.map(r => `${r.a} vs ${r.b}`).join(", ") + ". "),
-    `The pooled difference does not hold when ${unitsName(res.units).toLowerCase()} are resampled: it is probably driven by a few texts. Check them with Frequency → documents.`));
+    `The pooled difference is not significant once ${unitsName(res.units).toLowerCase()} rather than tokens are the observations${boot ? " (permutation test)" : " (Welch's t)"}: it is probably driven by a few texts. Check them with Frequency → documents.`));
   if (opposite.length) notes.push(el("p", {}, el("b", {}, "Opposite directions: " + opposite.map(r => `${r.a} vs ${r.b}`).join(", ") + ". "),
     `The pooled frequency is higher in one group, but most ${un} units of that group use the query less (Mann-Whitney): a few with many hits outweigh the rest.`));
   $("#cmp-notes").replaceChildren(...notes);
@@ -1089,7 +1091,7 @@ function renderCmp(res) {
 function exportCmp() {
   const r = S.cmpRes;
   if (!r) return;
-  const cols = ["a", "b", "pm_a", "pm_b", "ll", "ll_p", "ll_p_adj", "lr", "lr_lo", "lr_hi", "mw_u", "mw_p", "mw_p_adj", "r_rb", "welch_t", "welch_p", "welch_p_adj", "cohen_d", "mean_a", "mean_b", "median_a", "median_b", "boot_lr_lo", "boot_lr_hi", "boot_p", "boot_p_adj"];
+  const cols = ["a", "b", "pm_a", "pm_b", "ll", "ll_p", "ll_p_adj", "lr", "lr_lo", "lr_hi", "mw_u", "mw_p", "mw_p_adj", "r_rb", "welch_t", "welch_p", "welch_p_adj", "cohen_d", "mean_a", "mean_b", "median_a", "median_b", "boot_lr_lo", "boot_lr_hi", "boot_p", "boot_p_adj", "perm_p", "perm_p_adj", "perm_exact", "perm_n"];
   const csv = [cols.join(","), ...r.pairs.map(p => cols.map(c => p[c] ?? "").join(","))].join("\n");
   const g = csvOf(S.tables["cmp-groups"].cols, S.tables["cmp-groups"].rows);
   download(new Blob([`# query: ${r.cql}\n# groups\n${g}\n\n# pairs (Bonferroni over ${r.n_pairs})\n${csv}\n`], { type: "text/csv" }), "compare_groups.csv");

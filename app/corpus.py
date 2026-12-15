@@ -1661,15 +1661,17 @@ class Corpus:
                       "units": int(len(hu)), "units_with_hits": int((hu > 0).sum()),
                       "size": Z, "pm": H / Z * 1e6 if Z else 0.0, "rel": rel,
                       "boot": stats.bootstrap_rel(hu, zu, n_boot, rng) * 1e6 if len(idx) and n_boot else None,
-                      "desc": stats.describe(rel)})
+                      "hu": hu, "zu": zu, "desc": stats.describe(rel)})
         if sum(g["docs"] > 0 for g in G) < 2:
             raise ValueError("At least two groups with documents are needed")
-        # the percentile bootstrap over few units rejects too often (simulated in docs/metadata.md:
-        # 11% instead of 5% with 6 units per group, 8% with 12): flag it
+        # the bootstrap test over few units rejects too often (simulated in docs/metadata.md: about
+        # 10% instead of 5% with 6 units per group, 8% with 12): flag it; the permutation test keeps
+        # the nominal level when the units are exchangeable under H0
         units["min_units"] = int(min(g["units"] for g in G if g["docs"]))
         units["few_units"] = bool(n_boot) and units["min_units"] < 20
 
         kw = stats.kruskal([g["rel"] for g in G if g["docs"]]) if len(G) > 2 else None
+        prng = np.random.default_rng([seed, 1])      # permutations: own stream, bootstrap unchanged
         pairs = []
         for i in range(len(G)):
             for j in range(i + 1, len(G)):
@@ -1685,15 +1687,16 @@ class Corpus:
                        **stats.text_level_pair(A["rel"], B["rel"])}
                 if A["boot"] is not None and B["boot"] is not None:
                     row.update(stats.bootstrap_pair(A["boot"], B["boot"]))
+                    row.update(stats.permutation_pair(A["hu"], A["zu"], B["hu"], B["zu"], n_boot, prng))
                 pairs.append(row)
         m = max(1, len(pairs))
         for r in pairs:
-            for key in ("ll_p", "mw_p", "welch_p", "boot_p"):
+            for key in ("ll_p", "mw_p", "welch_p", "boot_p", "perm_p"):
                 if r.get(key) is not None:
                     r[key + "_adj"] = min(1.0, r[key] * m)
         out_groups = []
         for g in G:
-            out_groups.append({k: v for k, v in g.items() if k not in ("rel", "boot")})
+            out_groups.append({k: v for k, v in g.items() if k not in ("rel", "boot", "hu", "zu")})
         return {"groups": out_groups, "pairs": pairs, "kruskal": kw, "n_pairs": m, "excluded_small": excluded,
                 "min_size": int(min_size), "overlap_docs": overlap, "n_boot": int(n_boot), "unit": unit,
                 "total_hits": int(len(s)), "units": units}

@@ -95,6 +95,30 @@ def test_exact_coverage_is_close_to_nominal(N, P, conf, d):
     assert cov >= conf - 0.015
 
 
+@pytest.mark.parametrize("N,conf,d", [(200, 0.9, 0.05), (1000, 0.9, 0.1), (1000, 0.95, 0.05), (5000, 0.99, 0.02)])
+def test_conservative_p_half_covers_every_true_proportion(N, conf, d):
+    # n planned with P = .5 (the default): whatever the true P, exact coverage stays within 2 points
+    # of nominal (README: worst case found -1.9 points, N = 1,000, 90%, +-10 points)
+    n = sampling.cochran(N, conf, d)["n"]
+    x = np.arange(n + 1)
+    for P in np.linspace(0.01, 0.99, 99):
+        K = round(N * P)
+        cov = st.hypergeom.pmf(x, N, K, n)[np.abs(x / n - K / N) <= d + 1e-12].sum()
+        assert cov >= conf - 0.02
+
+
+def test_coverage_limits_stated_in_readme():
+    def cov(N, conf, d, P):
+        n = sampling.cochran(N, conf, d, P)["n"]
+        K = round(N * P)
+        x = np.arange(n + 1)
+        return n, st.hypergeom.pmf(x, N, K, n)[np.abs(x / n - K / N) <= d + 1e-12].sum()
+    n, c = cov(10**5, 0.9, 0.1, 0.05)               # small n.P
+    assert n == 13 and c == approx(0.9 - 0.035, abs=0.001)
+    n, c = cov(50, 0.9, 0.03, 0.5)                  # almost every hit sampled: discreteness
+    assert n == 47 and c == approx(0.9 - 0.135, abs=0.001)
+
+
 @pytest.mark.parametrize("kw", [dict(confidence=1), dict(confidence=0), dict(margin=0), dict(margin=1.2),
                                 dict(p=0), dict(p=1), dict(deff=0.5), dict(deff=float("inf"))])
 def test_invalid_parameters(kw):
@@ -146,3 +170,27 @@ def test_sample_size_method(random_corpus):
     assert r["n"] == sampling.cochran(r["N"], 0.99)["n"] and r["eligible"] == r["N"]
     with pytest.raises(ValueError):
         random_corpus.kwic('[lc="the"]', sample={"seed": 1, "cochran": {"margin": 0}})
+
+
+def test_cap_per_document_gives_unequal_inclusion_probabilities(tmp_path):
+    # README: with a maximum per document the sample is neither an equal-probability sample of hits
+    # nor of documents. One document with 20 hits, 20 documents with 1 hit, cap 1, n = 5.
+    from corpus_factory import write_index
+    from app.corpus import Corpus
+    cat = ("cat", "cat", "NN", "NOUN")
+    docs = [{"file": "big.txt", "meta": {}, "sents": [[cat] * 20]}] + \
+           [{"file": f"d{i}.txt", "meta": {}, "sents": [[cat]]} for i in range(20)]
+    c = Corpus(write_index(tmp_path / "cap", docs, "Cap"))
+    s, _ = c.hits('[lemma="cat"]')
+    big = np.flatnonzero(c.doc_id[s] == 0)
+    R, n = 2000, 5
+    in_big = 0
+    for seed in range(R):
+        order = c.sample_order(s, seed, 1)[:n]
+        in_big += np.isin(order, big).any()
+    # the big document holds 1/2 of the hits but, once capped, 1 of 21 documents; it is drawn with
+    # probability far above 5/21 (equal-probability sampling of documents), and each of its hits with
+    # probability far below 5/40 (equal-probability sampling of hits)
+    p_doc = in_big / R
+    assert p_doc > 0.95                                   # 0.98; 5/21 = 0.24 under equal probabilities
+    assert p_doc / 20 < 5 / 40
