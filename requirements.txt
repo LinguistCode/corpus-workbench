@@ -1,5 +1,6 @@
-fastapi>=0.110
-uvicorn>=0.29
-numpy>=1.26
-scipy>=1.11
-python-multipart>=0.0.9
+# Upper bounds keep a fresh install (e.g. the NAS container's first start) on tested major versions.
+fastapi>=0.110,<1
+uvicorn>=0.29,<1
+numpy>=1.26,<3
+scipy>=1.11,<2
+python-multipart>=0.0.9,<1

@@ -199,7 +199,8 @@ A box plot shows the per-document frequencies. When a difference is significant 
 
 | Measure | Definition | Reference |
 |---|---|---|
-| Log-likelihood (keywords) | G² on the 2×2 table (item vs other items × focus vs reference), signed by direction | Dunning (1993); Rayson & Garside (2000) |
+| Log-likelihood (keywords) | 2 (a ln(a/E₁) + b ln(b/E₂)), E₁ = c(a+b)/(c+d), E₂ = d(a+b)/(c+d) (the item cells of the 2×2 table), signed by direction | Dunning (1993); Rayson & Garside (2000) |
+| Log-likelihood (collocations) | G² on all four cells of the 2×2 contingency table | Dunning (1993) |
 | Log Ratio | log₂ of the ratio of relative frequencies; zero frequency → 0.5 | Hardie (2014) |
 | %DIFF | (pm_focus − pm_ref) × 100 / pm_ref; zero → 10⁻¹⁸ | Gabrielatos & Marchi (2012) |
 | Simple maths | (pm_focus + N) / (pm_ref + N) | Kilgarriff (2009) |
@@ -255,6 +256,17 @@ A box plot shows the per-document frequencies. When a difference is significant 
 - Welch, B. L. (1947). The generalization of "Student's" problem when several different population variances are involved. *Biometrika* 34(1–2), 28–35.
 - Wilson, A. (2013). Embracing Bayes factors for key item analysis in corpus linguistics. In M. Bieswanger & A. Koll-Stobbe (eds), *New Approaches to the Study of Linguistic Variability*, 3–11. Frankfurt am Main: Peter Lang.
 - Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference. *Journal of the American Statistical Association* 22(158), 209–212.
+
+## Tests
+
+```bash
+uv pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The tests build small corpora directly in the index format (no spaCy needed): a hand-tagged one whose CQL results are counted by hand, and a random one on which CQL sequences are checked against a brute-force matcher and every API endpoint is exercised. The statistics are checked against SciPy, closed forms and published values (e.g. Krippendorff's α for the binary example in Krippendorff 2011). They run on GitHub Actions for every push to `main` and every pull request.
+
+- Krippendorff, K. (2011). Computing Krippendorff's alpha-reliability. *Departmental Papers (ASC)* 43. Philadelphia: Annenberg School for Communication, University of Pennsylvania.
 
 ## Note on comparability with Sketch Engine
 

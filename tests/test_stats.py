@@ -1,0 +1,226 @@
+"""app/stats.py against independent computations (scipy, brute force, closed forms) and published values."""
+import math
+
+import numpy as np
+import pytest
+from scipy import stats as st
+
+from app import stats
+
+approx = pytest.approx
+
+
+# --------------------------------------------------------------------------- keywords
+def test_keyness_log_likelihood_rayson_garside():
+    # Rayson & Garside (2000): LL = 2 (a ln(a/E1) + b ln(b/E2)), E1 = c(a+b)/(c+d), E2 = d(a+b)/(c+d)
+    a, b, c, d = 150, 40, 1_000_000, 2_000_000
+    e1, e2 = c * (a + b) / (c + d), d * (a + b) / (c + d)
+    ll = 2 * (a * math.log(a / e1) + b * math.log(b / e2))
+    r = stats.keyness([a], [b], c, d)
+    assert r["ll"][0] == approx(ll)
+    assert r["p"][0] == approx(st.chi2.sf(ll, 1))
+    neg = stats.keyness([b], [a], c, d)          # under-use is signed negative
+    assert neg["ll"][0] < 0
+
+
+def test_keyness_effect_sizes():
+    r = stats.keyness([100, 0], [50, 10], 1e6, 2e6, sm_n=1.0)
+    assert r["log_ratio"][0] == approx(math.log2((100 / 1e6) / (50 / 2e6)))          # Hardie (2014)
+    assert r["log_ratio"][1] == approx(math.log2((0.5 / 1e6) / (10 / 2e6)))          # zero -> 0.5
+    assert r["pct_diff"][0] == approx((100 - 25) * 100 / 25)                         # Gabrielatos & Marchi (2012)
+    assert r["simple_maths"][0] == approx((100 + 1) / (25 + 1))                      # Kilgarriff (2009)
+    assert r["bic"][0] == approx(r["ll"][0] - math.log(3e6))                         # Wilson (2013)
+
+
+# --------------------------------------------------------------------------- collocations
+def test_association_measures():
+    f_ab, f_a, f_b, n = 30, 200, 500, 1_000_000
+    r = stats.association([f_ab], f_a, [f_b], n)
+    assert r["logdice"][0] == approx(14 + math.log2(2 * f_ab / (f_a + f_b)))
+    assert r["mi"][0] == approx(math.log2(f_ab * n / (f_a * f_b)))
+    assert r["mi3"][0] == approx(math.log2(f_ab ** 3 * n / (f_a * f_b)))
+    assert r["t"][0] == approx((f_ab - f_a * f_b / n) / math.sqrt(f_ab))
+    # collocation LL is the full G² of the 2×2 contingency table
+    table = np.array([[f_ab, f_a - f_ab], [f_b - f_ab, n - f_a - f_b + f_ab]])
+    g2 = st.chi2_contingency(table, correction=False, lambda_="log-likelihood")[0]
+    assert r["ll"][0] == approx(g2, rel=1e-6)
+
+
+# --------------------------------------------------------------------------- frequency
+def test_goodness_of_fit_matches_scipy():
+    obs, sizes = [30, 10, 25], [1000, 800, 1200]
+    r = stats.goodness_of_fit(obs, sizes)
+    exp = np.array(sizes) / sum(sizes) * sum(obs)
+    x2, p = st.chisquare(obs, exp)
+    g, gp = st.power_divergence(obs, exp, lambda_="log-likelihood")
+    assert (r["chi2"], r["chi2_p"], r["g"], r["g_p"]) == (approx(x2), approx(p), approx(g), approx(gp))
+    assert r["cohen_w"] == approx(math.sqrt(x2 / sum(obs)))
+    assert r["df"] == 2
+
+
+def test_dispersion_dp():
+    # Hand computation from the definition (Gries 2008): parts of 9, 10, 10, 10, 11 words, item frequencies 1..5:
+    # DP = 0.5 Σ|v_i/f − s_i| = 0.18; DPnorm = DP / (1 − min s) (Lijffijt & Gries 2012) = 0.18 / 0.82
+    r = stats.dispersion([1, 2, 3, 4, 5], [9, 10, 10, 10, 11])
+    assert r["dp"] == approx(0.18)
+    assert r["dp_norm"] == approx(0.18 / 0.82)
+    assert r["range"] == 5
+    even = stats.dispersion([10, 20, 30], [100, 200, 300])
+    assert even["dp"] == approx(0.0, abs=1e-12)
+
+
+def test_arf_against_definition():
+    rng = np.random.default_rng(3)
+    N = 1000
+    pos = np.sort(rng.choice(N, 40, replace=False))
+    gid = rng.integers(0, 3, 40)
+    g, f, arf = stats.arf_grouped(gid, pos, N)
+    for item, ff, a in zip(g, f, arf):
+        p = pos[gid == item]
+        v = N / len(p)
+        d = np.diff(p).tolist()
+        d.insert(0, p[0] + N - p[-1])               # circular distance for the first occurrence
+        assert a == approx(sum(min(x, v) for x in d) / v)
+        assert ff == len(p)
+    # evenly spread occurrences: ARF = f; all adjacent: ARF -> about 1
+    _, _, a_even = stats.arf_grouped(np.zeros(10, int), np.arange(0, 1000, 100), 1000)
+    assert a_even[0] == approx(10)
+    _, _, a_clump = stats.arf_grouped(np.zeros(10, int), np.arange(10), 1000)
+    assert a_clump[0] < 1.2
+
+
+# --------------------------------------------------------------------------- groups
+def test_text_level_pair():
+    a = [5.0, 6, 7, 8, 9]
+    b = [1.0, 2, 3, 4]
+    r = stats.text_level_pair(a, b)
+    u, p = st.mannwhitneyu(a, b, alternative="two-sided")
+    assert (r["mw_u"], r["mw_p"]) == (approx(u), approx(p))
+    assert r["r_rb"] == approx(1.0)                                   # every a > every b (Kerby 2014)
+    t, tp = st.ttest_ind(a, b, equal_var=False)
+    assert (r["welch_t"], r["welch_p"]) == (approx(t), approx(tp))
+    sp = math.sqrt((4 * np.var(a, ddof=1) + 3 * np.var(b, ddof=1)) / 7)
+    assert r["cohen_d"] == approx((np.mean(a) - np.mean(b)) / sp)
+
+
+def test_kruskal_epsilon_squared():
+    g = [[1, 2, 3, 4], [3, 5, 6], [7, 8, 9, 10, 11]]
+    r = stats.kruskal(g)
+    h, p = st.kruskal(*g)
+    assert (r["h"], r["p"], r["df"]) == (approx(h), approx(p), 2)
+    assert r["epsilon2"] == approx(h / (12 - 1))                     # Tomczak & Tomczak (2014)
+
+
+def test_log_ratio_ci():
+    lr, lo, hi = stats.log_ratio_ci(40, 10, 1e6, 1e6)
+    assert lr == approx(2.0)
+    se = math.sqrt(1 / 40 + 1 / 10) / math.log(2)
+    assert (lo, hi) == (approx(2 - 1.959964 * se), approx(2 + 1.959964 * se))
+
+
+def test_bootstrap_pair_symmetry():
+    rng = np.random.default_rng(0)
+    ra, rb = rng.normal(1.0, 0.1, 2000), rng.normal(1.0, 0.1, 2000)
+    assert stats.bootstrap_pair(ra, rb)["boot_p"] > 0.05
+    assert stats.bootstrap_pair(ra + 1, rb)["boot_p"] < 0.01
+
+
+# --------------------------------------------------------------------------- time
+def test_lowess_reproduces_a_line_and_resists_an_outlier():
+    x = np.arange(20.0)
+    y = 3 * x + 2
+    assert stats.lowess(x, y) == approx(y)
+    y2 = y.copy()
+    y2[10] += 100
+    fit = stats.lowess(x, y2)
+    assert abs(fit[9] - y[9]) < 1.0                                 # robustness iterations (Cleveland 1979)
+
+
+def test_trend_and_spearman_match_scipy():
+    x = np.arange(10.0)
+    y = np.array([1, 3, 2, 5, 4, 6, 8, 7, 9, 12.0])
+    r = stats.trend(x, y)
+    tau, p = st.kendalltau(x, y)
+    slope = st.theilslopes(y, x)[0]
+    assert (r["tau"], r["tau_p"], r["slope"]) == (approx(tau), approx(p), approx(slope))
+    rho, rp = st.spearmanr(x, y)
+    s = stats.spearman(x, y)
+    assert (s["rho"], s["p"]) == (approx(rho), approx(rp))
+
+
+# --------------------------------------------------------------------------- lexical diversity
+def test_uber():
+    # U = (log10 N)² / (log10 N − log10 V)
+    assert stats.uber([1000], [500])[0] == approx(9 / (3 - math.log10(500)))
+    assert np.isnan(stats.uber([100], [100])[0])                     # V = N: undefined
+
+
+# --------------------------------------------------------------------------- coding
+def test_wilson_interval():
+    lo, hi = stats.wilson(5, 10)
+    assert (float(lo), float(hi)) == (approx(0.2366, abs=1e-4), approx(0.7634, abs=1e-4))
+
+
+def test_crosstab_matches_scipy():
+    rng = np.random.default_rng(1)
+    x = rng.integers(0, 3, 300)
+    y = (x + (rng.random(300) < 0.4) * rng.integers(0, 3, 300)) % 3
+    r = stats.crosstab(x, y, 3, 3, n_sim=2000)
+    t = np.array(r["table"])
+    chi2, p, df, e = st.chi2_contingency(t, correction=False)
+    assert (r["chi2"], r["p"], r["df"]) == (approx(chi2), approx(p), df)
+    assert r["cramers_v"] == approx(math.sqrt(chi2 / (t.sum() * 2)))
+    # adjusted residuals (Agresti 2013)
+    n, rs, cs = t.sum(), t.sum(1, keepdims=True), t.sum(0, keepdims=True)
+    adj = (t - e) / np.sqrt(e * (1 - rs / n) * (1 - cs / n))
+    assert np.array(r["adj_residuals"]) == approx(adj)
+    assert 0 < r["p_sim"] <= 1
+
+
+def test_crosstab_fisher_2x2():
+    x = np.array([0] * 10 + [1] * 10)
+    y = np.array([0] * 8 + [1] * 2 + [0] * 3 + [1] * 7)
+    r = stats.crosstab(x, y, 2, 2, n_sim=0)
+    odds, p = st.fisher_exact([[8, 2], [3, 7]])
+    assert (r["fisher_p"], r["odds_ratio"]) == (approx(p), approx(odds))
+
+
+def test_cochran_armitage_equals_n_r_squared():
+    # Without the N/(N−1) factor, the Cochran-Armitage z² equals N·r², r = Pearson correlation
+    # between the score of each observation and its binary outcome.
+    k, n, s = np.array([5, 10, 18, 25]), np.array([50, 50, 50, 50]), np.array([0, 1, 2, 3])
+    score = np.repeat(s, n)
+    outcome = np.concatenate([[1] * kk + [0] * (nn - kk) for kk, nn in zip(k, n)])
+    r = np.corrcoef(score, outcome)[0, 1]
+    res = stats.cochran_armitage(k, n, s)
+    assert res["z"] ** 2 == approx(n.sum() * r ** 2)
+    assert res["z"] > 0
+
+
+def test_agreement_krippendorff_binary_example():
+    # Krippendorff, K. (2011). Computing Krippendorff's alpha-reliability. Departmental Papers (ASC) 43,
+    # University of Pennsylvania: two observers, ten units, binary data -> alpha = 0.095.
+    a = np.array([0, 1, 0, 0, 0, 0, 0, 0, 1, 0])
+    b = np.array([1, 1, 1, 0, 0, 1, 0, 0, 0, 0])
+    r = stats.agreement(a, b, 2, n_boot=0)
+    assert r["alpha"] == approx(0.095, abs=5e-4)
+    # Cohen's kappa by hand: po = 0.6; pe = 0.8·0.6 + 0.2·0.4 = 0.56 -> (0.6 − 0.56) / 0.44
+    assert r["agreement"] == approx(0.6)
+    assert r["kappa"] == approx(0.04 / 0.44)
+
+
+def test_agreement_alpha_matches_coincidence_matrix():
+    rng = np.random.default_rng(7)
+    a = rng.integers(0, 4, 200)
+    b = np.where(rng.random(200) < 0.6, a, rng.integers(0, 4, 200))
+    # nominal alpha from the coincidence matrix (Krippendorff 2004, ch. 11)
+    o = np.zeros((4, 4))
+    for x, y in zip(a, b):
+        o[x, y] += 1
+        o[y, x] += 1
+    nc, n = o.sum(1), o.sum()
+    do = n - np.trace(o)
+    de = (n * n - (nc ** 2).sum()) / (n - 1)
+    r = stats.agreement(a, b, 4, n_boot=200)
+    assert r["alpha"] == approx(1 - do / de)
+    assert r["alpha_ci"][0] < r["alpha"] < r["alpha_ci"][1]
