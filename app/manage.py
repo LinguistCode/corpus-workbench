@@ -37,6 +37,8 @@ from typing import Callable, Literal
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
+from .relocate import find_misplaced, move_item
+
 ROOT = Path(__file__).resolve().parent.parent          # folder holding build_corpus.py etc.
 if str(ROOT) not in sys.path:                           # build_corpus and annotation, for inspect
     sys.path.append(str(ROOT))
@@ -596,6 +598,10 @@ class CorpusJobReq(BaseModel):
     corpus: str
 
 
+class RelocateReq(BaseModel):
+    path: str | None = None                # one item of status()["misplaced"]; None: all of them
+
+
 class CompareReq(BaseModel):
     corpus: str
     reference: str                         # vertical file, or another corpus id
@@ -631,11 +637,15 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
             raise HTTPException(400, "This corpus is in the old data/index location and cannot be changed here")
         return d
 
+    def misplaced() -> list[dict]:
+        # the desktop app's default data folder (app/desktop.py) is <config>/data
+        return find_misplaced(data_dir, config_dir / "data" if desktop else None)
+
     def status() -> dict:
         s = settings.load()
         from . import __version__
         return {"version": __version__, "enabled": enabled, "desktop": desktop, "data_dir": str(data_dir),
-                "config_dir": str(config_dir), "settings": s,
+                "config_dir": str(config_dir), "settings": s, "misplaced": misplaced() if enabled else [],
                 "treetagger": check_treetagger(s["treetagger"]), "unitok": check_unitok(s["unitok"]),
                 "models": installed_models(), "auto_processes": auto_processes(),
                 "busy": sorted(jobs.busy_corpora()) if jobs else []}
@@ -831,6 +841,33 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         _retry(lambda: os.replace(d, trash))      # the corpus disappears at once, even if a file is locked
         shutil.rmtree(trash, ignore_errors=True)  # whatever stays is removed at the next start
         return {"corpora": registry.listing()}
+
+    @router.post("/api/manage/relocate")
+    def relocate(r: RelocateReq, request: Request):
+        """Move corpora (and lexicons, reference lists) found in the wrong place into the data folder.
+        Only items that find_misplaced lists can be moved; nothing is overwritten."""
+        guard(request)
+        items = misplaced()
+        if r.path is not None:
+            items = [it for it in items if it["path"] == r.path]
+            if not items:
+                raise HTTPException(404, "This folder is no longer in the list: refresh the page")
+        moved, kept, errors = [], [], []
+        for it in items:
+            if it["kind"] == "corpus" and it["blocked"]:
+                errors.append(f"{it['name']}: {it['blocked']}")
+                continue
+            try:
+                res = move_item(it, data_dir)
+            except OSError as ex:
+                errors.append(f"{it['name']} ({it['path']}): {ex}")
+                continue
+            if it["kind"] == "corpus":
+                moved += res["moved"]
+            elif res["moved"]:
+                moved.append(f"{len(res['moved'])} {'lexicon' if it['kind'] == 'lexicons' else 'reference-list'} file(s)")
+            kept += res["kept"]
+        return {**status(), "corpora": registry.listing(), "moved": moved, "kept": kept, "errors": errors}
 
     @router.post("/api/manage/open")
     def open_folder(request: Request, corpus: str | None = None):

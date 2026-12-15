@@ -230,6 +230,18 @@ def main(argv=None):
 
     server = uvicorn.Server(uvicorn.Config(server_app.app, host="127.0.0.1", port=port, log_config=None,
                                            log_level="info", access_log=False))
+    stop = threading.Event()
+
+    def stop_server():
+        jobs = server_app.manage_router.jobs
+        if jobs is not None:
+            jobs.shutdown()
+        server.should_exit = True
+        stop.set()
+
+    if a.server_only:
+        # before the server answers: a Quit sent as soon as it does must not be refused
+        server_app.app.state.shutdown = stop_server
     th = threading.Thread(target=server.run, name="server", daemon=True)
     th.start()
     t0 = time.time()
@@ -244,18 +256,8 @@ def main(argv=None):
     url = f"http://127.0.0.1:{port}/"
     log.info("serving %s (data: %s)", url, data)
 
-    stop = threading.Event()
-
-    def stop_server():
-        jobs = server_app.manage_router.jobs
-        if jobs is not None:
-            jobs.shutdown()
-        server.should_exit = True
-        stop.set()
-
     if a.server_only:
         print(f"Serving on {url}", flush=True)
-        server_app.app.state.shutdown = stop_server
         try:
             while th.is_alive() and not stop.is_set():
                 time.sleep(0.2)
