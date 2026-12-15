@@ -13,7 +13,7 @@ Supported syntax (the core of Sketch Engine / CWB CQL):
   X? X* X+ X{2} X{1,3} X{,3} X{2,}   repetition of a token or a (group)
   ( A B | C )                 grouping and alternation of sequences
   ... within s                matches may not cross a sentence boundary
-  ... within <doc president="Obama|Trump" year="201." />
+  ... within <doc author="Hugo|Sand" year="18[56]." />
                               restrict to documents whose metadata match
 
 Labels and global conditions (Sketch Engine >= manatee 2.32; CWB CQP 4.1):

@@ -64,16 +64,16 @@
     <div class="dash-corpus card" id="dash-corpus"></div>
     <div class="tiles">
       <a class="tile" href="#kwic"><i data-icon="kwic"></i><b>Concordance</b><span>Find words, lemmas, phrases or CQL patterns and see them in context.</span></a>
-      <a class="tile" href="#freq"><i data-icon="freq"></i><b>Frequency</b><span>Distribution of a search across presidents, years, documents or forms, with tests.</span></a>
+      <a class="tile" href="#freq"><i data-icon="freq"></i><b>Frequency</b><span>Distribution of a search across <span class="ex-groups">text types</span>, documents or forms, with tests.</span></a>
       <a class="tile" href="#coll"><i data-icon="coll"></i><b>Collocations</b><span>Words that co-occur with your search: logDice, MI, T-score, log-likelihood.</span></a>
       <a class="tile" href="#kw"><i data-icon="key"></i><b>Keywords</b><span>Compare a subcorpus with another or with a reference list.</span></a>
-      <a class="tile" href="#cmp"><i data-icon="cmp"></i><b>Compare groups</b><span>Is a search more frequent for one president than another? Token-level and text-level tests, pair by pair.</span></a>
+      <a class="tile" href="#cmp"><i data-icon="cmp"></i><b>Compare groups</b><span>Is a search more frequent in one group of documents (<span class="ex-group">text type</span>) than another? Token-level and text-level tests, pair by pair.</span></a>
       <a class="tile" href="#pat"><i data-icon="pat"></i><b>Patterns</b><span>What follows a word (N that, ADJ of n, V to-inf…) and shell-noun patterns (N-cl, N-be-cl, th-N, th-be-N), by group.</span></a>
       <a class="tile" href="#code"><i data-icon="tag"></i><b>Coding</b><span>Code a random sample of concordance lines on your own dimensions, then cross-tabulate, follow over time and check agreement.</span></a>
-      <a class="tile" href="#lex"><i data-icon="lex"></i><b>Lexicons</b><span>Density of a word list or emotion lexicon category (e.g. NRC fear) by speech, president or year.</span></a>
-      <a class="tile" href="#thes"><i data-icon="thes"></i><b>Similar words</b><span>Words used like a given word (shared collocates), for each president side by side.</span></a>
+      <a class="tile" href="#lex"><i data-icon="lex"></i><b>Lexicons</b><span>Density of a word list or emotion lexicon category (e.g. NRC fear) by document or by <span class="ex-groups">text type</span>.</span></a>
+      <a class="tile" href="#thes"><i data-icon="thes"></i><b>Similar words</b><span>Words used like a given word (shared collocates), for each group of documents side by side.</span></a>
       <a class="tile" href="#div"><i data-icon="div"></i><b>Lexical diversity</b><span>TTR, Über index and MATTR per document and per group, with text-level tests.</span></a>
-      <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by year, quarter or month: trend, peaks and troughs, and how the collocates shift.</span></a>
+      <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by period of a date or number (<span class="ex-time">year</span>): trend, peaks and troughs, and how the collocates shift.</span></a>
       <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata.</span></a>
       <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, metadata, tagsets and the CQL cheat sheet.</span></a>
     </div>
@@ -360,6 +360,7 @@
       <label>Groups <select id="cmp-by"></select></label>
       <div id="cmp-subcs" class="vchips" hidden></div>
       <label title="Documents shorter than this (in the per-million unit) are left out of the text-level tests">Min. document size <input id="cmp-min" type="number" min="0" value="0"></label>
+      <label title="Unit of observation of the text-level tests. Documents by default; when the corpus declares a hierarchy (Corpus info → Metadata, e.g. author › work for chapters), the outermost level nested in the groups, so that documents of the same work are not counted as independent observations.">Units <select id="cmp-units"><option value="auto">automatic</option></select></label>
       <label>Bootstrap <select id="cmp-boot"><option value="0">off</option><option value="1000">1,000 samples</option><option value="2000" selected>2,000 samples</option><option value="5000">5,000 samples</option></select></label>
       <button type="button" id="cmp-run" class="btn primary">Go</button>
       <span class="grow"></span>
@@ -368,9 +369,9 @@
     <div class="stat-line" id="cmp-summary"></div>
     <div class="cards" id="cmp-stats"></div>
     <div class="card pad" id="cmp-plot-card" hidden>
-      <h2>Relative frequency per document</h2>
+      <h2 id="cmp-plot-title">Relative frequency per document</h2>
       <div id="cmp-plot"></div>
-      <p class="hint">Boxes: quartiles of the per-document frequency (per million); line: median; ◆: mean; whiskers: 1.5 × IQR; ▲: corpus-level frequency of the group (all its documents pooled).</p>
+      <p class="hint">Boxes: quartiles of the frequency (per million) per unit of observation (document, or the level chosen under Units); line: median; ◆: mean; whiskers: 1.5 × IQR; ▲: corpus-level frequency of the group (all its documents pooled).</p>
     </div>
     <div class="card table-card" style="margin-top:12px"><table class="data" id="cmp-groups"></table></div>
     <h2 class="section-title">Pairwise comparisons</h2>
@@ -461,7 +462,7 @@
           <label>Name <input id="cd-name" type="text" placeholder="e.g. fear: sense and experiencer"></label>
           <label title="0 = code every hit">Lines to sample <input id="cd-size" type="number" min="0" value="300"></label>
           <label title="Same seed = same sample. Leave empty for a random seed (it is recorded).">Seed <input id="cd-seed" type="number" min="0" placeholder="random"></label>
-          <label title="At most this many lines from one document (0 = no limit). Limits the weight of speeches that repeat the word.">Max. lines per document <input id="cd-maxdoc" type="number" min="0" value="0"></label>
+          <label title="At most this many lines from one document (0 = no limit). Limits the weight of documents that repeat the word.">Max. lines per document <input id="cd-maxdoc" type="number" min="0" value="0"></label>
           <label>First coder <input id="cd-coder-name" type="text" value="A"></label>
         </div>
       </div>
@@ -517,7 +518,7 @@
             <option value="agreement">Agreement between coders</option></select></label>
           <label id="ca-dim-l">Dimension <select id="ca-dim"></select></label>
           <label id="ca-by-l">By <select id="ca-by"></select></label>
-          <label id="ca-bin-l" hidden>Bins of <select id="ca-bin"><option value="1">1 year</option><option value="2">2 years</option><option value="4" selected>4 years</option><option value="8">8 years</option></select></label>
+          <label id="ca-bin-l" hidden>Bins of <select id="ca-bin"><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="5" selected>5</option><option value="10">10</option><option value="25">25</option><option value="50">50</option></select></label>
           <label id="ca-coder2-l" hidden>Second coder <select id="ca-coder2"></select></label>
           <button type="button" class="btn primary" id="ca-run">Go</button>
         </div>
@@ -607,6 +608,7 @@
       <label>Groups <select id="dv-by"></select></label>
       <div id="dv-subcs" class="vchips" hidden></div>
       <label title="Documents shorter than this (in tokens of the chosen kind) are left out entirely">Min. document size <input id="dv-min" type="number" min="0" value="0"></label>
+      <label title="Unit of observation of the text-level tests. Documents by default; when the corpus declares a hierarchy (Corpus info → Metadata, e.g. author › work for chapters), the outermost level nested in the groups, so that documents of the same work are not counted as independent observations.">Units <select id="dv-units"><option value="auto">automatic</option></select></label>
       <button type="button" id="dv-run" class="btn primary">Go</button>
       <span class="grow"></span>
       <button type="button" id="dv-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
@@ -629,7 +631,7 @@
     <p class="hint"><b>TTR</b> = types / tokens; it falls as texts get longer, so compare it only between texts of similar length.
       <b>Über index</b> U = (log₁₀ N)² / (log₁₀ N − log₁₀ V) (Dugast 1979, as given in Tweedie &amp; Baayen 1998): higher = more diverse; less length-dependent than TTR, but not independent of length.
       <b>MATTR</b> (Covington &amp; McFall 2010): the mean TTR of every window of <i>w</i> consecutive tokens; windows never cross documents, so it is largely independent of text length (as long as texts are longer than the window). A group's pooled MATTR is the mean over all the windows of its documents.
-      The tests treat each document as one observation (Kruskal-Wallis, then Mann-Whitney U with Bonferroni correction for up to 8 groups).</p>
+      The tests treat each unit of observation as one observation (Kruskal-Wallis, then Mann-Whitney U with Bonferroni correction for up to 8 groups). The unit is the document, unless the corpus declares a hierarchy (Corpus info → Metadata): then a unit's MATTR is the mean over all the windows of its documents, and its Über index the mean of its documents' indices.</p>
   </section>
 
   <!-- ================================================================ OVER TIME -->
@@ -639,8 +641,9 @@
     <div class="card opts-card">
       <label>Time <select id="t-attr"></select></label>
       <label id="t-gran-l">by <select id="t-gran"><option value="year">year</option><option value="quarter">quarter</option><option value="month">month</option></select></label>
-      <label id="t-bin-l">grouped in <select id="t-bin"><option value="1">1 year</option><option value="2">2 years</option><option value="4">4 years</option><option value="8">8 years</option></select></label>
-      <label title="Colour the background by this attribute (e.g. presidency)">Bands <select id="t-band"></select></label>
+      <label id="t-bin-l" title="Periods start at multiples of the size (1850–1859 for 10 years), or at the bin origin set in the corpus's schema">grouped in <select id="t-bin"><option value="1">1 year</option></select></label>
+      <label title="Colour the background by this attribute (e.g. author)">Bands <select id="t-band"></select></label>
+      <label title="Unit of observation of the text-level tests. Documents by default; when the corpus declares a hierarchy (Corpus info → Metadata, e.g. author › work for chapters), the outermost level nested in the groups, so that documents of the same work are not counted as independent observations.">Units <select id="t-units"><option value="auto">automatic</option></select></label>
       <label title="Share of the periods used for each local fit">Smoothing <select id="t-frac"><option value="0.3">light</option><option value="0.5" selected>medium</option><option value="0.75">strong</option></select></label>
       <label>Bootstrap CI <select id="t-boot"><option value="0">off</option><option value="1000" selected>1,000 samples</option><option value="2000">2,000 samples</option></select></label>
       <label title="Shorter documents are left out">Min. document size <input id="t-min" type="number" min="0" value="0"></label>
@@ -648,6 +651,7 @@
       <span class="grow"></span>
       <button type="button" id="t-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
     </div>
+    <p class="alert" id="t-none" hidden>This corpus has no date or numeric document attribute, so there is no time axis. Declare one in Corpus info → Metadata (type “date” for values such as 1857 or 1857-03-12).</p>
     <div class="stat-line" id="t-summary"></div>
     <div class="cards" id="t-stats"></div>
     <div class="card pad" id="t-chart-card" hidden>
@@ -691,7 +695,7 @@
       </div>
       <div class="card pad">
         <h2 id="sc-form-title">New subcorpus</h2>
-        <label class="block">Name <input id="sc-name" placeholder="e.g. Obama, 2nd term"></label>
+        <label class="block">Name <input id="sc-name" placeholder="e.g. Novels 1850–1870"></label>
         <div id="sc-fields"></div>
         <div class="row"><button type="button" id="sc-save" class="btn primary">Save</button>
           <button type="button" id="sc-reset" class="btn">Reset</button></div>
@@ -721,7 +725,7 @@
           <tr><td><code>([lc="fear"] | [lc="terror"]) [lc="of"]</code></td><td>alternative sequences</td></tr>
           <tr><td><code>[lemma="fear"] []{0,3} [pos="NOUN"]</code></td><td>gap of 0–3 tokens</td></tr>
           <tr><td><code>… within s</code></td><td>no crossing of sentence boundaries</td></tr>
-          <tr><td><code>… within &lt;doc president="trump" year="201[78]"/&gt;</code></td><td>restrict by metadata (regex)</td></tr>
+          <tr><td><code>… within &lt;doc author="Hugo|Sand" year="18[56]."/&gt;</code></td><td>restrict by metadata (regex)</td></tr>
           <tr><td><code>1:[tag="N.*"] []{0,3} 2:[tag="V.*"] &amp; 1.lemma=2.lemma</code></td><td>labels and a global condition: same lemma (<code>!=</code>: different); <code>::</code> also works</td></tr>
           <tr><td><code>(1:[] 2:[] within s) &amp; 1.tag=2.tag &amp; 2.lemma="be"</code></td><td>label vs regex; <code>&amp;</code> <code>|</code> <code>!</code> <code>-&gt;</code> and parentheses</td></tr>
           <tr><td><code>1:[] 2:[] &amp; f(1.lemma)&gt;10000 &amp; f(2.lemma)&lt;50</code></td><td>corpus frequency of a label's value</td></tr>
@@ -739,6 +743,7 @@
         </table>
       </div>
     </div>
+    <div id="info-meta"></div>
   </section>
 </main>
 

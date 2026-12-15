@@ -5,11 +5,13 @@ Build a searchable corpus index from plain-text files.
 Each .txt file is one document. Metadata comes from three sources, merged in
 this order (later wins):
   1. the sub-folders the file sits in     -> attributes named by --folder-attr
-                                            (one name per level: president,year)
+                                            (one name per level: author,work)
   2. a date found in the file name         -> `date` (YYYY-MM-DD) and `year`
+     (years 1000-2099 not glued to a letter or digit: `Balzac_1835` gives
+     1835, `ch2003` gives nothing; --no-filename-dates turns this off)
   3. an optional CSV given with --metadata -> any columns; must have a `file`
      column holding the file name (with or without .txt, or the path relative
-     to --input). A `date` column (YYYY-MM-DD) also sets `year`.
+     to --input). A `date` column (YYYY, YYYY-MM or YYYY-MM-DD) also sets `year`.
 
 Tokenisation, lemmatisation and tagging use spaCy by default. With --pipeline treetagger
 they use unitok + TreeTagger with Sketch Engine's conventions instead (English or French; see
@@ -19,12 +21,13 @@ then copy the output folder to the NAS.
 
 Example:
   python build_corpus.py --input ~/corpus --output ./data/index \
-      --folder-attr president --metadata ~/corpus/metadata.csv --n-process 4
+      --folder-attr author --metadata ~/corpus/metadata.csv --n-process 4
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import datetime
 import json
 import re
 import sys
@@ -35,8 +38,10 @@ from pathlib import Path
 import numpy as np
 
 ATTRS = ["word", "lc", "lemma", "tag", "pos"]
-DATE_RE = re.compile(r"(19\d{2}|20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])")
-YEAR_RE = re.compile(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)")
+# same rules as annotation/metadata.py (tests/test_schema.py checks that the two agree)
+DATE_RE = re.compile(r"(?<![^\W_])(1\d{3}|20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)")
+YEAR_RE = re.compile(r"(?<![^\W_])(1\d{3}|20\d{2})(?!\d)")
+DATE_VALUE_RE = re.compile(r"^(\d{4})(?:-(0[1-9]|1[0-2])(?:-(\d{2}))?)?$")
 WS_NONE, WS_SPACE, WS_NEWLINE = 0, 1, 2
 
 
@@ -52,7 +57,9 @@ def parse_args():
     p.add_argument("--metadata", type=Path, help="optional CSV with a `file` column and any metadata columns")
     p.add_argument("--folder-attr", default="folder",
                    help="attribute name(s) for the sub-folder levels, comma-separated, "
-                        "e.g. president,year for corpus/obama/2009/file.txt (default: folder)")
+                        "e.g. author,work for corpus/hugo/miserables/ch01.txt (default: folder)")
+    p.add_argument("--no-filename-dates", action="store_true",
+                   help="do not read dates or years in file names")
     p.add_argument("--model", default="en_core_web_sm", help="spaCy model (default: en_core_web_sm)")
     p.add_argument("--n-process", type=int, default=1, help="spaCy worker processes")
     p.add_argument("--batch-size", type=int, default=256)
@@ -86,25 +93,49 @@ def load_metadata_csv(path: Path) -> dict[str, dict]:
     return out
 
 
-def doc_metadata(path: Path, root: Path, folder_attr: str, csv_meta: dict) -> dict:
+def _valid_date(y, m, d) -> bool:
+    try:
+        datetime.date(int(y), int(m), int(d))
+        return True
+    except ValueError:
+        return False
+
+
+def filename_date(stem: str):
+    """(date, None) or (None, year) or (None, None) for a file name without extension."""
+    for m in DATE_RE.finditer(stem):
+        if _valid_date(*m.groups()):
+            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}", None
+    y = YEAR_RE.search(stem)
+    return None, (y.group(1) if y else None)
+
+
+def year_of_date(v):
+    """The year of a YYYY, YYYY-MM or YYYY-MM-DD value, else None."""
+    m = DATE_VALUE_RE.match(str(v).strip())
+    if not m or (m.group(3) and not _valid_date(m.group(1), m.group(2), m.group(3))):
+        return None
+    return m.group(1)
+
+
+def doc_metadata(path: Path, root: Path, folder_attr: str, csv_meta: dict, filename_dates: bool = True) -> dict:
     rel = path.relative_to(root)
     meta: dict[str, str] = {"file": str(rel)}
     names = [n.strip() for n in folder_attr.split(",") if n.strip()]
     for name, part in zip(names, rel.parts[:-1]):  # one attribute per folder level
         meta[name] = part
-    m = DATE_RE.search(path.stem)
-    if m:
-        meta["date"] = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
-    else:
-        y = YEAR_RE.search(path.stem)
-        if y:
-            meta["year"] = y.group(1)
+    if filename_dates:
+        date, year = filename_date(path.stem)
+        if date:
+            meta["date"] = date
+        elif year:
+            meta["year"] = year
     for key in (str(rel), path.name, path.stem):
         if key in csv_meta:
             meta.update({k: v for k, v in csv_meta[key].items() if v != ""})
             break
-    if meta.get("date") and DATE_RE.match(meta["date"]):
-        meta["year"] = meta["date"][:4]
+    if meta.get("date") and year_of_date(meta["date"]):
+        meta["year"] = year_of_date(meta["date"])
     return meta
 
 
@@ -155,7 +186,7 @@ def main():
     if not files:
         sys.exit(f"No .txt files found under {a.input}")
     csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
-    docs_meta = [doc_metadata(p, a.input, a.folder_attr, csv_meta) for p in files]
+    docs_meta = [doc_metadata(p, a.input, a.folder_attr, csv_meta, not a.no_filename_dates) for p in files]
     if csv_meta:
         unmatched = sum(1 for d in docs_meta if not any(k in csv_meta for k in (d["file"], Path(d["file"]).name, Path(d["file"]).stem)))
         if unmatched:

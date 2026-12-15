@@ -5,10 +5,11 @@
 const LX = { list: [], cur: null, res: null, editing: null, thes: null, builtFor: null };
 
 function groupOptions(sel, max = 40, withNone = true) {
-  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.values.length >= 2 && a.values.length <= max && a.name !== "date");
-  const prev = sel.value;
-  sel.replaceChildren(...(withNone ? [el("option", { value: "" }, "none")] : []), ...attrs.map(a => el("option", { value: a.name }, a.name)));
-  sel.value = [...sel.options].some(o => o.value === prev) && sel.dataset.touched ? prev : (attrs[0]?.name || "");
+  const attrs = groupAttrs(max);
+  const prev = sel.value, def = S.info?.default_group;
+  sel.replaceChildren(...(withNone ? [el("option", { value: "" }, "none")] : []), ...attrs.map(a => el("option", { value: a.name }, a.label)));
+  sel.value = [...sel.options].some(o => o.value === prev) && sel.dataset.touched ? prev
+    : (attrs.some(a => a.name === def) ? def : (attrs[0]?.name || ""));
 }
 async function lexEnter(p) {
   if (LX.builtFor !== S.corpus) {

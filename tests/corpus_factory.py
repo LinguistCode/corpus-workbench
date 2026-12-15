@@ -110,3 +110,38 @@ def random_docs(n_docs=60, seed=0):
     # an exact duplicate, to exercise the duplicate finder
     docs.append({**docs[0], "file": "A/2000_000-1.txt"})
     return docs
+
+
+# ---------------------------------------------------------------- literary fixture
+LIT_WORKS = [  # author, work, year of publication, chapters, rate of "fear" (work-level effect)
+    ("Hugo", "Notre-Dame de Paris", 1831, 6, 0.10),
+    ("Hugo", "Les Misérables", 1862, 8, 0.02),
+    ("Hugo", "Quatrevingt-treize", 1874, 5, 0.06),
+    ("Sand", "Indiana", 1832, 5, 0.01),
+    ("Sand", "La Mare au diable", 1846, 4, 0.08),
+    ("Sand", "Nanon", 1872, 5, 0.03),
+    ("Zola", "Thérèse Raquin", 1867, 6, 0.12),
+    ("Zola", "Germinal", 1885, 7, 0.02),
+]
+
+
+def literary_docs(seed: int = 3):
+    """Chapters as documents, nested in works nested in authors; publication year only (no
+    `date`); the frequency of `fear` varies between works, not between chapters of a work."""
+    rng = np.random.default_rng(seed)
+    filler = [("the", "the", "DT", "DET"), ("night", "night", "NN", "NOUN"), ("was", "be", "VBD", "AUX"),
+              ("dark", "dark", "JJ", "ADJ"), ("she", "she", "PRP", "PRON"), ("walked", "walk", "VBD", "VERB"),
+              ("to", "to", "TO", "PART"), ("church", "church", "NN", "NOUN"), ("and", "and", "CC", "CCONJ"),
+              ("hope", "hope", "NN", "NOUN"), ("of", "of", "IN", "ADP"), ("people", "people", "NNS", "NOUN")]
+    fear = ("fear", "fear", "NN", "NOUN")
+    docs = []
+    for author, work, year, n_ch, rate in LIT_WORKS:
+        for ch in range(1, n_ch + 1):
+            sents = []
+            for _ in range(int(rng.integers(6, 14))):
+                toks = [fear if rng.random() < rate else filler[int(rng.integers(len(filler)))]
+                        for _ in range(int(rng.integers(5, 12)))]
+                sents.append(toks + [(".", ".", ".", "PUNCT")])
+            docs.append({"file": f"{author}/{work}/ch{ch:02d}.txt",
+                         "meta": {"author": author, "work": work, "chapter": ch, "year": year}, "sents": sents})
+    return docs

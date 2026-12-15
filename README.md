@@ -30,12 +30,12 @@ corpusapp/
 You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 and everything else into a `.venv` folder inside `corpusapp`; nothing is installed system-wide.
 
 **Windows**
-1. Double-click `build_index_windows.bat`. It asks for the folder of `.txt` files (you can drag the folder into the window), the name of the sub-folder attribute (`president`), an optional metadata CSV and a corpus name, then builds `data\index`.
+1. Double-click `build_index_windows.bat`. It asks for the folder of `.txt` files (you can drag the folder into the window), the names of the sub-folder attributes (e.g. `author,work`), an optional metadata CSV and a corpus name, then builds `data\index`.
 2. Double-click `run_windows.bat`. It starts the app and opens http://localhost:8765. Close the window to stop it.
 
 **Linux**
 ```bash
-./build_index_linux.sh ~/corpus president ~/corpus/metadata.csv   # metadata.csv is optional
+./build_index_linux.sh ~/corpus author,work ~/corpus/metadata.csv # metadata.csv is optional
 ./run_linux.sh                                                    # opens http://localhost:8765
 ```
 
@@ -49,22 +49,22 @@ An index built before this version (`data/index`) still appears, as "… (old in
 
 ## 1. Prepare the files (laptop)
 
-One `.txt` file per speech, UTF-8. Metadata can come from three places, combined:
+One `.txt` file per document (speech, chapter, letter, article…), UTF-8. Metadata can come from three places, combined:
 
 | Source | Becomes |
 |---|---|
-| sub-folder name, e.g. `corpus/obama/…` | attribute named with `--folder-attr` (e.g. `president`) |
-| a date in the file name, e.g. `2009-01-20_inaugural.txt` or `20090120.txt` | `date` and `year` (or just `year` if only a year is present) |
+| sub-folder names, e.g. `corpus/hugo/miserables/ch01.txt` | attributes named with `--folder-attr` (e.g. `author,work`) |
+| a date in the file name, e.g. `1862-04-03_preface.txt`, `20090120.txt` or `Balzac_1835.txt` | `date` and `year` (or just `year` if only a year is present; years 1000–2099 not glued to a letter, so `ch2003` is not a year; `--no-filename-dates` turns this off) |
 | optional CSV, `--metadata metadata.csv` | any columns; needs a `file` column (file name, with or without `.txt`) |
 
 Example `metadata.csv`:
 
 ```
-file,date,venue,genre
-2009-01-20_inaugural.txt,2009-01-20,Capitol,inaugural
+file,author,work,year,genre
+ch01.txt,Hugo,Les Misérables,1862,novel
 ```
 
-Numeric attributes (like `year`) get a from/to range in the subcorpus editor; others get a list of values to tick.
+The app guesses each attribute's type (category, number, date, text) and lets you correct it, rename it, choose the default grouping and time attributes and declare how documents are nested (e.g. author › work when documents are chapters) in *Corpus info → Metadata*; see [docs/metadata.md](docs/metadata.md). Numeric attributes and years get a from/to range in the subcorpus editor; others get a list of values to tick. The sample corpus (21st-century US presidential speeches: `president`, `year`, `date`) is one example; nothing in the app depends on these names.
 
 ## 2. Build the index (laptop)
 
@@ -77,8 +77,8 @@ uv pip install -r requirements-build.txt
 uv pip install "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
 
 python build_corpus.py --input ~/corpus --data data \
-    --folder-attr president --metadata ~/corpus/metadata.csv \
-    --name "US presidential speeches 2001-2021" --n-process 4
+    --folder-attr author,work --metadata ~/corpus/metadata.csv \
+    --name "Nineteenth-century novels" --n-process 4
 ```
 
 Hyphenated words (*God-fearing*, *faith-based*) are kept as one token, as in Sketch Engine; dashes between words (*Government—we*) are still split. Add `--split-hyphens` to get spaCy's default behaviour instead. Kept compounds get their own form as lemma (*god-fearing*), not a spaCy guess.
@@ -136,7 +136,7 @@ The interface follows Sketch Engine's layout: a dashboard, a Concordance search 
 [lemma="fear"] []{0,3} [pos="NOUN"]              gap; also ? * + {n} {n,m}
 ([lc="fear"] | [lc="terror"]) [lc="of"]          alternative sequences
 … within s                                       no crossing of sentence boundaries
-… within <doc president="trump" year="201[78]"/> metadata restriction (regex)
+… within <doc author="Hugo|Sand" year="18[56]."/> metadata restriction (regex)
 1:[tag="N.*"] []{0,3} 2:[tag="V.*"] & 1.lemma=2.lemma   labels + global condition (also ::, as in CQP)
 (1:[] 2:[] within s) & 1.tag=2.tag & 1.lc!=2.lc        label vs label: string (in)equality
 1:[] 2:[] & 2.lemma="be|have" & !(1.pos="PUNCT")       label vs regex (== literal); & | ! -> ()
@@ -157,25 +157,25 @@ Attributes: `word`, `lc` (lowercased), `lemma`, `tag` (Penn Treebank), `pos` (Un
 
 **Keywords**: focus = whole corpus or a subcorpus; reference = rest of the corpus, another subcorpus, or an imported list. Statistics: signed log-likelihood with *p* (df = 1, optional Bonferroni correction over all items tested), Log Ratio, %DIFF, simple maths (adjustable N) and BIC. Totals are the token counts after the punctuation/number exclusions you choose, so frequencies and sizes are always comparable. Click an item to see its concordance in the focus subcorpus.
 
-**Compare groups**: is a search more frequent in one group of documents than another (presidents, year ranges, any subcorpora)? For every pair of groups, with Bonferroni correction over the pairs:
+**Compare groups**: is a search more frequent in one group of documents than another (authors, genres, year ranges, any subcorpora)? For every pair of groups, with Bonferroni correction over the pairs:
 - *token level* (all hits pooled, tokens treated as independent): signed log-likelihood, Log Ratio with a 95% confidence interval (Poisson approximation, zero counts → 0.5);
-- *text level* (one observation per document = its frequency per million): Mann-Whitney U with rank-biserial r, Welch's t with Cohen's d, and a bootstrap test that resamples documents (Lijffijt et al. 2016: two-tailed mid-P p-value with the +1 correction, so p ≥ 1/(N + 1) for N replicates) with a 95% percentile CI of the log2 ratio (a bound is ±∞ when more than 2.5% of the replicates have a zero frequency in one group). With three groups or more, a Kruskal-Wallis test (with ε²) comes first.
-A box plot shows the per-document frequencies. When a difference is significant at token level only, or when Mann-Whitney points the other way, the page says so: the pooled difference then rests on a few documents. *Min. document size* leaves very short documents out of the text-level tests.
+- *text level* (one observation per unit = its frequency per million; the unit is the document, or the outermost level of the declared hierarchy nested in the groups, e.g. the work when documents are chapters and groups are authors: see [docs/metadata.md](docs/metadata.md)): Mann-Whitney U with rank-biserial r, Welch's t with Cohen's d, and a bootstrap test that resamples units (Lijffijt et al. 2016: two-tailed mid-P p-value with the +1 correction, so p ≥ 1/(N + 1) for N replicates) with a 95% percentile CI of the log2 ratio (a bound is ±∞ when more than 2.5% of the replicates have a zero frequency in one group). With three groups or more, a Kruskal-Wallis test (with ε²) comes first.
+A box plot shows the frequencies per unit. With fewer than 20 units in a group the page warns that the bootstrap test is liberal (simulation in docs/metadata.md). When a difference is significant at token level only, or when Mann-Whitney points the other way, the page says so: the pooled difference then rests on a few documents. *Min. document size* leaves very short documents out of the text-level tests.
 
-**Over time**: the frequency of a search by year (or by quarter or month when documents have a `date`, or by bins of 2, 4 or 8 years), with coloured bands for an attribute such as `president`.
-- Each period: pooled frequency per million and a 95% bootstrap confidence interval (documents resampled).
-- Trend: Kendall's τ_b over the periods (Mann-Kendall test: Mann 1945; Kendall 1938) and the Theil-Sen slope (Theil 1950; Sen 1968) with its 95% CI; at text level, Spearman's ρ between each document's date and its frequency.
-- A LOWESS curve (Cleveland 1979) shows the trend; a period is a **peak** (▲) or **trough** (▼) when its bootstrap CI lies entirely above or below the curve (periods with fewer than 5 documents are not classified). This differs from the peaks-and-troughs technique (Gabrielatos et al. 2012; Brezina 2018, ch. 7), which fits a generalised additive model and flags the periods whose observed value falls outside the model's confidence band: here the uncertainty is that of each period's frequency (documents resampled), and the curve is a robust LOWESS (local linear fit, tricube weights, two bisquare robustness iterations; values checked against statsmodels).
+**Over time**: the frequency of a search by period of a date or numeric attribute: years (or quarters or months when every document has a month), or bins of 2 to 100 years starting at multiples of the bin size (1850–1859), with coloured bands for a category such as `author`. Documents without a valid value are left out and counted. Without any date or numeric attribute the page says so.
+- Each period: pooled frequency per million and a 95% bootstrap confidence interval (units resampled within the period).
+- Trend: Kendall's τ_b over the periods (Mann-Kendall test: Mann 1945; Kendall 1938) and the Theil-Sen slope (Theil 1950; Sen 1968) with its 95% CI; at text level, Spearman's ρ between each unit's time and its frequency.
+- A LOWESS curve (Cleveland 1979) shows the trend; a period is a **peak** (▲) or **trough** (▼) when its bootstrap CI lies entirely above or below the curve (periods with fewer than 5 units are not classified). This differs from the peaks-and-troughs technique (Gabrielatos et al. 2012; Brezina 2018, ch. 7), which fits a generalised additive model and flags the periods whose observed value falls outside the model's confidence band: here the uncertainty is that of each period's frequency (documents resampled), and the curve is a robust LOWESS (local linear fit, tricube weights, two bisquare robustness iterations; values checked against statsmodels).
 - **Collocate fluctuation**, in the spirit of Usage Fluctuation Analysis (McEnery, Brezina & Baker 2019): the top collocates of the search in each period, the change between adjacent periods (1 − Dice overlap of the two sets) with a LOWESS curve, and a profile for each collocate (consistent, initiating, terminating, intermittent, transient — defined on the page). The overlap measure and the profile definitions are this app's; they are not a reimplementation of the UFA tool.
 
 **Collocations** has three views (switch above the results):
 - *Table*: the collocates of the search, as before.
 - *Network*, in the style of GraphColl (Brezina, McEnery & Wattam 2015): the search in the centre, its top collocates around it (left or right of it according to where they mostly occur; shorter link = stronger association on the sorted statistic; darker = more frequent co-occurrence). Double-click a word to add its own collocates (same window, thresholds and subcorpus); a word linked to several nodes is ringed. Click a word for its figures and for the lines where it co-occurs with its parent. Drag words, drag the background, scroll to zoom; *SVG* exports the picture.
-- *By group*: the top collocates of the search in each group (values of an attribute such as `president`, or chosen subcorpora), side by side. A collocate is **key for** a group when it co-occurs with the search significantly more often there than in the other groups pooled: log-likelihood on co-occurrences per window position (co-occurrences vs the rest of the window slots), Bonferroni-corrected over all tests, and Log Ratio ≥ 1. *P* opens the lines of that group with the collocate in the window.
+- *By group*: the top collocates of the search in each group (values of an attribute such as `author`, or chosen subcorpora), side by side. A collocate is **key for** a group when it co-occurs with the search significantly more often there than in the other groups pooled: log-likelihood on co-occurrences per window position (co-occurrences vs the rest of the window slots), Bonferroni-corrected over all tests, and Log Ratio ≥ 1. *P* opens the lines of that group with the collocate in the window.
 
-**Keywords based on texts** (*Based on: texts*): text dispersion keyness (Egbert & Biber 2019). The same statistics (log-likelihood, Log Ratio, %DIFF…) are computed on the number of documents that contain each item rather than on its number of occurrences, so a word used 200 times in two speeches no longer outranks a word used once in most speeches. The table shows the documents containing the item in focus and reference (and their share), with the token frequencies for comparison. %DIFF and simple maths are then computed on document proportions scaled to “per million documents”: with N = 1, simple maths is practically the ratio of the two proportions. The reference must be made of documents (rest of the corpus, a subcorpus, or another corpus).
+**Keywords based on texts** (*Based on: texts*): text dispersion keyness (Egbert & Biber 2019). The same statistics (log-likelihood, Log Ratio, %DIFF…) are computed on the number of documents that contain each item rather than on its number of occurrences, so a word used 200 times in two documents no longer outranks a word used once in most documents. The table shows the documents containing the item in focus and reference (and their share), with the token frequencies for comparison. %DIFF and simple maths are then computed on document proportions scaled to “per million documents”: with N = 1, simple maths is practically the ratio of the two proportions. The reference must be made of documents (rest of the corpus, a subcorpus, or another corpus).
 
-**Random sample of the concordance** (*Sample* in the concordance toolbar): a reproducible random sample of the lines: number of lines, seed (the same seed gives the same lines; *New seed* draws another) and an optional maximum per document (1 = at most one line per speech). It applies to the lines shown and to the download, and is dropped when you run a new search. The order is the one coding projects use, so the same seed and maximum give the same lines in a coding project (New project picks up the current sample's settings). Frequencies per million still refer to all hits.
+**Random sample of the concordance** (*Sample* in the concordance toolbar): a reproducible random sample of the lines: number of lines, seed (the same seed gives the same lines; *New seed* draws another) and an optional maximum per document (1 = at most one line per document). It applies to the lines shown and to the download, and is dropped when you run a new search. The order is the one coding projects use, so the same seed and maximum give the same lines in a coding project (New project picks up the current sample's settings). Frequencies per million still refer to all hits.
 
 *Cochran* (in the same menu) sets the number of lines from the precision wanted for a proportion among the hits (e.g. the share of a sense): confidence level 1 − α, margin of error ±d (in percentage points) and expected proportion P (0.5, the most conservative, when unknown). The size is n₀ = z²P(1 − P)/d² with z = Φ⁻¹(1 − α/2), then n = n₀ / (1 + (n₀ − 1)/N) for the N hits (finite population correction), rounded up (Cochran 1977, ch. 4); e.g. 95%, ±5 points, P = 0.5: n₀ = 384.1, so 290 lines for 1,164 hits and at most 385 for any N. The menu shows n, n₀ and the margin actually reached; the download's first line and coding projects record every parameter. Points to keep in mind:
 - The precision holds for one proportion at a time, under the normal approximation (exact hypergeometric coverage is within about a point of the nominal level for the cases in `tests/test_sampling.py`; it can fall further below it for very small samples or P near 0 or 1). It is not simultaneous for all categories of a scheme (Thompson 1987 gives sizes for that).
@@ -186,37 +186,37 @@ A box plot shows the per-document frequencies. When a difference is significant 
 **Lexicons**: word lists and emotion lexicons, stored in `data/lexicons/` and shared by all corpora.
 - Upload a file (one word per line; or word<TAB>category; or the NRC word-level format word<TAB>emotion<TAB>0/1), or type a list with *New list*. A final `*` matches any ending (`terror*`). Multi-word entries are left out.
 - The NRC Word-Emotion Association Lexicon (Mohammad & Turney 2013) is free for research use but is not distributed with the app: download it from its author's site and upload the word-level file (`NRC-Emotion-Lexicon-Wordlevel-v0.92.txt`); its ten categories are read automatically.
-- For a category: hits, per million, documents, by group (pooled and per-document densities), and the words that make up the hits (with their share). Lexicons built out of context contain words that do not express the category in political speech (*government*, *change*…) and often the query word itself: tick them and exclude them (the exclusions are saved with the lexicon and can be undone). A warning shows when the five most frequent words make more than half of the hits.
+- For a category: hits, per million, documents, by group (pooled and per-document densities), and the words that make up the hits (with their share). Lexicons built out of context contain words that do not express the category in your texts (in political speech: *government*, *change*…) and often the query word itself: tick them and exclude them (the exclusions are saved with the lexicon and can be undone). A warning shows when the five most frequent words make more than half of the hits.
 - *Concordance*, *Compare groups* (per-document densities with the text-level tests) and *Over time* open the other pages with the category as the query.
 
-**Similar words** (distributional thesaurus): the words whose collocates are most like those of a lemma. Each word (lemma + part of speech, content words only) is represented by the content words around it (window ± 4 by default, within the sentence), weighted by positive PMI with context-distribution smoothing (α = 0.75; Levy, Goldberg & Dagan 2015), and compared by cosine (Turney & Pantel 2010). With *Compare by* (e.g. `president`), a model is built for each group and the lists are shown side by side; words found in only one group's list are in bold. Hover a word for the collocates it shares with the lemma; click it to recentre. Building the models takes a few seconds the first time (about 4 s for 10 million tokens), then they are cached. Similarity is distributional, not synonymy (antonyms and co-hyponyms score high), and lists from small groups are noisy.
+**Similar words** (distributional thesaurus): the words whose collocates are most like those of a lemma. Each word (lemma + part of speech, content words only) is represented by the content words around it (window ± 4 by default, within the sentence), weighted by positive PMI with context-distribution smoothing (α = 0.75; Levy, Goldberg & Dagan 2015), and compared by cosine (Turney & Pantel 2010). With *Compare by* (e.g. `author`), a model is built for each group and the lists are shown side by side; words found in only one group's list are in bold. Hover a word for the collocates it shares with the lemma; click it to recentre. Building the models takes a few seconds the first time (about 4 s for 10 million tokens), then they are cached. Similarity is distributional, not synonymy (antonyms and co-hyponyms score high), and lists from small groups are noisy.
 
 **Patterns** has two tabs.
-- *What follows a word*: every use of a lemma, split by its part of speech, labelled by what comes next in pattern-grammar notation (Hunston & Francis 2000): N that, N of n, N about n, V that, V to-inf, V -ing, V wh, V n, ADJ of n, ADJ that, ADJ to-inf, + verb, (end)… Up to two adverbs in between are skipped. With *Compare by* (e.g. `president`), each pattern's share of the lemma's uses in each group, a χ² test (with a Monte Carlo p) and adjusted residuals. Each row has P (concordance; the count of the concordance equals the count in the table) and Code (starts a coding project on those lines).
+- *What follows a word*: every use of a lemma, split by its part of speech, labelled by what comes next in pattern-grammar notation (Hunston & Francis 2000): N that, N of n, N about n, V that, V to-inf, V -ing, V wh, V n, ADJ of n, ADJ that, ADJ to-inf, + verb, (end)… Up to two adverbs in between are skipped. With *Compare by* (e.g. `author`), each pattern's share of the lemma's uses in each group, a χ² test (with a Monte Carlo p) and adjusted residuals. Each row has P (concordance; the count of the concordance equals the count in the table) and Code (starts a coding project on those lines).
 - *Shell nouns*: for each noun lemma, the four patterns of Schmid (2000): N-cl (split into *that*, *to* and *wh* clauses), N-be-cl, th-N and th-be-N, with frequency, share of the noun's uses, per million, documents, and per group. These are CQL approximations of the patterns (open them with P): N-cl (that) includes relative clauses, th-N can include non-anaphoric uses, th-be-N with *it* includes clefts. Code a sample before reporting figures.
 - Both use spaCy's tags, not a parse: they are surface patterns.
 
 **Duplicates** (Corpus → Duplicates): finds documents that are copies or near-copies.
-- Each document becomes the set of its word sequences of *k* words (default 5; lowercased, punctuation ignored). Sequences found in more than 20 documents (formulas, boilerplate) are ignored. For each pair: *Jaccard* = shared / union of the two sets (≈ 1: the same text; Jaccard 1912) and *containment* = shared / the smaller set (≈ 1: one text is inside the other; Broder 1997). Exact copies (identical word sequences) are detected separately. Pairs above the threshold are grouped (a speech present three times = one group).
+- Each document becomes the set of its word sequences of *k* words (default 5; lowercased, punctuation ignored). Sequences found in more than 20 documents (formulas, boilerplate) are ignored. For each pair: *Jaccard* = shared / union of the two sets (≈ 1: the same text; Jaccard 1912) and *containment* = shared / the smaller set (≈ 1: one text is inside the other; Broder 1997). Exact copies (identical word sequences) are detected separately. Pairs above the threshold are grouped (a document present three times = one group).
 - In each group the longest document is kept (on a tie, the shortest file name: `x.txt` rather than `x-1.txt`); the others are ticked when they are exact or near-identical copies (Jaccard ≥ 0.9). Overlaps (an excerpt, or repeated stump-speech material) are listed but not ticked: decide case by case.
 - *Exclude checked documents* leaves them out of every search, count and statistic, the whole corpus included; the top bar shows how many documents are excluded. The list is stored in `data/corpora/<id>/excluded.json`, and any document can be restored. Nothing is deleted from your files or the index.
 - About 2.5 s on 10 million tokens.
 
 **Coding** (concordance line annotation): run a search, then *Coding → New project*.
-- *Sample*: the app draws a reproducible random sample of the hits (seed recorded; the same seed gives the same lines). Its size can come from a Cochran sample in the concordance (see *Random sample of the concordance*); the parameters are then recorded in the project and its CSV. *Max. lines per document* caps the weight of speeches that repeat the word. The sample can be enlarged later: the lines already drawn stay and new ones come from the same seeded order.
+- *Sample*: the app draws a reproducible random sample of the hits (seed recorded; the same seed gives the same lines). Its size can come from a Cochran sample in the concordance (see *Random sample of the concordance*); the parameters are then recorded in the project and its CSV. *Max. lines per document* caps the weight of documents that repeat the word. The sample can be enlarged later: the lines already drawn stay and new ones come from the same seeded order.
 - *Scheme*: several dimensions (e.g. Sense, Experiencer, Stimulus, Shell use), each with its own categories; each line gets one category per dimension, plus an optional note. The scheme can be edited at any time: renaming keeps the codes, removing a category removes its codes.
 - *Coding*: click a category, or use the keyboard (↑↓ line, ←→/Tab dimension, 1–9 category, 0 clear, N note, Enter wider context). Every change is saved at once in `data/corpora/<id>/coding/<project>.json`. Filters show uncoded lines, one category, lines with notes, or disagreements with another coder.
 - *Coders*: add a second coder to the same project, or send them the project file (*Project* button); importing their file merges their codes into your project.
 - *Analyses*: overview (proportions with Wilson 95% CIs, and the estimated number among all hits when the sample is a simple random sample); category × document attribute and category × category (χ², Monte Carlo p from 10,000 permutations, Cramér's V, adjusted residuals, Fisher's exact test for 2 × 2 tables); over time (stacked proportions by period, χ², Cochran-Armitage trend test per category with Bonferroni correction); agreement between two coders (percentage, Cohen's κ, Krippendorff's α for nominal data, with 95% bootstrap intervals, confusion matrix, and a link to review the disagreements).
-- The tests treat each line as an independent observation. Lines from the same speech are not, which makes p-values too small when a few documents supply many lines: the tables show how many documents the lines of each group come from, and *Max. lines per document* limits the problem.
+- The tests treat each line as an independent observation. Lines from the same document are not, which makes p-values too small when a few documents supply many lines: the tables show how many documents the lines of each group come from, and *Max. lines per document* limits the problem.
 - *CSV* exports every line with its metadata, context and the codes of every coder.
 - Projects store token positions: if you rebuild the index with different settings (e.g. hyphen handling), the app reports the lines that no longer match.
 
-**Lexical diversity** (not tied to a search; uses the subcorpus chosen in the top bar): for each document and each group (an attribute such as `president` or `year`, or chosen subcorpora), tokens, types, TTR, Dugast's Über index and MATTR.
+**Lexical diversity** (not tied to a search; uses the subcorpus chosen in the top bar): for each document and each group (an attribute such as `author` or `year`, or chosen subcorpora), tokens, types, TTR, Dugast's Über index and MATTR.
 - Types are lowercased word forms, case-sensitive forms or lemmas; tokens are words (no punctuation), words without numbers, letter-only words or all tokens. Hyphenated compounds count as one token here.
 - Über: U = (log₁₀ N)² / (log₁₀ N − log₁₀ V), with base-10 logarithms as in quanteda's default. Tools that use natural logarithms (e.g. the Python package lexicalrichness) give values 2.303 times larger.
 - MATTR (Covington & McFall 2010): the mean TTR over every window of *w* tokens (default 500); windows never cross documents, and documents shorter than the window get no MATTR. Values checked against a brute-force computation and against lexicalrichness.
-- Pooled values treat a group as one text; the box plot and the tests use one value per document: Kruskal-Wallis (with ε²), then Mann-Whitney U with rank-biserial r and Bonferroni correction (up to 8 groups). Grouping by a numeric attribute (e.g. `year`) also gives Spearman's ρ between that attribute and each document's MATTR.
+- Pooled values treat a group as one text; the box plot and the tests use one value per unit (document, or level of the hierarchy: then the unit's MATTR pools the windows of its documents and its Über index is the mean of its documents'): Kruskal-Wallis (with ε²), then Mann-Whitney U with rank-biserial r and Bonferroni correction (up to 8 groups). Grouping by a date or numeric attribute (e.g. `year`) also gives Spearman's ρ between that attribute and each unit's MATTR.
 
 **ARF** (average reduced frequency; Savický & Hlaváčová 2002) appears in Frequency (summary card, and per form in "word forms"/"lemmas" lists) and in Keywords (ARF in the focus corpus). The searched documents are treated as one continuous text of N tokens (in the chosen per-million unit); with f occurrences, v = N/f and ARF = (1/v) Σ min(dᵢ, v), where dᵢ is the distance to the previous occurrence (the first one wraps round from the end). ARF = f when the occurrences are evenly spread and approaches 1 when they all occur together; it is the frequency measure Sketch Engine shows as ARF. Since the documents are concatenated, the order of the documents matters (here: index order, i.e. folder and file name order).
 
@@ -245,7 +245,7 @@ A box plot shows the per-document frequencies. When a difference is significant 
 | Mann-Whitney U, rank-biserial r | U of the first group (ties = ½); r = 2U/(n₁n₂) − 1 | Mann & Whitney (1947); Kerby (2014) |
 | Welch's t, Cohen's d | unequal-variance t; d = (m₁ − m₂) / pooled SD (n₁ + n₂ − 2 df) | Welch (1947); Cohen (1988) |
 | Kruskal-Wallis, ε² | H with tie correction; ε² = H / (n − 1) | Kruskal & Wallis (1952); Tomczak & Tomczak (2014) |
-| Bootstrap test | texts resampled within each group; p = 2 min(P, 1 − P), P = mean of H(r_A − r_B) with H = 1, ½, 0; reported (pN + 1)/(N + 1) | Lijffijt et al. (2016); Berry & Armitage (1995) |
+| Bootstrap test | texts (or units of the hierarchy, each with all its documents) resampled within each group; p = 2 min(P, 1 − P), P = mean of H(r_A − r_B) with H = 1, ½, 0; reported (pN + 1)/(N + 1) | Lijffijt et al. (2016); Berry & Armitage (1995); for units: Davison & Hinkley (1997: §3.8), Ren et al. (2010) |
 | Multiple comparisons | Bonferroni: p × m (capped at 1), or α / m | Dunn (1961) |
 | LOWESS | local linear fit on the ⌈f·n⌉ nearest points, tricube weights, bisquare robustness iterations | Cleveland (1979) |
 | Kendall's τ_b, Theil-Sen slope, Spearman's ρ | SciPy's implementations | Kendall (1938); Mann (1945); Theil (1950); Sen (1968); Spearman (1904) |
@@ -278,6 +278,7 @@ Each formula is checked in `tests/test_stats.py` against SciPy or statsmodels, a
 - Cohen, J. (1988). *Statistical Power Analysis for the Behavioral Sciences* (2nd ed.). Hillsdale, NJ: Lawrence Erlbaum.
 - Covington, M. A. & McFall, J. D. (2010). Cutting the Gordian knot: The moving-average type-token ratio (MATTR). *Journal of Quantitative Linguistics* 17(2), 94–100.
 - Cramér, H. (1946). *Mathematical Methods of Statistics*. Princeton: Princeton University Press.
+- Davison, A. C. & Hinkley, D. V. (1997). *Bootstrap Methods and their Application*. Cambridge: Cambridge University Press.
 - Daille, B. (1994). *Approche mixte pour l'extraction automatique de terminologie : statistiques lexicales et filtres linguistiques*. Doctoral thesis, Université Paris 7.
 - Dugast, D. (1979). *Vocabulaire et stylistique. I: Théâtre et dialogue*. Geneva: Slatkine.
 - Dunn, O. J. (1961). Multiple comparisons among means. *Journal of the American Statistical Association* 56(293), 52–64.
@@ -311,6 +312,7 @@ Each formula is checked in `tests/test_stats.py` against SciPy or statsmodels, a
 - Pearson, K. (1900). On the criterion that a given system of deviations from the probable in the case of a correlated system of variables is such that it can be reasonably supposed to have arisen from random sampling. *Philosophical Magazine* (5th series) 50(302), 157–175.
 - Raftery, A. E. (1995). Bayesian model selection in social research. *Sociological Methodology* 25, 111–163.
 - Rayson, P. & Garside, R. (2000). Comparing corpora using frequency profiling. In *Proceedings of the Workshop on Comparing Corpora*, 38th Annual Meeting of the ACL, Hong Kong, 1–6.
+- Ren, S., Lai, H., Tong, W., Aminzadeh, M., Hou, X. & Lai, S. (2010). Nonparametric bootstrapping for hierarchical data. *Journal of Applied Statistics* 37(9), 1487–1498.
 - Rothman, K. J., Greenland, S. & Lash, T. L. (2008). *Modern Epidemiology* (3rd ed.). Philadelphia: Lippincott Williams & Wilkins.
 - Rychlý, P. (2008). A lexicographer-friendly association score. In *Proceedings of Recent Advances in Slavonic Natural Language Processing (RASLAN 2008)*, Brno: Masaryk University, 6–9.
 - Savický, P. & Hlaváčová, J. (2002). Measures of word commonness. *Journal of Quantitative Linguistics* 9(3), 215–231.
@@ -333,7 +335,7 @@ uv pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests build small corpora directly in the index format (no spaCy needed): a hand-tagged one whose CQL results are counted by hand, and a random one on which CQL sequences are checked against a brute-force matcher and every API endpoint is exercised. The statistics are checked against SciPy, closed forms and published values (e.g. Krippendorff's α for the binary example in Krippendorff 2011; Cochran's sample sizes against the table of Krejcie & Morgan 1970 and exact hypergeometric coverage). The query planner and the inverted index are checked by comparing, on several hundred fixed and random queries (gaps, optional tokens, alternations, labels, global conditions, `within`), the matches with those of a scan of every start position, with and without the index. They run on GitHub Actions for every push to `main` and every pull request.
+The tests build small corpora directly in the index format (no spaCy needed): a hand-tagged one whose CQL results are counted by hand, and a random one on which CQL sequences are checked against a brute-force matcher and every API endpoint is exercised. The statistics are checked against SciPy, closed forms and published values (e.g. Krippendorff's α for the binary example in Krippendorff 2011; Cochran's sample sizes against the table of Krejcie & Morgan 1970 and exact hypergeometric coverage). A synthetic literary corpus (authors › works › chapters, publication years only) checks the metadata schema, time bins of any century, the vertical import of nested structures and the hierarchy-aware statistics (values recomputed by hand; a simulation of the type I error with chapters vs works as units), and the real metadata of the sample corpus checks that its defaults and bins are unchanged. The query planner and the inverted index are checked by comparing, on several hundred fixed and random queries (gaps, optional tokens, alternations, labels, global conditions, `within`), the matches with those of a scan of every start position, with and without the index. They run on GitHub Actions for every push to `main` and every pull request.
 
 - Krippendorff, K. (2011). Computing Krippendorff's alpha-reliability. *Departmental Papers (ASC)* 43. Philadelphia: Annenberg School for Communication, University of Pennsylvania.
 

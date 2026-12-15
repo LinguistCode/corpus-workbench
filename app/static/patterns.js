@@ -11,11 +11,11 @@ function patEnter(p) {
     for (const id of ["#pt-table", "#ps-table", "#du-out", "#pt-summary", "#ps-summary", "#du-summary", "#pt-stats"]) $(id).replaceChildren();
     $("#du-actions").hidden = true;
   }
-  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.values.length >= 2 && a.values.length <= 40 && a.name !== "date");
+  const attrs = groupAttrs(40), def = S.info?.default_group;
   for (const id of ["#pt-by", "#ps-by"]) {
     const sel = $(id), prev = sel.value;
-    sel.replaceChildren(el("option", { value: "" }, "none"), ...attrs.map(a => el("option", { value: a.name }, a.name)));
-    sel.value = [...sel.options].some(o => o.value === prev) && prev !== "" ? prev : (attrs[0]?.name || "");
+    sel.replaceChildren(el("option", { value: "" }, "none"), ...attrs.map(a => el("option", { value: a.name }, a.label)));
+    sel.value = [...sel.options].some(o => o.value === prev) && prev !== "" ? prev : (attrs.some(a => a.name === def) ? def : (attrs[0]?.name || ""));
   }
   if (p === "pat" && !$("#pt-lemma").value && S.q?.text && /^[\w'-]+$/.test(S.q.text.trim())) $("#pt-lemma").value = S.q.text.trim();
   if (p === "dup") renderExclusions(null);
@@ -143,7 +143,7 @@ function renderDup() {
   const bk = res.by_kind;
   $("#du-summary").replaceChildren(res.clusters.length ? el("span", {}, el("b", {}, fmtInt(res.clusters.length)), ` groups: ${bk.exact} exact, ${bk.near} near-identical, ${bk.overlap} overlapping · ${fmtInt(res.docs_involved)} documents · ${res.ms} ms`)
     : `No duplicates found at these settings (${res.ms} ms).`);
-  const meta = m => (S.info?.doc_attrs || []).map(a => a.name).filter(k => k !== "year" || !m.date).slice(0, 3).map(k => m[k]).filter(Boolean).join(" · ");
+  const meta = m => kwicKeys(m).slice(0, 3).map(k => m[k]).filter(Boolean).join(" · ");
   $("#du-out").replaceChildren(...res.clusters.map((cl, ci) => {
     const keeper = cl.docs.find(d => d.keeper);
     return el("div", { class: "card table-card du-cluster" },

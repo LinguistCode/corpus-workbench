@@ -143,6 +143,49 @@ const pnButtons = (onP, onN) => el("span", {},
 const UNIT_LABEL = { tokens: "tokens", words: "words", nopunctnum: "words (no numbers)", alpha: "letter-only words" };
 const unit = () => $("#unit").value || "tokens";
 const unitLabel = (u = unit()) => UNIT_LABEL[u] || u;
+
+// ------------------------------------------------------------------ document metadata (corpus schema)
+// Labels, types, default attributes and the hierarchy of documents come from the corpus's
+// schema (Corpus info → Metadata), so nothing here assumes particular attribute names.
+const docAttrs = () => S.info?.doc_attrs || [];
+const attrOf = name => docAttrs().find(a => a.name === name);
+const attrLabel = name => attrOf(name)?.label || name;
+const fineDate = a => a.type === "date" && a.precision && a.precision !== "year";
+const groupAttrs = (max = Infinity) => docAttrs().filter(a => a.groupable && a.values && a.values.length >= 2 && a.values.length <= max);
+function fillGroupSelect(sel, max, { none = false, keep = true } = {}) {
+  const prev = sel.value, attrs = groupAttrs(max), def = S.info?.default_group;
+  sel.replaceChildren(...(none ? [el("option", { value: "" }, "none")] : []), ...attrs.map(a => el("option", { value: "attr:" + a.name }, `by ${a.label}`)),
+    el("option", { value: "__subc" }, "chosen subcorpora…"));
+  if (keep && prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  else if (def && attrs.some(a => a.name === def)) sel.value = "attr:" + def;
+  else sel.value = attrs.length ? "attr:" + attrs[0].name : (none ? "" : "__subc");
+}
+// unit of observation for text-level statistics: documents, or a level that contains them
+function unitObsOptions(sel) {
+  if (!sel) return;
+  const prev = sel.value, levels = S.info?.schema?.levels || [];
+  const others = docAttrs().filter(a => a.type === "category" && !levels.includes(a.name));
+  sel.replaceChildren(el("option", { value: "auto" }, levels.length ? `automatic (${levels.map(attrLabel).join(" › ")})` : "documents (automatic)"),
+    el("option", { value: "documents" }, "documents"), ...levels.map(n => el("option", { value: n }, attrLabel(n))),
+    ...(others.length ? [el("optgroup", { label: "other attribute" }, others.map(a => el("option", { value: a.name }, a.label)))] : []));
+  sel.value = [...sel.querySelectorAll("option")].some(o => o.value === prev) ? prev : "auto";
+}
+const unitsName = u => (u && u.attr) ? u.label : "documents";
+const unitsNoun = u => (u && u.attr) ? u.label.toLowerCase() : "document";
+function unitsCard(card, u, what) {
+  if (!u) return;
+  if (u.attr) card("Unit of observation", `${u.label} (${u.mode === "auto" ? "from the hierarchy" : "chosen"})`,
+    `${what} use one value per ${u.label.toLowerCase()}: its documents are pooled (hits and sizes summed), and the bootstrap resamples whole ${u.label.toLowerCase()} units (Davison & Hinkley 1997: §3.8; Ren et al. 2010).`);
+  if (u.note) card("Note", u.note, "", true);
+}
+// attributes shown next to a document (KWIC, document tables): the schema's choice, else all but
+// a year that repeats a more precise date
+function kwicKeys(meta) {
+  const kw = S.info?.schema?.kwic;
+  if (kw) return kw;
+  const all = docAttrs();
+  return all.filter(a => !(a.type === "date" && a.precision === "year" && all.some(b => fineDate(b) && (!meta || meta[b.name])))).map(a => a.name);
+}
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 function queryBody() {
   return { query: S.q.text, qtype: S.q.qtype, match_case: !!S.q.match_case, default_attr: S.q.default_attr || "word",
@@ -294,7 +337,7 @@ function tokRun(tokens, show, trailing = false) {
   return frag;
 }
 function refLabel(meta) {
-  const keys = (S.info?.doc_attrs || []).map(a => a.name).filter(k => k !== "year" || !meta.date);
+  const keys = kwicKeys(meta);
   const parts = keys.slice(0, 2).map(k => meta[k]).filter(Boolean);
   return parts.length ? parts.join(" · ") : meta.file;
 }
@@ -464,7 +507,7 @@ function buildFreqMenu() {
   const m = $("#menu-freq");
   const go = by => () => { closeMenus(); $("#fr-by").value = by; setPage("freq"); };
   m.replaceChildren(el("div", { class: "menu-title" }, "Text types"),
-    ...(S.info?.doc_attrs || []).filter(a => a.name !== "date").map(a => el("button", { onclick: go("doc_attr:" + a.name) }, `by ${a.name}`)),
+    ...docAttrs().filter(a => !fineDate(a)).map(a => el("button", { onclick: go("doc_attr:" + a.name) }, `by ${a.label}`)),
     el("button", { onclick: go("doc") }, "by document"),
     el("button", { onclick: () => { closeMenus(); setPage("time"); } }, "over time…"),
     el("div", { class: "menu-sep" }), el("div", { class: "menu-title" }, "Node"),
@@ -523,7 +566,7 @@ function renderFreq(res, by, attr) {
         fmt: r => el("span", { class: r.residual > 1.96 ? "pos-res" : r.residual < -1.96 ? "neg-res" : "" }, fmtNum(r.residual, 2)) },
     ];
   } else if (by === "doc") {
-    const extra = (S.info.doc_attrs || []).filter(a => a.name !== "year").slice(0, 2).map(a => ({ key: "m_" + a.name, label: a.name, sortVal: r => r.meta[a.name] || "", fmt: r => r.meta[a.name] || "", csv: r => r.meta[a.name] || "" }));
+    const extra = kwicKeys(null).slice(0, 2).map(attrOf).filter(Boolean).map(a => ({ key: "m_" + a.name, label: a.label, sortVal: r => r.meta[a.name] || "", fmt: r => r.meta[a.name] || "", csv: r => r.meta[a.name] || "" }));
     cols = [
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, "file", r.value), sub, keepFilter)) },
       { key: "value", label: "Document" }, ...extra,
@@ -830,10 +873,8 @@ function cgGroups() {
 }
 const cgKey = () => JSON.stringify([cgGroups(), $("#cg-top").value, collBody()]);
 function buildCgOptions() {
-  const sel = $("#cg-by"), prev = sel.value;
-  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.name !== "date" && a.values.length >= 2 && a.values.length <= 8);
-  sel.replaceChildren(...attrs.map(a => el("option", { value: "attr:" + a.name }, `by ${a.name}`)), el("option", { value: "__subc" }, "chosen subcorpora…"));
-  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  const sel = $("#cg-by");
+  fillGroupSelect(sel, 8);
   const box = $("#cg-subcs");
   box.replaceChildren(...((S.info?.subcorpora || []).length ? S.info.subcorpora.map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id }), sc.name)) : [el("span", { class: "hint" }, "No subcorpora yet.")]));
   box.hidden = sel.value !== "__subc";
@@ -897,13 +938,11 @@ function cmpGroups() {
   if (v === "__subc") return { group_subcorpora: $$("#cmp-subcs input:checked").map(i => i.value) };
   return { group_attr: v.replace(/^attr:/, "") };
 }
-const cmpKey = () => JSON.stringify([cmpGroups(), $("#cmp-min").value, $("#cmp-boot").value]);
+const cmpKey = () => JSON.stringify([cmpGroups(), $("#cmp-min").value, $("#cmp-boot").value, $("#cmp-units").value]);
 function buildCmpOptions() {
   const sel = $("#cmp-by");
-  const prev = sel.value;
-  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.name !== "date" && a.values.length >= 2 && a.values.length <= 12);
-  sel.replaceChildren(...attrs.map(a => el("option", { value: "attr:" + a.name }, `by ${a.name}`)), el("option", { value: "__subc" }, "chosen subcorpora…"));
-  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  fillGroupSelect(sel, 12);
+  unitObsOptions($("#cmp-units"));
   const box = $("#cmp-subcs");
   box.replaceChildren(...(S.info?.subcorpora || []).map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id }), sc.name)));
   if (!(S.info?.subcorpora || []).length) box.replaceChildren(el("span", { class: "hint" }, "No subcorpora yet: create some in Subcorpora."));
@@ -915,7 +954,7 @@ async function runCmp() {
   if (g.group_subcorpora && g.group_subcorpora.length < 2) { showError("Tick at least two subcorpora."); return; }
   showError("");
   try {
-    const res = await api("/api/compare", { ...queryBody(), ...g, min_size: +$("#cmp-min").value || 0, n_boot: +$("#cmp-boot").value });
+    const res = await api("/api/compare", { ...queryBody(), ...g, min_size: +$("#cmp-min").value || 0, n_boot: +$("#cmp-boot").value, cluster: $("#cmp-units").value });
     S.ranFor.cmp = qKey() + cmpKey();
     renderCmp(res);
   } catch (e) { showError(e.message); }
@@ -973,20 +1012,25 @@ function renderCmp(res) {
   const cards = $("#cmp-stats");
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
+  const un = unitsNoun(res.units), uu = res.units?.attr ? res.units.label : "Documents";
+  unitsCard(card, res.units, "Text-level tests");
   if (res.kruskal) card(`Kruskal-Wallis (text level, df = ${res.kruskal.df})`, `H = ${fmtNum(res.kruskal.h, 2)} · p = ${fmtP(res.kruskal.p)} · ε² = ${fmtNum(res.kruskal.epsilon2, 3)}`,
-    "Do the groups differ in per-document frequency? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.");
+    `Do the groups differ in frequency per ${un}? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.`);
   if (res.overlap_docs) card("Warning", `${fmtInt(res.overlap_docs)} documents are in more than one group: the tests assume independent groups`, "", true);
   $("#cmp-plot-card").hidden = false;
-  $("#cmp-plot").replaceChildren(boxPlot(res.groups));
+  $("#cmp-plot-title").textContent = `Relative frequency per ${un}`;
+  $("#cmp-plot").replaceChildren(boxPlot(res.groups, { axis: `per million ${ul}, per ${un}` }));
   renderTable("cmp-groups", [
     { key: "label", label: "Group" },
     { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
     { key: "docs_with_hits", label: "With hits", num: true, fmt: r => `${fmtInt(r.docs_with_hits)} (${fmtNum(100 * r.docs_with_hits / Math.max(1, r.docs), 0)}%)` },
+    ...(res.units?.attr ? [{ key: "units", label: uu, num: true, fmt: r => fmtInt(r.units), title: "Units of observation of the text-level tests" },
+      { key: "units_with_hits", label: "With hits", num: true, fmt: r => `${fmtInt(r.units_with_hits)} (${fmtNum(100 * r.units_with_hits / Math.max(1, r.units), 0)}%)` }] : []),
     { key: "hits", label: "Hits", num: true, fmt: r => fmtInt(r.hits) },
     { key: "size", label: cap(ul), num: true, fmt: r => fmtInt(r.size) },
     { key: "pm", label: "pm (pooled)", num: true, fmt: r => fmtNum(r.pm, 2), title: "Corpus-level: all hits of the group / its size" },
-    { key: "mean", label: "Mean pm / doc", num: true, sortVal: r => r.desc?.mean ?? 0, fmt: r => fmtNum(r.desc?.mean, 2), csv: r => r.desc?.mean },
-    { key: "median", label: "Median pm / doc", num: true, sortVal: r => r.desc?.median ?? 0, fmt: r => fmtNum(r.desc?.median, 2), csv: r => r.desc?.median },
+    { key: "mean", label: `Mean pm / ${un}`, num: true, sortVal: r => r.desc?.mean ?? 0, fmt: r => fmtNum(r.desc?.mean, 2), csv: r => r.desc?.mean },
+    { key: "median", label: `Median pm / ${un}`, num: true, sortVal: r => r.desc?.median ?? 0, fmt: r => fmtNum(r.desc?.median, 2), csv: r => r.desc?.median },
     { key: "sd", label: "SD", num: true, sortVal: r => r.desc?.sd ?? 0, fmt: r => fmtNum(r.desc?.sd, 2), csv: r => r.desc?.sd },
   ], res.groups);
 
@@ -998,16 +1042,16 @@ function renderCmp(res) {
   t.replaceChildren(
     el("thead", {},
       el("tr", {}, el("th", { colspan: 3 }, ""), el("th", { colspan: 3, class: "grp sep" }, "Token level (all hits pooled)"),
-        el("th", { colspan: boot ? 8 : 6, class: "grp sep" }, "Text level (frequency per document)")),
+        el("th", { colspan: boot ? 8 : 6, class: "grp sep" }, `Text level (frequency per ${un})`)),
       el("tr", {}, el("th", {}, "Pair"), el("th", { class: "num" }, "pm A"), el("th", { class: "num" }, "pm B"),
         el("th", { class: "num sep", title: "Log-likelihood, signed (+ = more frequent in A)" }, "LL"), el("th", { class: "num" }, "p (Bonf.)"),
         el("th", { class: "num", title: "log2 of the ratio of relative frequencies, 95% CI (Poisson approximation)" }, "Log Ratio [95% CI]"),
-        el("th", { class: "num sep", title: "Mann-Whitney U on per-document frequencies" }, "U"), el("th", { class: "num" }, "p (Bonf.)"),
+        el("th", { class: "num sep", title: `Mann-Whitney U on the frequencies per ${un}` }, "U"), el("th", { class: "num" }, "p (Bonf.)"),
         el("th", { class: "num", title: "Rank-biserial correlation (+ = A tends higher)" }, "r"),
-        el("th", { class: "num", title: "Welch's t-test on per-document frequencies" }, "Welch p (Bonf.)"),
-        el("th", { class: "num", title: "Cohen's d on per-document frequencies" }, "d"),
-        el("th", { class: "num", title: "Difference of mean per-document frequency" }, "Δ mean"),
-        boot ? el("th", { class: "num", title: "Bootstrap over documents: 95% CI of the log2 ratio of pooled frequencies" }, "Bootstrap log2 CI") : null,
+        el("th", { class: "num", title: `Welch's t-test on the frequencies per ${un}` }, "Welch p (Bonf.)"),
+        el("th", { class: "num", title: `Cohen's d on the frequencies per ${un}` }, "d"),
+        el("th", { class: "num", title: `Difference of the mean frequency per ${un}` }, "Δ mean"),
+        boot ? el("th", { class: "num", title: `Bootstrap over ${unitsName(res.units).toLowerCase()} (resampled with replacement within each group): 95% CI of the log2 ratio of pooled frequencies` }, "Bootstrap log2 CI") : null,
         boot ? el("th", { class: "num" }, "p (Bonf.)") : null)),
     el("tbody", {}, res.pairs.map(r => el("tr", {},
       el("td", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b)),
@@ -1019,13 +1063,16 @@ function renderCmp(res) {
       boot ? pcell(r.boot_p_adj) : null))));
   S.cmpRes = res;
   $("#cmp-csv").disabled = false;
-  const notes = [el("p", {}, "Bold p-values are ≤ .05 after Bonferroni correction. Token-level tests treat every token as independent; text-level tests treat each document as one observation, which accounts for the fact that some speeches use a word much more than others (Lijffijt et al. 2016).")];
+  const notes = [el("p", {}, `Bold p-values are ≤ .05 after Bonferroni correction. Token-level tests treat every token as independent; text-level tests treat each ${un} as one observation, which accounts for the fact that some texts use a word much more than others (Lijffijt et al. 2016).` +
+    (res.units?.attr ? ` Documents are nested in ${res.units.label.toLowerCase()} units, so the ${un} rather than the document is the independent observation.` : ""))];
+  if (res.units?.few_units && boot) notes.push(el("p", {}, el("b", {}, `Few ${res.units.attr ? un + " units" : "documents"} per group (smallest group: ${res.units.min_units}). `),
+    "With fewer than about 20 units per group the bootstrap test rejects too often (in simulations at α = .05: about 11% with 6 units per group, 8% with 12, 6–7% with 20–24); Mann-Whitney U keeps its nominal level, so give it more weight."));
   const unstable = res.pairs.filter(r => sig(r.ll_p_adj) && !(boot ? sig(r.boot_p_adj) : sig(r.welch_p_adj)));
   const opposite = res.pairs.filter(r => sig(r.ll_p_adj) && sig(r.mw_p_adj) && Math.sign(r.ll) !== Math.sign(r.r_rb) && r.r_rb !== 0);
   if (unstable.length) notes.push(el("p", {}, el("b", {}, "Significant at token level only: " + unstable.map(r => `${r.a} vs ${r.b}`).join(", ") + ". "),
-    "The pooled difference does not hold when documents are resampled: it is probably driven by a few speeches. Check them with Frequency → documents."));
+    `The pooled difference does not hold when ${unitsName(res.units).toLowerCase()} are resampled: it is probably driven by a few texts. Check them with Frequency → documents.`));
   if (opposite.length) notes.push(el("p", {}, el("b", {}, "Opposite directions: " + opposite.map(r => `${r.a} vs ${r.b}`).join(", ") + ". "),
-    "The pooled frequency is higher in one group, but most documents of that group use the query less (Mann-Whitney): a few documents with many hits outweigh the rest."));
+    `The pooled frequency is higher in one group, but most ${un} units of that group use the query less (Mann-Whitney): a few with many hits outweigh the rest.`));
   $("#cmp-notes").replaceChildren(...notes);
 }
 function exportCmp() {
@@ -1044,12 +1091,11 @@ function dvGroups() {
   if (v === "") return {};
   return { group_attr: v.replace(/^attr:/, "") };
 }
-const dvKey = () => JSON.stringify([dvGroups(), $("#dv-attr").value, $("#dv-unit").value, $("#dv-win").value, $("#dv-min").value, $("#subc").value]);
+const dvKey = () => JSON.stringify([dvGroups(), $("#dv-attr").value, $("#dv-unit").value, $("#dv-win").value, $("#dv-min").value, $("#subc").value, $("#dv-units").value]);
 function buildDvOptions() {
-  const sel = $("#dv-by"), prev = sel.value;
-  const attrs = (S.info?.doc_attrs || []).filter(a => a.values && a.name !== "date" && a.values.length >= 2 && a.values.length <= 40);
-  sel.replaceChildren(el("option", { value: "" }, "none"), ...attrs.map(a => el("option", { value: "attr:" + a.name }, `by ${a.name}`)), el("option", { value: "__subc" }, "chosen subcorpora…"));
-  sel.value = S.dvByTouched && [...sel.options].some(o => o.value === prev) ? prev : (attrs.length ? "attr:" + attrs[0].name : "");
+  const sel = $("#dv-by");
+  fillGroupSelect(sel, 40, { none: true, keep: !!S.dvByTouched });
+  unitObsOptions($("#dv-units"));
   const box = $("#dv-subcs");
   box.replaceChildren(...((S.info?.subcorpora || []).length ? S.info.subcorpora.map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id }), sc.name)) : [el("span", { class: "hint" }, "No subcorpora yet.")]));
   box.hidden = sel.value !== "__subc";
@@ -1061,7 +1107,7 @@ async function runDiv() {
   $("#dv-summary").replaceChildren("Computing…");
   try {
     const res = await api("/api/diversity", { subcorpus: $("#subc").value || null, attr: $("#dv-attr").value, unit: $("#dv-unit").value,
-      window: +$("#dv-win").value || 500, min_size: +$("#dv-min").value || 0, ...g });
+      window: +$("#dv-win").value || 500, min_size: +$("#dv-min").value || 0, cluster: $("#dv-units").value, ...g });
     S.dvRes = res; S.dvKey = dvKey(); S.dvSel = g;
     renderDiv();
   } catch (e) { $("#dv-summary").replaceChildren(); showError(e.message); }
@@ -1081,10 +1127,12 @@ function renderDiv() {
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   const T = res.tests[metric];
+  const un = unitsNoun(res.units);
+  unitsCard(card, res.units, "The tests");
   if (T?.kruskal) card(`Kruskal-Wallis on ${metric === "mattr" ? "MATTR" : "Über"} (df = ${T.kruskal.df})`, `H = ${fmtNum(T.kruskal.h, 2)} · p = ${fmtP(T.kruskal.p)} · ε² = ${fmtNum(T.kruskal.epsilon2, 3)}`,
-    "Do the groups differ in per-document lexical diversity? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.");
-  if (res.trend?.mattr) card(`Trend: Spearman ρ, ${res.trend.attr} × MATTR`, `ρ = ${fmtNum(res.trend.mattr.rho, 3)} · p = ${fmtP(res.trend.mattr.p)} · n = ${fmtInt(res.trend.mattr.n)}`,
-    "Rank correlation between each document's " + res.trend.attr + " and its MATTR");
+    `Do the groups differ in lexical diversity per ${un}? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.`);
+  if (res.trend?.mattr) card(`Trend: Spearman ρ, ${attrLabel(res.trend.attr)} × MATTR`, `ρ = ${fmtNum(res.trend.mattr.rho, 3)} · p = ${fmtP(res.trend.mattr.p)} · n = ${fmtInt(res.trend.mattr.n)}`,
+    `Rank correlation between each ${un}'s ${attrLabel(res.trend.attr)} and its MATTR`);
   const rows = res.groups.length ? [...res.groups, res.overall] : [res.overall];
   renderTable("dv-groups", [
     { key: "label", label: "Group", fmt: r => r.label === "All" && res.groups.length ? el("b", {}, "All") : r.label },
@@ -1093,23 +1141,23 @@ function renderDiv() {
     { key: "types", label: "Types", num: true, fmt: r => fmtInt(r.types) },
     { key: "ttr", label: "TTR", num: true, fmt: r => fmtNum(r.ttr, 4), title: "Pooled: types of the whole group / its tokens. Depends heavily on size." },
     { key: "uber", label: "Über (pooled)", num: true, fmt: r => fmtNum(r.uber, 2), title: "Über index of the group as one text" },
-    { key: "uber_med", label: "Über median / doc", num: true, sortVal: r => r.desc_uber?.median ?? 0, fmt: r => fmtNum(r.desc_uber?.median, 2), csv: r => r.desc_uber?.median },
+    { key: "uber_med", label: `Über median / ${un}`, num: true, sortVal: r => r.desc_uber?.median ?? 0, fmt: r => fmtNum(r.desc_uber?.median, 2), csv: r => r.desc_uber?.median },
     { key: "mattr", label: "MATTR (pooled)", num: true, fmt: r => fmtNum(r.mattr, 4), title: "Mean TTR over every window of the group's documents" },
-    { key: "mattr_med", label: "MATTR median / doc", num: true, sortVal: r => r.desc_mattr?.median ?? 0, fmt: r => fmtNum(r.desc_mattr?.median, 4), csv: r => r.desc_mattr?.median },
+    { key: "mattr_med", label: `MATTR median / ${un}`, num: true, sortVal: r => r.desc_mattr?.median ?? 0, fmt: r => fmtNum(r.desc_mattr?.median, 4), csv: r => r.desc_mattr?.median },
     { key: "mattr_sd", label: "SD", num: true, sortVal: r => r.desc_mattr?.sd ?? 0, fmt: r => fmtNum(r.desc_mattr?.sd, 4), csv: r => r.desc_mattr?.sd },
     { key: "docs_mattr", label: "Docs ≥ window", num: true, fmt: r => fmtInt(r.docs_mattr) },
   ], rows);
   // plot
   $("#dv-plot-card").hidden = false;
-  $("#dv-plot-title").textContent = `${mname} per document`;
+  $("#dv-plot-title").textContent = `${mname} per ${un}`;
   $$("#dv-metric button").forEach(b => b.classList.toggle("on", b.dataset.m === metric));
   const dk = metric === "mattr" ? "desc_mattr" : "desc_uber";
-  $("#dv-plot").replaceChildren(boxPlot(rows.filter(r => r[dk]), { zoom: true, desc: r => r[dk], pooled: r => r[metric], axis: `${mname}, per document`,
+  $("#dv-plot").replaceChildren(boxPlot(rows.filter(r => r[dk]), { zoom: true, desc: r => r[dk], pooled: r => r[metric], axis: `${mname}, per ${un}`,
     fmt: (v, tick) => fmtNum(v, Math.max(0, -Math.floor(Math.log10(tick)) + (tick * 10 ** Math.floor(-Math.log10(tick)) % 1 ? 1 : 0))) }));
   // pairs
   const pairs = T?.pairs || [];
   $("#dv-pairs-wrap").hidden = !pairs.length;
-  $("#dv-pairs-title").textContent = `Pairwise comparisons (${metric === "mattr" ? "MATTR" : "Über"} per document, Bonferroni ×${pairs.length})`;
+  $("#dv-pairs-title").textContent = `Pairwise comparisons (${metric === "mattr" ? "MATTR" : "Über"} per ${un}, Bonferroni ×${pairs.length})`;
   const dg = metric === "mattr" ? 4 : 2;
   renderTable("dv-pairs", [
     { key: "pair", label: "Pair", sortVal: r => r.a + r.b, fmt: r => el("span", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b)), csv: r => `${r.a} vs ${r.b}` },
@@ -1144,29 +1192,42 @@ function exportDiv() {
 
 // ------------------------------------------------------------------ over time
 const BAND_COLORS = ["#cce5dc", "#ffdbd1", "#dfe3f5", "#fbefc4", "#d9ecf6", "#eedcf2", "#e3f0cf", "#f3e0d0"];
+const BIN_SIZES = [1, 2, 4, 5, 10, 25, 50, 100];
 function timeParams() {
-  const attr = $("#t-attr").value;
-  return { time_attr: attr || null, granularity: attr === "date" ? $("#t-gran").value : "year",
-    bin_size: (attr !== "date" || $("#t-gran").value === "year") ? +$("#t-bin").value : 1,
-    band_attr: $("#t-band").value || null, frac: +$("#t-frac").value, n_boot: +$("#t-boot").value, min_size: +$("#t-min").value || 0 };
+  const attr = $("#t-attr").value, a = attrOf(attr);
+  const fine = a && fineDate(a);
+  return { time_attr: attr || null, granularity: fine ? $("#t-gran").value : "year",
+    bin_size: (!fine || $("#t-gran").value === "year") ? +$("#t-bin").value : 1,
+    band_attr: $("#t-band").value || null, frac: +$("#t-frac").value, n_boot: +$("#t-boot").value, min_size: +$("#t-min").value || 0,
+    cluster: $("#t-units").value };
 }
 const timeKey = () => JSON.stringify(timeParams());
 function syncTimeOpts() {
-  const date = $("#t-attr").value === "date";
-  $("#t-gran-l").hidden = !date;
-  $("#t-bin-l").hidden = date && $("#t-gran").value !== "year";
+  const a = attrOf($("#t-attr").value);
+  const fine = !!(a && fineDate(a));
+  $("#t-gran-l").hidden = !fine;
+  $("#t-bin-l").hidden = fine && $("#t-gran").value !== "year";
+  // bins: years for dates, plain units for numbers; aligned on multiples of the size (or the schema's bin origin)
+  const bin = $("#t-bin"), prev = bin.value || "1", isDate = a?.type === "date";
+  bin.replaceChildren(...BIN_SIZES.map(n => el("option", { value: n }, isDate ? `${n} year${n > 1 ? "s" : ""}` : `${n}`)));
+  bin.value = BIN_SIZES.includes(+prev) ? prev : "1";
 }
 function buildTimeOptions() {
   const I = S.info;
-  const tattrs = [...(I.doc_attrs.some(a => a.name === "date") ? ["date"] : []), ...I.doc_attrs.filter(a => a.numeric).map(a => a.name)];
+  const tattrs = I.time_attrs || [];
   const t = $("#t-attr"), prev = t.value;
-  t.replaceChildren(...(tattrs.length ? tattrs.map(a => el("option", { value: a }, a)) : [el("option", { value: "" }, "(no date or year)")]));
+  t.replaceChildren(...(tattrs.length ? tattrs.map(a => el("option", { value: a }, attrLabel(a))) : [el("option", { value: "" }, "(no date or number)")]));
   if (tattrs.includes(prev)) t.value = prev;
   const b = $("#t-band"), prevB = b.value;
-  const cats = I.doc_attrs.filter(a => !a.numeric && a.values && a.name !== "date" && a.values.length <= 12);
-  b.replaceChildren(el("option", { value: "" }, "none"), ...cats.map(a => el("option", { value: a.name }, a.name)));
-  b.value = cats.some(a => a.name === prevB) ? prevB : (cats[0]?.name || "");
+  const cats = groupAttrs(12).filter(a => a.type === "category");
+  b.replaceChildren(el("option", { value: "" }, "none"), ...cats.map(a => el("option", { value: a.name }, a.label)));
+  b.value = cats.some(a => a.name === prevB) ? prevB : (cats.some(a => a.name === I.default_group) ? I.default_group : (cats[0]?.name || ""));
+  unitObsOptions($("#t-units"));
   syncTimeOpts();
+  const page = $("#page-time");
+  if (page) page.classList.toggle("no-time", !tattrs.length);
+  const nt = $("#t-none");
+  if (nt) nt.hidden = !!tattrs.length;
 }
 async function runTime() {
   if (!S.q.text.trim()) { showError("Type a query first."); return; }
@@ -1251,29 +1312,34 @@ function timeChart(rows, { yKey = "pm", lo = "ci_lo", hi = "ci_hi", fit = "lowes
 }
 function renderTime(res) {
   const ul = unitLabel(res.unit);
-  $("#t-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), " hits for ", el("code", {}, res.cql), ` · ${subcName()} · ${res.rows.length} periods by ${res.time_attr}${res.granularity !== "year" ? " (" + res.granularity + ")" : ""}`);
+  const ta = attrOf(res.time_attr);
+  $("#t-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), " hits for ", el("code", {}, res.cql), ` · ${subcName()} · ${res.rows.length} periods by ${attrLabel(res.time_attr)}${res.granularity !== "year" ? " (" + res.granularity + ")" : ""}`,
+    res.excluded_no_time ? ` · ${fmtInt(res.excluded_no_time)} documents without a valid ${attrLabel(res.time_attr)} left out` : "");
   const cards = $("#t-stats");
   cards.replaceChildren();
-  const card = (k, v, title) => cards.append(el("div", { class: "stat", title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
+  const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   const tr = res.trend;
-  const unitT = res.granularity === "month" || res.granularity === "quarter" ? "year" : (res.time_attr === "date" ? "year" : res.time_attr);
+  const un = unitsNoun(res.units);
+  unitsCard(card, res.units, "Bootstrap CIs and Spearman's ρ");
+  const unitT = (ta?.type === "date") ? "year" : attrLabel(res.time_attr);
   if (tr) {
     card(`Kendall's τ (periods, n = ${tr.n})`, `τ = ${fmtNum(tr.tau, 2)} · p = ${fmtP(tr.tau_p)}`, "Monotonic trend of the per-period frequency (Mann-Kendall test: Mann 1945; Kendall 1938).");
     card("Theil-Sen slope", `${fmtNum(tr.slope, 2)} pm per ${unitT} [${fmtNum(tr.slope_lo, 2)}, ${fmtNum(tr.slope_hi, 2)}]`, "Median of pairwise slopes (Theil 1950; Sen 1968), with a 95% confidence interval.");
   }
   const sp = res.spearman_docs;
-  if (sp) card(`Spearman ρ (documents, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, "Text level: date of each document vs its frequency per million.");
+  if (sp) card(`Spearman ρ (${unitsName(res.units).toLowerCase()}, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, `Text level: time of each ${un} vs its frequency per million.`);
   const peaks = res.rows.filter(r => r.status === "peak").map(r => r.label), troughs = res.rows.filter(r => r.status === "trough").map(r => r.label);
   if (res.n_boot) card("Peaks / troughs", `${peaks.length ? "▲ " + peaks.join(", ") : "no peak"} · ${troughs.length ? "▼ " + troughs.join(", ") : "no trough"}`,
-    "Periods whose bootstrap 95% CI lies entirely above (peak) or below (trough) the LOWESS trend. Periods with fewer than 5 documents are not classified.");
+    `Periods whose bootstrap 95% CI lies entirely above (peak) or below (trough) the LOWESS trend. Periods with fewer than 5 ${un} units are not classified.`);
   $("#t-chart-card").hidden = false;
   $("#t-chart").replaceChildren(timeChart(res.rows, { yLabel: `per million ${ul}`,
     tips: r => `${r.label}: ${fmtNum(r.pm, 1)} pm (${fmtInt(r.hits)} hits, ${fmtInt(r.docs)} docs)` + (r.ci_lo !== null ? `\n95% CI ${fmtNum(r.ci_lo, 1)}–${fmtNum(r.ci_hi, 1)}` : "") + `\ntrend ${fmtNum(r.lowess, 1)}` + (r.status ? `\n${r.status}` : "") }));
-  $("#t-legend").textContent = `Points: pooled frequency per period. ${res.n_boot ? "Bars: 95% bootstrap CI (documents resampled). " : ""}Thick line: LOWESS trend (Cleveland 1979). ▲ peak / ▼ trough: CI entirely above / below the trend. Dashed line joins the observed values.`;
+  $("#t-legend").textContent = `Points: pooled frequency per period. ${res.n_boot ? `Bars: 95% bootstrap CI (${unitsName(res.units).toLowerCase()} resampled within each period). ` : ""}Thick line: LOWESS trend (Cleveland 1979). ▲ peak / ▼ trough: CI entirely above / below the trend. Dashed line joins the observed values.`;
   renderTable("t-table", [
     { key: "label", label: "Period", sortVal: r => r.key },
-    ...(res.rows[0].band !== undefined ? [{ key: "band", label: $("#t-band").value || "band", fmt: r => r.band + (r.band_mixed ? " *" : "") }] : []),
+    ...(res.rows[0].band !== undefined ? [{ key: "band", label: attrLabel($("#t-band").value) || "band", fmt: r => r.band + (r.band_mixed ? " *" : "") }] : []),
     { key: "docs", label: "Docs", num: true, fmt: r => fmtInt(r.docs) },
+    ...(res.units?.attr ? [{ key: "units", label: res.units.label, num: true, fmt: r => fmtInt(r.units) }] : []),
     { key: "hits", label: "Hits", num: true, fmt: r => fmtInt(r.hits) },
     { key: "size", label: cap(ul), num: true, fmt: r => fmtInt(r.size) },
     { key: "pm", label: "pm", num: true, fmt: r => fmtNum(r.pm, 2) },
@@ -1426,8 +1492,8 @@ function buildSubcForm(sc) {
   $("#sc-form-title").textContent = sc ? `Edit “${sc.name}”` : "New subcorpus";
   $("#sc-name").value = sc ? sc.name : "";
   for (const a of S.info.doc_attrs) {
-    if (a.name === "date") continue;
-    const f = el("div", { class: "field", "data-attr": a.name, "data-numeric": a.numeric ? "1" : "" }, el("div", { class: "name" }, a.name));
+    if (fineDate(a)) continue;
+    const f = el("div", { class: "field", "data-attr": a.name, "data-numeric": a.numeric ? "1" : "" }, el("div", { class: "name" }, a.label));
     if (a.numeric) {
       const r = sc?.ranges?.[a.name] || [];
       f.append(el("div", {}, "from ", el("input", { type: "number", class: "lo", value: r[0] ?? "", placeholder: a.values?.[0] ?? "", style: "width:6.5em" }),
@@ -1478,8 +1544,8 @@ function refreshSubcLists() {
     { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
     { key: "tokens", label: "Tokens", num: true, fmt: r => fmtInt(r.tokens) },
     { key: "def", label: "Definition", sortVal: r => r.name, fmt: r => [
-      ...Object.entries(r.filters || {}).map(([k, v]) => `${k} ∈ {${v.join(", ")}}`),
-      ...Object.entries(r.ranges || {}).map(([k, v]) => `${v[0] ?? "…"} ≤ ${k} ≤ ${v[1] ?? "…"}`)].join("; ") },
+      ...Object.entries(r.filters || {}).map(([k, v]) => `${attrLabel(k)} ∈ {${v.join(", ")}}`),
+      ...Object.entries(r.ranges || {}).map(([k, v]) => `${v[0] ?? "…"} ≤ ${attrLabel(k)} ≤ ${v[1] ?? "…"}`)].join("; ") },
     { key: "del", label: "", noCsv: true, noSort: true, fmt: r => el("button", { class: "btn small", onclick: async ev => {
         ev.stopPropagation();
         if (!confirm(`Delete subcorpus “${r.name}”?`)) return;
@@ -1507,15 +1573,17 @@ async function loadInfo() {
   const by = $("#fr-by");
   const prev = by.value;
   by.replaceChildren(
-    el("optgroup", { label: "Text types" }, I.doc_attrs.filter(a => a.name !== "date").map(a => el("option", { value: "doc_attr:" + a.name }, a.name)), el("option", { value: "doc" }, "documents")),
+    el("optgroup", { label: "Text types" }, I.doc_attrs.filter(a => !fineDate(a)).map(a => el("option", { value: "doc_attr:" + a.name }, a.label)), el("option", { value: "doc" }, "documents")),
     el("optgroup", { label: "Node" }, [["lc", "word forms"], ["lemma", "lemmas"], ["tag", "tags"], ["pos", "POS"], ["word", "word forms (case)"]].map(([a, l]) => el("option", { value: "node:" + a }, l))));
-  if (prev) by.value = prev;
+  if (prev && [...by.querySelectorAll("option")].some(o => o.value === prev)) by.value = prev;
+  else if (I.default_group) by.value = "doc_attr:" + I.default_group;
+  fillExamples();
   buildFreqMenu();
   buildCmpOptions();
   buildTimeOptions();
   buildCgOptions();
   buildDvOptions();
-  $("#sc-split-attr").replaceChildren(...I.doc_attrs.filter(a => a.values && a.name !== "date").map(a => el("option", {}, a.name)));
+  $("#sc-split-attr").replaceChildren(...I.doc_attrs.filter(a => a.values && a.groupable).map(a => el("option", { value: a.name }, a.label)));
   $("#kw-reflist").replaceChildren(...(I.reference_lists.length ? I.reference_lists.map(n => el("option", {}, n)) : [el("option", { value: "" }, "(none: upload one)")]));
   buildSubcForm(null);
   const stat = (n, l) => el("div", {}, el("div", { class: "num" }, n), el("div", { class: "lab" }, l));
@@ -1534,9 +1602,64 @@ async function loadInfo() {
     ...(corporaCard ? [corporaCard] : []),
     el("p", { class: "hint" }, `Corpus id: ${I.id} · hyphenated words ${I.hyphenated_words} · annotation: spaCy ${I.model || ""} · index built ${I.built || "–"}. Words = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). Letter-only words = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`),
     ...Object.entries(I.sizes).map(([attr, rows]) => el("div", { class: "card table-card", style: "margin-top:16px" },
-      el("table", { class: "data" }, el("thead", {}, el("tr", {}, el("th", {}, attr), el("th", { class: "num" }, "Documents"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "%"))),
+      el("table", { class: "data" }, el("thead", {}, el("tr", {}, el("th", {}, attrLabel(attr)), el("th", { class: "num" }, "Documents"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "%"))),
         el("tbody", {}, rows.map(r => el("tr", {}, el("td", {}, r.value || "(none)"), el("td", { class: "num" }, fmtInt(r.docs)),
           el("td", { class: "num" }, fmtInt(r.tokens)), el("td", { class: "num" }, fmtNum(100 * r.tokens / I.tokens, 1)))))))));
+  $("#info-meta").replaceChildren(metadataCard());
+}
+
+// examples in the dashboard tiles, from the corpus's own attributes
+function fillExamples() {
+  const g = groupAttrs().map(a => a.label.toLowerCase());
+  const t = (S.info?.time_attrs || []).map(attrLabel).map(x => x.toLowerCase());
+  $$(".ex-groups").forEach(e => { e.textContent = g.length ? g.slice(0, 2).join(", ") : "text types"; });
+  $$(".ex-group").forEach(e => { e.textContent = g.length ? `e.g. by ${g[0]}` : "text type"; });
+  $$(".ex-time").forEach(e => { e.textContent = t.length ? `e.g. ${t[0]}` : "none in this corpus"; });
+}
+
+// ------------------------------------------------------------------ metadata schema editor
+const TYPE_HELP = { category: "labels: groups, subcorpora, bands", number: "numbers: ranges, numeric axis", date: "YYYY, YYYY-MM or YYYY-MM-DD: time axis", text: "free text or identifiers: shown, never grouped" };
+function metadataCard() {
+  const I = S.info, sch = I.schema || {};
+  if (!I.doc_attrs.length) return el("p", { class: "hint" }, "This corpus has no document metadata.");
+  const levels = sch.levels || [];
+  const rows = I.doc_attrs.map(a => el("tr", { "data-attr": a.name },
+    el("td", {}, el("code", {}, a.name)),
+    el("td", {}, el("input", { class: "md-label", value: a.label, style: "width:8em" })),
+    el("td", {}, el("select", { class: "md-type", title: TYPE_HELP[a.type] }, ["category", "number", "date", "text"].map(t => el("option", { value: t, selected: t === a.type, title: TYPE_HELP[t] }, t)))),
+    el("td", { class: "num" }, fmtInt(a.n_values)),
+    el("td", { class: "num", title: "Documents without a value / with a value that does not fit the type (left out of time and numeric analyses)" },
+      `${fmtInt(a.n_missing)}${a.n_invalid ? ` / ${fmtInt(a.n_invalid)} invalid` : ""}`),
+    el("td", {}, a.precision || ""),
+    el("td", {}, el("input", { type: "radio", name: "md-group", value: a.name, checked: I.default_group === a.name, disabled: !a.groupable })),
+    el("td", {}, el("input", { type: "radio", name: "md-time", value: a.name, checked: (I.time_attrs || [])[0] === a.name, disabled: !(I.time_attrs || []).includes(a.name) })),
+    el("td", {}, el("input", { type: "number", class: "md-level", min: 0, max: 9, style: "width:4em", value: levels.includes(a.name) ? levels.indexOf(a.name) + 1 : "",
+      title: "Position in the hierarchy of documents (1 = outermost, e.g. author; 2 = work …). Empty = not a level." }))));
+  const save = async () => {
+    const attributes = {}, lv = [];
+    for (const tr of $$("#md-table tbody tr")) {
+      const n = tr.dataset.attr, a = attrOf(n);
+      const label = tr.querySelector(".md-label").value.trim(), type = tr.querySelector(".md-type").value;
+      attributes[n] = { label: label || n, type };
+      if (a.bin_origin !== undefined) attributes[n].bin_origin = a.bin_origin;
+      const k = tr.querySelector(".md-level").value;
+      if (k !== "") lv.push([+k, n]);
+    }
+    lv.sort((x, y) => x[0] - y[0]);
+    const body = { attributes, levels: lv.map(x => x[1]), default_group: $("input[name=md-group]:checked")?.value || null,
+      default_time: $("input[name=md-time]:checked")?.value || null, kwic: sch.kwic ?? null };
+    try { await api("/api/schema", { schema: body }, "PUT"); await loadInfo(); $("#md-msg").textContent = "Saved."; }
+    catch (e) { showError(e.message); }
+  };
+  return el("div", { class: "card pad", style: "margin-top:16px" },
+    el("h2", {}, "Metadata"),
+    el("p", { class: "hint" }, "What each document attribute is. Types and defaults are guessed from the values; your changes are saved with the corpus (schema.json) and kept when the index is rebuilt. ",
+      el("b", {}, "Levels"), " declare how documents are nested (e.g. 1 = author, 2 = work when documents are chapters): text-level tests then use as unit of observation the outermost level nested in the groups compared, instead of treating documents of the same work as independent."),
+    el("div", { class: "md-wrap" }, el("table", { class: "data compact", id: "md-table" },
+      el("thead", {}, el("tr", {}, ...[["Attribute"], ["Label"], ["Type"], ["Values"], ["Missing", "Documents without a value (and with a value that does not fit the type)"], ["Prec.", "Precision of a date: its least precise value"],
+        ["Group", "Default attribute for grouping documents"], ["Time", "Default time axis"], ["Level", "Position in the hierarchy of documents: 1 = outermost"]].map(([h, t]) => el("th", { title: t || "" }, h)))),
+      el("tbody", {}, rows))),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", onclick: save }, "Save metadata settings"), el("span", { id: "md-msg", class: "hint" })));
 }
 
 // ------------------------------------------------------------------ wiring

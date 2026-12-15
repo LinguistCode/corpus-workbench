@@ -11,6 +11,12 @@ Format handled
   <doc ...>     document; its attributes become document metadata. A document structure nested in
                 another (Sketch Engine's <archive_file> for each file of an uploaded .zip) is the
                 document, and the outer one's attributes are kept with a prefix (doc.filename).
+  --doc-struct  another structure as the document, e.g. `chapter` for <doc author=".." title="..">
+                <chapter n="1"> ... </chapter> ... </doc>: each chapter is a document; it inherits
+                the attributes of the structures around it under their own names (author, title),
+                or with the structure's name as prefix (doc.n) when the chapter has an attribute of
+                that name. Tokens outside any <chapter> form documents of their own (counted in
+                the report).
 Tokens are kept exactly as they are in the file: no re-tokenisation, no change to tags or lemmas.
 """
 from __future__ import annotations
@@ -53,6 +59,7 @@ class Report:
     docs: int = 0
     bad_lines: int = 0
     lempos_unsplit: int = 0
+    outside_struct: int = 0      # documents made of tokens outside the --doc-struct structure
     examples: list = field(default_factory=list)
 
     def warn(self, msg):
@@ -104,8 +111,12 @@ def parse_columns(spec: str | None, sniffed: dict) -> list[str]:
 
 
 class VerticalReader:
-    def __init__(self, columns, tagset, folder_attr=None, csv_meta=None, unescape=False):
+    def __init__(self, columns, tagset, folder_attr=None, csv_meta=None, unescape=False, doc_struct=None,
+                 filename_dates=True):
         self.columns = columns
+        self.doc_struct = doc_struct
+        self.doc_structs = DOC_STRUCTS + ((doc_struct,) if doc_struct and doc_struct not in DOC_STRUCTS else ())
+        self.filename_dates = filename_dates
         self.tagset = tagset
         self.folder_attr = folder_attr
         self.csv_meta = csv_meta or {}
@@ -133,8 +144,15 @@ class VerticalReader:
                 return {"file": Path(cur_file).name}
             inner_name, inner_attrs, _ = stack[-1]
             meta = {}
-            for name, attrs, _ in stack[:-1]:
-                meta.update({f"{name}.{k}": v for k, v in attrs.items()})
+            if self.doc_struct:
+                if inner_name != self.doc_struct:
+                    self.report.outside_struct += 1
+                for name, attrs, _ in stack[:-1]:
+                    for k, v in attrs.items():
+                        meta[f"{name}.{k}" if k in inner_attrs or k in ("file", "filename", "id") else k] = v
+            else:
+                for name, attrs, _ in stack[:-1]:
+                    meta.update({f"{name}.{k}": v for k, v in attrs.items()})
             meta.update(inner_attrs)
             meta["file"] = inner_attrs.get("filename") or inner_attrs.get("id") or \
                 f"{Path(cur_file).name}#{len(b.docs_meta) + 1}"
@@ -167,7 +185,7 @@ class VerticalReader:
                 closing, name, attrs, selfclosing = m.group(1), m.group(2), m.group(3), m.group(4)
                 if name == "g":
                     glue = True
-                elif name in DOC_STRUCTS:
+                elif name in self.doc_structs:
                     if closing:
                         if stack and stack[-1][0] == name:
                             _, _, had_child = stack[-1]
@@ -242,7 +260,7 @@ class VerticalReader:
             lemmas = d.lemmas[a:z]
             upos = to_upos(self.tagset, tags, lemmas) if self.tagset else ["X"] * (z - a)
             b.add_sentence(d.words[a:z], lemmas, tags, upos, d.spaces[a:z])
-        b.end_doc(enrich(d.meta, self.folder_attr, self.csv_meta))
+        b.end_doc(enrich(d.meta, self.folder_attr, self.csv_meta, self.filename_dates))
 
 
 def language_of(tagset: str | None) -> str | None:

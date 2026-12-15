@@ -354,9 +354,9 @@ function syncAnalysisControls() {
   $("#ca-coder2-l").hidden = k !== "agreement";
   const by = $("#ca-by"), prev = by.value;
   let opts = [];
-  if (k === "crosstab") opts = (I?.doc_attrs || []).filter(a => a.values && a.values.length >= 2 && a.values.length <= 40 && a.name !== "date").map(a => el("option", { value: "attr:" + a.name }, a.name));
+  if (k === "crosstab") opts = groupAttrs(40).map(a => el("option", { value: "attr:" + a.name }, a.label));
   if (k === "dimdim") opts = P.dimensions.filter(d => d.id !== $("#ca-dim").value).map(d => el("option", { value: "dim:" + d.id }, d.name));
-  if (k === "time") opts = [...((I?.doc_attrs || []).some(a => a.name === "date") ? ["date"] : []), ...(I?.doc_attrs || []).filter(a => a.numeric).map(a => a.name)].map(a => el("option", { value: a }, a));
+  if (k === "time") opts = (I?.time_attrs || []).map(a => el("option", { value: a }, attrLabel(a)));
   by.replaceChildren(...opts);
   if ([...by.options].some(o => o.value === prev)) by.value = prev;
 }
@@ -478,7 +478,7 @@ function renderCrosstab(res) {
   $("#ca-notes").replaceChildren(
     el("p", {}, "Each cell: lines and row percentage. Green / red cells have an adjusted residual beyond ±1.96 (more / fewer lines than expected under independence; Agresti 2013). Hover a cell for the residual, the expected count and the 95% CI of the row percentage."),
     isDim ? el("p", {}, "Both dimensions come from the same coder and the same lines.")
-      : el("p", {}, "The tests treat each line as independent. Lines from the same speech are not, so check the Docs column: when a few documents supply many lines, the p-values are too small (Max. lines per document limits this)."),
+      : el("p", {}, "The tests treat each line as independent. Lines from the same document are not, so check the Docs column: when a few documents supply many lines, the p-values are too small (Max. lines per document limits this)."),
     res.n_uncoded ? el("p", {}, `${fmtInt(res.n_uncoded)} lines without a code on ${res.dim} are left out.`) : "");
 }
 function renderTimeCoding(res) {

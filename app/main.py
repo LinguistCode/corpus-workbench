@@ -233,6 +233,7 @@ class CompareReq(Q):
     group_subcorpora: list[str] | None = None
     min_size: int = Field(0, ge=0)
     n_boot: int = Field(2000, ge=0, le=20000)
+    cluster: str | None = "auto"  # unit of observation: auto | documents | an attribute
 
 
 class DivReq(BaseModel):
@@ -244,16 +245,18 @@ class DivReq(BaseModel):
     group_attr: str | None = None
     group_subcorpora: list[str] | None = None
     min_size: int = Field(0, ge=0)
+    cluster: str | None = "auto"
 
 
 class TimeReq(Q):
     time_attr: str | None = None
     granularity: str = "year"     # year | quarter | month (for a date attribute)
-    bin_size: int = Field(1, ge=1, le=50)
+    bin_size: int = Field(1, ge=1, le=100)
     band_attr: str | None = None
     frac: float = Field(0.5, gt=0.05, le=1)
     n_boot: int = Field(1000, ge=0, le=10000)
     min_size: int = Field(0, ge=0)
+    cluster: str | None = "auto"
 
 
 class UfaReq(TimeReq):
@@ -277,6 +280,11 @@ class SubcReq(BaseModel):
     ranges: dict[str, list[float | str | None]] = {}
 
 
+class SchemaReq(BaseModel):
+    corpus: str | None = None
+    schema_: dict = Field(alias="schema")
+
+
 class SplitReq(BaseModel):
     corpus: str | None = None
     attr: str
@@ -291,6 +299,19 @@ def corpora():
 @app.get("/api/info")
 def info(corpus: str | None = None):
     return registry.get(corpus).info()
+
+
+@app.get("/api/schema")
+def get_schema(corpus: str | None = None):
+    c = registry.get(corpus)
+    return {"schema": c.schema, "doc_attrs": c.info()["doc_attrs"]}
+
+
+@app.put("/api/schema")
+def put_schema(r: SchemaReq):
+    c = registry.get(r.corpus)
+    c.set_schema(r.schema_)
+    return {"schema": c.schema, "doc_attrs": c.info()["doc_attrs"]}
 
 
 @app.post("/api/kwic")
@@ -408,7 +429,7 @@ def compare(r: CompareReq):
     c = registry.get(r.corpus)
     t = time.time()
     res = c.compare(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.unit, r.group_attr, r.group_subcorpora,
-                    r.min_size, r.n_boot)
+                    r.min_size, r.n_boot, cluster=r.cluster)
     res["cql"] = r.cql()
     res["ms"] = round((time.time() - t) * 1000)
     return res
@@ -420,7 +441,8 @@ def diversity(r: DivReq):
     if r.attr not in c.attrs:
         raise ValueError(f"Unknown attribute {r.attr}")
     t = time.time()
-    res = c.lexical_diversity(r.subcorpus, r.attr, r.unit, r.window, r.group_attr, r.group_subcorpora, r.min_size)
+    res = c.lexical_diversity(r.subcorpus, r.attr, r.unit, r.window, r.group_attr, r.group_subcorpora, r.min_size,
+                              cluster=r.cluster)
     res["ms"] = round((time.time() - t) * 1000)
     return res
 
@@ -430,7 +452,7 @@ def over_time(r: TimeReq):
     c = registry.get(r.corpus)
     t = time.time()
     res = c.over_time(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.unit, r.time_attr, r.granularity,
-                      r.bin_size, r.band_attr, r.frac, r.n_boot, r.min_size)
+                      r.bin_size, r.band_attr, r.frac, r.n_boot, r.min_size, cluster=r.cluster)
     res["cql"] = r.cql()
     res["ms"] = round((time.time() - t) * 1000)
     return res
@@ -704,7 +726,7 @@ class AnalysisReq(BaseModel):
     by: str | None = None            # attr:<name> | dim:<id> | time attribute
     coder2: str | None = None
     granularity: str = "year"
-    bin_size: int = Field(1, ge=1, le=50)
+    bin_size: int = Field(1, ge=1, le=100)
     n_sim: int = Field(10000, ge=0, le=100000)
 
 

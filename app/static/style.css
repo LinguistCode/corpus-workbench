@@ -427,3 +427,8 @@ tr.excl td:first-child { text-decoration: none; }
 .posl { font-size: .75em; color: var(--outline); }
 .stat-line code, #cd-info code, #k-chips code { display: inline-block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .menu-form.sub { padding: 0; }
+
+/* metadata schema editor (Corpus info) */
+.md-wrap { overflow-x: auto; margin: 8px 0 10px; }
+#md-table td, #md-table th { white-space: nowrap; }
+#md-table select, #md-table input { font: inherit; }

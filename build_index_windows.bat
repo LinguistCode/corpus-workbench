@@ -19,16 +19,16 @@ set /p "CORPUS_IN=Folder containing your .txt files (you can drag it here): "
 if not defined CORPUS_IN goto :noinput
 set "CORPUS_IN=%CORPUS_IN:"=%"
 
-set /p "FOLDER_ATTR=Attribute names for the sub-folder levels, comma-separated [president,year]: "
-if not defined FOLDER_ATTR set "FOLDER_ATTR=president,year"
+set /p "FOLDER_ATTR=Attribute names for the sub-folder levels, comma-separated, e.g. author,work [folder]: "
+if not defined FOLDER_ATTR set "FOLDER_ATTR=folder"
 
 set /p "CORPUS_META=Metadata CSV (press Enter if none): "
 if not defined CORPUS_META goto :nometa
 set "CORPUS_META=%CORPUS_META:"=%"
 :nometa
 
-set /p "CORPUS_NAME=Corpus name (a new name creates a new corpus, an existing one replaces it) [US presidential speeches]: "
-if not defined CORPUS_NAME set "CORPUS_NAME=US presidential speeches"
+set /p "CORPUS_NAME=Corpus name (a new name creates a new corpus, an existing one replaces it) [My corpus]: "
+if not defined CORPUS_NAME set "CORPUS_NAME=My corpus"
 set "CORPUS_NAME=%CORPUS_NAME:"=%"
 
 echo.

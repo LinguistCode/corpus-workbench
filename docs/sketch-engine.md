@@ -36,8 +36,11 @@ spaCy remains the default of `build_corpus.py`.
 
 ```bash
 python import_vertical.py --input corpus.vert --data data --name "Presidents (SkE)" \
-    [--metadata metadata.csv] [--folder-attr president,year]
+    [--metadata metadata.csv] [--folder-attr president,year] [--doc-struct chapter] [--no-filename-dates]
 ```
+
+`--doc-struct` makes another structure than `<doc>` the document (e.g. chapters inside works);
+see [metadata.md](metadata.md) for this option, file-name dates and the metadata schema.
 
 ### 2.1 Format
 

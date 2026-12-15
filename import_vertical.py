@@ -10,6 +10,7 @@ modifications, French TreeTagger or FreeLing tags); `pos` holds Universal POS de
 
 Example:
   python import_vertical.py --input corpus.vert --data data --name "Presidents (SkE)"
+  python import_vertical.py --input novels.vert --data data --name "Novels" --doc-struct chapter
   python import_vertical.py --input exports/ --data data --name "Mon corpus" --metadata meta.csv
 """
 from __future__ import annotations
@@ -51,7 +52,12 @@ def parse_args(argv=None):
     p.add_argument("--metadata", type=Path, help="optional CSV with a `file` column (matched against the "
                                                   "document's filename or id attribute)")
     p.add_argument("--folder-attr", help="attribute names for the folder levels of each document's filename, "
-                                         "comma-separated (e.g. president,year)")
+                                         "comma-separated (e.g. author,work)")
+    p.add_argument("--doc-struct", help="structure that is the document, e.g. chapter (default: doc; a nested "
+                                        "archive_file wins). It inherits the attributes of the enclosing "
+                                        "structures.")
+    p.add_argument("--no-filename-dates", action="store_true",
+                   help="do not read dates or years in the documents' file names")
     p.add_argument("--unescape", action="store_true",
                    help="decode XML entities (&amp; &lt; ...) in tokens; Sketch Engine exports do not need it")
     p.add_argument("--no-inverted-index", action="store_true",
@@ -81,7 +87,8 @@ def main(argv=None):
 
     t0 = time.time()
     csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
-    reader = VerticalReader(columns, tagset, folder_attr=a.folder_attr, csv_meta=csv_meta, unescape=a.unescape)
+    reader = VerticalReader(columns, tagset, folder_attr=a.folder_attr, csv_meta=csv_meta, unescape=a.unescape,
+                            doc_struct=a.doc_struct, filename_dates=not a.no_filename_dates)
     b = reader.build(paths)
     if not b.n_tokens:
         sys.exit("No tokens found")
@@ -90,6 +97,8 @@ def main(argv=None):
         print(f"warning: {r.bad_lines:,} line(s) with missing columns or an empty word", file=sys.stderr)
     if r.lempos_unsplit:
         print(f"warning: {r.lempos_unsplit:,} lempos value(s) without a -x suffix, kept whole", file=sys.stderr)
+    if a.doc_struct and r.outside_struct:
+        print(f"warning: {r.outside_struct:,} document(s) made of tokens outside <{a.doc_struct}>", file=sys.stderr)
     for ex in r.examples:
         print(f"  {ex}", file=sys.stderr)
     if csv_meta:

@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import sampling, stats
+from . import schema as schema_mod
 from .cql import CQLError, Matcher, parse
 from .invindex import InvertedIndex
 
@@ -117,6 +118,7 @@ class Corpus:
         self._hits_cache = LRU(24)
         self._tokmask_cache = LRU(12)
         self._freq_cache = LRU(24)
+        self.schema = schema_mod.effective(self.docs, schema_mod.load_saved(self.data_dir))
         self._doc_attrs = self._analyse_doc_attrs()
         self.subc_path = self.data_dir / "subcorpora.json"
         self.subcorpora = self._load_subcorpora()
@@ -166,25 +168,83 @@ class Corpus:
         return self.unit_doc[unit]
 
     def _analyse_doc_attrs(self):
-        keys = []
-        for d in self.docs:
-            for k in d:
-                if k not in keys and k != "file":
-                    keys.append(k)
+        """One entry per document attribute, from the schema: type, label, values (when there are
+        at most MAX_CATEGORY_VALUES distinct ones), whether it can group documents, and for dates
+        their precision. `numeric` (all values are numbers) is kept for older clients."""
         out = []
-        for k in keys:
-            vals = [d.get(k) for d in self.docs]
-            present = [v for v in vals if v not in (None, "")]
+        for k, spec in self.schema["attributes"].items():
+            typ = spec["type"]
+            present = [v for v in (d.get(k) for d in self.docs) if v not in (None, "")]
             numeric = bool(present) and all(_num(v) is not None for v in present)
-            distinct = sorted(set(present), key=lambda v: (_num(v) if numeric else 0, str(v)))
-            out.append({"name": k, "numeric": numeric, "n_values": len(distinct),
-                        "values": distinct if len(distinct) <= 300 else None})
+            precision, n_valid = None, len(present)
+            if typ == "date":
+                parsed = [schema_mod.parse_date(v) for v in present]
+                ok = [x for x in parsed if x is not None]
+                n_valid = len(ok)
+                precs = {schema_mod.precision_of(x) for x in ok}
+                precision = next((p for p in schema_mod.PRECISIONS if p in precs), None)
+                def key(v):
+                    p = schema_mod.parse_date(v)
+                    return (0, p[0], p[1] or 0, p[2] or 0, "") if p else (1, 0, 0, 0, str(v))
+            elif typ == "number":
+                n_valid = sum(_num(v) is not None for v in present)
+                key = lambda v: (0, _num(v), "") if _num(v) is not None else (1, 0.0, str(v))
+            else:
+                key = lambda v: (_num(v) if numeric else 0, str(v))
+            distinct = sorted(set(present), key=key)
+            values = distinct if len(distinct) <= schema_mod.MAX_CATEGORY_VALUES else None
+            groupable = (values is not None and len(distinct) >= 1 and typ != "text"
+                         and not (typ == "date" and precision in ("month", "day")))
+            out.append({"name": k, "label": spec.get("label") or k, "type": typ, "numeric": numeric,
+                        "n_values": len(distinct), "values": values, "groupable": groupable,
+                        "precision": precision, "n_missing": self.n_docs - len(present),
+                        "n_invalid": len(present) - n_valid,
+                        **({"bin_origin": spec["bin_origin"]} if "bin_origin" in spec else {})})
         return out
+
+    def attr_meta(self, name):
+        return next((a for a in self._doc_attrs if a["name"] == name), None)
+
+    def default_group_attr(self):
+        """The schema's default grouping attribute, else the first category that can group
+        documents, else the first attribute that can."""
+        g = self.schema.get("default_group")
+        a = self.attr_meta(g) if g else None
+        if a and a["groupable"]:
+            return g
+        cand = [a for a in self._doc_attrs if a["groupable"]]
+        cat = [a for a in cand if a["type"] == "category"]
+        return (cat or cand or [{"name": None}])[0]["name"]
+
+    def attr_numbers(self, name):
+        """Per document: the attribute as a number (dates as fractional years), NaN when absent."""
+        a = self.attr_meta(name)
+        out = np.full(self.n_docs, np.nan)
+        if a is None or a["type"] not in ("date", "number"):
+            return out
+        for i, d in enumerate(self.docs):
+            v = d.get(name)
+            if a["type"] == "date":
+                p = schema_mod.parse_date(v)
+                if p is not None:
+                    out[i] = schema_mod.date_number(p)
+            else:
+                x = _num(v)
+                if x is not None:
+                    out[i] = x
+        return out
+
+    def set_schema(self, new):
+        """Validate and save the user's schema (schema.json), then apply it."""
+        with self.lock:
+            self.schema = schema_mod.save(self.data_dir, self.docs, new)
+            self._doc_attrs = self._analyse_doc_attrs()
+        return self.schema
 
     def info(self):
         sizes = {}
         for a in self._doc_attrs:
-            if a["values"] is None or a["name"] == "date":
+            if a["values"] is None or not a["groupable"]:
                 continue
             col = {}
             for d, ln in zip(self.docs, self.doc_len):
@@ -205,6 +265,9 @@ class Corpus:
             "sentences": int(self.meta.get("n_sentences", 0)),
             "attrs": self.attrs,
             "doc_attrs": self._doc_attrs,
+            "schema": self.schema,
+            "time_attrs": self.time_attrs(),
+            "default_group": self.default_group_attr(),
             "sizes": sizes,
             "built": self.meta.get("built"),
             "model": self.meta.get("model"),
@@ -1081,7 +1144,7 @@ class Corpus:
             summary["arf"] = float(arf[0])
         rows, gof = [], None
         if by == "doc_attr":
-            a = attr or (self._doc_attrs[0]["name"] if self._doc_attrs else None)
+            a = attr or self.default_group_attr() or (self._doc_attrs[0]["name"] if self._doc_attrs else None)
             if a is None:
                 raise ValueError("This corpus has no document metadata")
             numeric = next((x["numeric"] for x in self._doc_attrs if x["name"] == a), False)
@@ -1465,11 +1528,95 @@ class Corpus:
                 "basis": "texts"}
 
     # ------------------------------------------------------------------ group comparisons
+    # ------------------------------------------------------------------ units of observation
+    # Text-level statistics treat each unit as an independent observation. When documents are
+    # nested in larger units (chapters in works, works in authors: the schema's `levels`), the
+    # documents of one unit are not independent, and tests on documents understate the variance
+    # (pseudo-replication). The unit of observation is then the outermost level that is nested
+    # in the groups compared: its documents are pooled (hits and sizes summed) and the pooled
+    # units are tested; the bootstrap resamples units with replacement and keeps each unit's
+    # documents as they are, which is the strategy recommended for hierarchical data by Davison
+    # & Hinkley (1997: section 3.8) and Ren et al. (2010).
+    def _cluster_codes(self, attr):
+        """Integer code per document for the values of attr; a document without a value is a
+        unit of its own (negative code)."""
+        col = [d.get(attr) for d in self.docs]
+        index: dict[str, int] = {}
+        out = np.empty(self.n_docs, np.int64)
+        for i, v in enumerate(col):
+            if v in (None, ""):
+                out[i] = -1 - i
+            else:
+                out[i] = index.setdefault(str(v), len(index))
+        return out
+
+    @staticmethod
+    def _crossing(codes, masks):
+        """(number of units with documents in more than one group, number of distinct units)."""
+        groups_of: dict[int, set] = {}
+        for g, m in enumerate(masks):
+            for c in np.unique(codes[m]).tolist():
+                groups_of.setdefault(c, set()).add(g)
+        return sum(len(v) > 1 for v in groups_of.values()), len(groups_of)
+
+    def resolve_units(self, cluster, masks, group_attr=None):
+        """Unit of observation for text-level statistics over the document masks `masks`.
+        cluster: "auto" (default: the outermost schema level, other than the grouping
+        attribute, whose units each fall in a single group and that has more units than there
+        are groups), "documents" / None, or an attribute name (used even if crossed).
+        Returns (codes or None, description)."""
+        masks = [m for m in masks if m.any()]
+        if cluster in (None, "", "none", "documents", "document"):
+            return None, {"attr": None, "label": "documents", "mode": "documents", "crossed": 0}
+        if cluster == "auto":
+            crossing_levels = []
+            for lv in self.schema.get("levels") or []:
+                if lv == group_attr or self.attr_meta(lv) is None:
+                    continue
+                codes = self._cluster_codes(lv)
+                crossed, n_units = self._crossing(codes, masks)
+                if crossed == 0 and n_units > len(masks):
+                    return codes, {"attr": lv, "label": self.attr_meta(lv)["label"], "mode": "auto",
+                                   "crossed": 0}
+                # a level above the groups (each group inside one of its units) is no problem;
+                # one that cuts across the groups is
+                if crossed and any(len(np.unique(codes[m])) > 1 for m in masks):
+                    crossing_levels.append(self.attr_meta(lv)["label"])
+            note = None
+            if crossing_levels:
+                note = (f"{', '.join(crossing_levels)} cut(s) across these groups, so no level of the hierarchy "
+                        "can be the unit: documents are, and documents of the same unit are treated as "
+                        "independent.")
+            return None, {"attr": None, "label": "documents", "mode": "auto", "crossed": 0, "note": note}
+        meta = self.attr_meta(cluster)
+        if meta is None:
+            raise ValueError(f"Unknown attribute {cluster}")
+        codes = self._cluster_codes(cluster)
+        crossed, _ = self._crossing(codes, masks)
+        note = None
+        if crossed:
+            note = (f"{crossed} {meta['label']} value(s) have documents in more than one group: their "
+                    "documents are pooled within each group, and the groups are not independent samples.")
+        return codes, {"attr": cluster, "label": meta["label"], "mode": "chosen", "crossed": int(crossed),
+                       "note": note}
+
+    @staticmethod
+    def _pool_units(codes, idx, *cols):
+        """Sum each per-document column over the units of the documents idx (unchanged when
+        codes is None). Returns the pooled columns, in the order of the units' codes."""
+        if codes is None:
+            return cols
+        _, inv = np.unique(codes[idx], return_inverse=True)
+        inv = np.asarray(inv).ravel()
+        n = int(inv.max()) + 1 if len(inv) else 0
+        return tuple(np.bincount(inv, weights=np.asarray(c, float), minlength=n) for c in cols)
+
     def compare(self, cql, sid=None, default_attr="word", flt=None, unit="tokens", group_attr=None,
-                group_subcorpora=None, min_size=0, n_boot=2000, seed=12345):
+                group_subcorpora=None, min_size=0, n_boot=2000, seed=12345, cluster="auto"):
         """Compare the frequency of a query between groups of documents, at corpus level
-        (log-likelihood, Log Ratio with CI) and at text level (per-document relative frequencies:
-        Kruskal-Wallis, Mann-Whitney U, Welch's t, bootstrap over texts)."""
+        (log-likelihood, Log Ratio with CI) and at text level (relative frequencies per unit of
+        observation: Kruskal-Wallis, Mann-Whitney U, Welch's t, bootstrap over units). The unit
+        is the document, or a level of the hierarchy that contains documents (resolve_units)."""
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
         base = self.query_doc_mask(cql, sid, default_attr)
@@ -1483,8 +1630,8 @@ class Corpus:
             for g in group_subcorpora:
                 groups.append((self.subcorpus_name(g), self.doc_mask(g)))
         else:
-            attr = group_attr or next((a["name"] for a in self._doc_attrs if a["values"] and a["name"] != "date"), None)
-            meta = next((a for a in self._doc_attrs if a["name"] == attr), None)
+            attr = group_attr or self.default_group_attr()
+            meta = self.attr_meta(attr)
             if meta is None:
                 raise ValueError("Choose a metadata attribute to group documents by")
             vals = [str(v) for v in (meta["values"] or [])]
@@ -1501,19 +1648,26 @@ class Corpus:
 
         masks = [m & usable for _, m in groups]
         overlap = int((np.sum(masks, axis=0) > 1).sum())
+        codes, units = self.resolve_units(cluster, masks, None if group_subcorpora else attr)
         rng = np.random.default_rng(seed)
         G = []
         for (label, _), m in zip(groups, masks):
             idx = np.flatnonzero(m)
             h, z = hits_doc[idx], ud[idx]
-            rel = h / z * 1e6 if len(idx) else np.zeros(0)
             H, Z = int(h.sum()), int(z.sum())
+            hu, zu = self._pool_units(codes, idx, h, z)
+            rel = hu / zu * 1e6 if len(idx) else np.zeros(0)
             G.append({"label": label, "docs": int(len(idx)), "docs_with_hits": int((h > 0).sum()), "hits": H,
+                      "units": int(len(hu)), "units_with_hits": int((hu > 0).sum()),
                       "size": Z, "pm": H / Z * 1e6 if Z else 0.0, "rel": rel,
-                      "boot": stats.bootstrap_rel(h, z, n_boot, rng) * 1e6 if len(idx) and n_boot else None,
+                      "boot": stats.bootstrap_rel(hu, zu, n_boot, rng) * 1e6 if len(idx) and n_boot else None,
                       "desc": stats.describe(rel)})
         if sum(g["docs"] > 0 for g in G) < 2:
             raise ValueError("At least two groups with documents are needed")
+        # the percentile bootstrap over few units rejects too often (simulated in docs/metadata.md:
+        # 11% instead of 5% with 6 units per group, 8% with 12): flag it
+        units["min_units"] = int(min(g["units"] for g in G if g["docs"]))
+        units["few_units"] = bool(n_boot) and units["min_units"] < 20
 
         kw = stats.kruskal([g["rel"] for g in G if g["docs"]]) if len(G) > 2 else None
         pairs = []
@@ -1542,14 +1696,18 @@ class Corpus:
             out_groups.append({k: v for k, v in g.items() if k not in ("rel", "boot")})
         return {"groups": out_groups, "pairs": pairs, "kruskal": kw, "n_pairs": m, "excluded_small": excluded,
                 "min_size": int(min_size), "overlap_docs": overlap, "n_boot": int(n_boot), "unit": unit,
-                "total_hits": int(len(s))}
+                "total_hits": int(len(s)), "units": units}
 
     # ------------------------------------------------------------------ lexical diversity
     def lexical_diversity(self, sid=None, attr="lc", unit="words", window=500, group_attr=None,
-                          group_subcorpora=None, min_size=0, max_groups=40):
+                          group_subcorpora=None, min_size=0, max_groups=40, cluster="auto"):
         """Per document and per group: tokens, types, TTR, Dugast's Uber index and MATTR
         (Covington & McFall 2010; windows never cross documents). Text-level tests on the
-        per-document values: Kruskal-Wallis, pairwise Mann-Whitney U (Bonferroni)."""
+        per-unit values: Kruskal-Wallis, pairwise Mann-Whitney U (Bonferroni). The unit is the
+        document, or a level of the hierarchy (resolve_units): a unit's MATTR is then the mean
+        type count over all the windows of its documents divided by W (the windows of longer
+        documents weigh more, as in the group values), and its Uber index the mean of its
+        documents' indices."""
         if unit not in self.unit_masks:
             raise ValueError(f"Unknown counting unit {unit}")
         W = int(window)
@@ -1600,41 +1758,64 @@ class Corpus:
         usable = base & (n_d >= max(1, int(min_size)))
         excluded = int((base & ~usable).sum())
 
+        codes = None
+        units = {"attr": None, "label": "documents", "mode": "documents", "crossed": 0}
+
+        def unit_values(idx):
+            """Per unit of observation: MATTR (documents of at least W tokens) and Uber index."""
+            if codes is None:
+                mat, ub = mattr_d[idx], uber_d[idx]
+                return mat[~np.isnan(mat)], ub[~np.isnan(ub)]
+            li = idx[long[idx]]
+            sw, nw_ = self._pool_units(codes, li, sum_d[li], nwin[li])
+            mat = sw / (nw_ * W) if len(li) else np.zeros(0)
+            ui = idx[~np.isnan(uber_d[idx])]
+            su, cnt = self._pool_units(codes, ui, uber_d[ui], np.ones(len(ui)))
+            ub = su / cnt if len(ui) else np.zeros(0)
+            return mat, ub
+
         def summarise(label, m):
             idx = np.flatnonzero(m)
             n = int(n_d[idx].sum())
             tm = m[docs]
             v = int(np.count_nonzero(np.bincount(ids[tm], minlength=V))) if n else 0
             nw = int(nwin[idx].sum())
-            mat = mattr_d[idx]
-            mat = mat[~np.isnan(mat)]
-            ub = uber_d[idx]
-            ub = ub[~np.isnan(ub)]
+            mat, ub = unit_values(idx)
             return {"label": label, "docs": int(len(idx)), "docs_mattr": int(len(mat)), "tokens": n, "types": v,
                     "ttr": v / n if n else None, "uber": float(stats.uber(n, v)) if n and v < n else None,
                     "mattr": float(sum_d[idx].sum() / (nw * W)) if nw else None,
+                    "units_mattr": int(len(mat)), "units_uber": int(len(ub)),
                     "desc_mattr": stats.describe(mat), "desc_uber": stats.describe(ub),
                     "_mattr": mat, "_uber": ub}
 
-        overall = summarise("All", usable)
         groups, tests, trend = [], {}, None
         grouped = bool(group_attr or group_subcorpora)
         if grouped:
-            G = [summarise(l, m) for l, m in self._doc_groups(usable, group_attr, group_subcorpora, max_groups)]
+            dg = self._doc_groups(usable, group_attr, group_subcorpora, max_groups)
+            codes, units = self.resolve_units(cluster, [m for _, m in dg], None if group_subcorpora else group_attr)
+        overall = summarise("All", usable)
+        if grouped:
+            G = [summarise(l, m) for l, m in dg]
             groups = G
             for metric in ("mattr", "uber"):
                 vals = [(g["label"], g["_" + metric]) for g in G if len(g["_" + metric])]
                 tests[metric] = {"kruskal": stats.kruskal([v for _, v in vals]) if len(vals) > 2 else None,
                                  "pairs": stats.pairwise_mw(vals) if len(vals) <= 8 else []}
-            meta = next((a for a in self._doc_attrs if a["name"] == group_attr), None)
-            if meta and meta.get("numeric"):
+            meta = self.attr_meta(group_attr) if group_attr else None
+            if meta and meta["type"] in ("date", "number"):
                 idx = np.flatnonzero(usable & long)
-                x = np.array([_num(self.docs[i].get(group_attr)) for i in idx], dtype=float)
-                ok = ~np.isnan(x)
-                trend = {"attr": group_attr, "mattr": stats.spearman(x[ok], mattr_d[idx][ok])}
+                xs = self.attr_numbers(group_attr)[idx]
+                idx = idx[~np.isnan(xs)]
+                if codes is None:
+                    x, y = self.attr_numbers(group_attr)[idx], mattr_d[idx]
+                else:     # per unit: mean time of its documents, pooled MATTR
+                    sx, cnt, sw, nw_ = self._pool_units(codes, idx, self.attr_numbers(group_attr)[idx],
+                                                        np.ones(len(idx)), sum_d[idx], nwin[idx])
+                    x, y = sx / cnt, sw / (nw_ * W)
+                trend = {"attr": group_attr, "mattr": stats.spearman(x, y)}
         label_of = {}
         if grouped:
-            for l, m in self._doc_groups(usable, group_attr, group_subcorpora, max_groups):
+            for l, m in dg:
                 for i in np.flatnonzero(m):
                     label_of.setdefault(int(i), l)
         rows = []
@@ -1647,46 +1828,72 @@ class Corpus:
         strip = lambda g: {k: v for k, v in g.items() if not k.startswith("_")}
         return {"overall": strip(overall), "groups": [strip(g) for g in groups], "tests": tests, "trend": trend,
                 "docs": rows, "window": W, "attr": attr, "unit": unit, "excluded_small": excluded,
-                "min_size": int(min_size), "short_docs": int((usable & ~long).sum())}
+                "min_size": int(min_size), "short_docs": int((usable & ~long).sum()), "units": units}
 
     # ------------------------------------------------------------------ change over time
     def time_attrs(self):
-        out = [a["name"] for a in self._doc_attrs if a["numeric"]]
-        if any(a["name"] == "date" for a in self._doc_attrs):
-            out = ["date"] + out
+        """Attributes that can serve as a time axis: dates (most precise first), then numbers.
+        The schema's default_time comes first."""
+        rank = {"day": 0, "month": 1, "year": 2}
+        dates = sorted((a for a in self._doc_attrs if a["type"] == "date" and a["precision"]),
+                       key=lambda a: rank[a["precision"]])
+        nums = [a for a in self._doc_attrs if a["type"] == "number" and a["n_missing"] + a["n_invalid"] < self.n_docs]
+        out = [a["name"] for a in dates + nums]
+        d = self.schema.get("default_time")
+        if d in out:
+            out.remove(d)
+            out.insert(0, d)
         return out
 
     def _periods(self, attr, granularity="year", bin_size=1):
-        """Per document: (sort key, label, exact time as a number) or None."""
+        """Per document: (sort key, label, exact time as a number) or None (no valid value).
+        Bins of `bin_size` years (dates) or units (numbers) start at origin + k * bin_size, where
+        origin is the attribute's bin_origin in the schema (default 0: 1850-1859 for decades)."""
+        a = self.attr_meta(attr)
+        if a is None:
+            raise ValueError(f"Unknown attribute {attr}")
+        if a["type"] not in ("date", "number"):
+            raise ValueError(f"{a['label']} is not a date or a number: it cannot be used as time")
+        b = max(1, int(bin_size))
+        origin = float(a.get("bin_origin", 0))
+        start = lambda v: origin + np.floor((v - origin) / b) * b
         res = [None] * self.n_docs
-        if attr == "date":
+        if a["type"] == "date":
+            if granularity not in ("year", "quarter", "month"):
+                raise ValueError(f"Unknown granularity {granularity}")
+            if granularity != "year" and a["precision"] == "year":
+                raise ValueError(f"{a['label']} has documents dated by year only: "
+                                 f"choose years, not {granularity}s")
             for i, d in enumerate(self.docs):
-                m = re.match(r"(\d{4})-(\d{2})(?:-(\d{2}))?", str(d.get("date", "")))
-                if not m:
+                p = schema_mod.parse_date(d.get(attr))
+                if p is None:
                     continue
-                y, mo = int(m.group(1)), int(m.group(2))
-                day = int(m.group(3) or 15)
-                t = y + (mo - 1) / 12 + (day - 1) / 365
+                y, mo = p[0], p[1]
+                t = schema_mod.date_number(p)
                 if granularity == "month":
                     res[i] = (y + (mo - 1) / 12, f"{y}-{mo:02d}", t)
                 elif granularity == "quarter":
                     q = (mo - 1) // 3 + 1
                     res[i] = (y + (q - 1) / 4, f"{y}-Q{q}", t)
                 else:
-                    k = y - (y - 1) % max(1, bin_size) if bin_size > 1 else y
-                    res[i] = (k, str(k) if bin_size <= 1 else f"{k}–{k + bin_size - 1}", t)
+                    k = int(start(y))
+                    res[i] = (k, str(k) if b == 1 else f"{k}–{k + b - 1}", t)
             return res
         vals = [_num(d.get(attr)) for d in self.docs]
         present = [v for v in vals if v is not None]
         if not present:
-            raise ValueError(f"{attr} has no numeric values")
-        lo = min(present)
-        b = max(1, int(bin_size))
+            raise ValueError(f"{a['label']} has no numeric values")
+        integers = all(float(v).is_integer() for v in present) and float(origin).is_integer()
         for i, v in enumerate(vals):
             if v is None:
                 continue
-            k = lo + ((v - lo) // b) * b
-            lab = f"{k:g}" if b == 1 else f"{k:g}–{k + b - 1:g}"
+            k = float(start(v))
+            if b == 1 and integers:
+                lab = f"{k:g}"
+            elif integers:
+                lab = f"{k:g}–{k + b - 1:g}"
+            else:
+                lab = f"[{k:g}, {k + b:g})"
             res[i] = (k, lab, v)
         return res
 
@@ -1701,7 +1908,13 @@ class Corpus:
         return per, [(k[0], k[1], np.asarray(v, dtype=np.int64)) for k, v in ordered]
 
     def over_time(self, cql, sid=None, default_attr="word", flt=None, unit="tokens", time_attr=None,
-                  granularity="year", bin_size=1, band_attr=None, frac=0.5, n_boot=1000, min_size=0, seed=7):
+                  granularity="year", bin_size=1, band_attr=None, frac=0.5, n_boot=1000, min_size=0, seed=7,
+                  cluster="auto"):
+        """Frequency per period with bootstrap 95% CIs (units of observation resampled within
+        each period), LOWESS fit, peaks/troughs, Mann-Kendall trend over periods, and Spearman's
+        rho between the time and the relative frequency of each unit (resolve_units: documents,
+        or a level of the hierarchy whose units fall in single periods; a unit's time is the mean
+        time of its documents)."""
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
         ta = self.time_attrs()
@@ -1715,15 +1928,26 @@ class Corpus:
         per, groups = self._period_groups(dm, time_attr, granularity, bin_size)
         if len(groups) < 2:
             raise ValueError("Fewer than two time periods in this selection")
+        pmasks = []
+        for _, _, idx in groups:
+            m = np.zeros(self.n_docs, bool)
+            m[idx] = True
+            pmasks.append(m)
+        codes, units = self.resolve_units(cluster, pmasks, time_attr)
         rng = np.random.default_rng(seed)
         rows = []
+        tu, ru = [], []
         for key, label, idx in groups:
             h, z = hits_doc[idx], ud[idx]
             H, Z = int(h.sum()), int(z.sum())
+            t = np.array([per[i][2] for i in idx], float)
+            hu, zu, st, cnt = self._pool_units(codes, idx, h, z, t, np.ones(len(idx)))
+            tu.append(st / cnt)
+            ru.append(hu / zu * 1e6)
             row = {"key": float(key), "label": label, "docs": int(len(idx)), "docs_with_hits": int((h > 0).sum()),
-                   "hits": H, "size": Z, "pm": H / Z * 1e6 if Z else 0.0}
-            if n_boot and len(idx) > 1:
-                bs = stats.bootstrap_rel(h, z, n_boot, rng) * 1e6
+                   "units": int(len(hu)), "hits": H, "size": Z, "pm": H / Z * 1e6 if Z else 0.0}
+            if n_boot and len(hu) > 1:
+                bs = stats.bootstrap_rel(hu, zu, n_boot, rng) * 1e6
                 row["ci_lo"], row["ci_hi"] = (float(v) for v in np.percentile(bs, [2.5, 97.5]))
             else:
                 row["ci_lo"] = row["ci_hi"] = None
@@ -1741,18 +1965,17 @@ class Corpus:
         for r, f in zip(rows, fit):
             r["lowess"] = float(f)
             r["status"] = ""
-            if r["ci_lo"] is not None and r["docs"] >= 5:   # bootstrap CIs need enough documents
+            if r["ci_lo"] is not None and r["units"] >= 5:   # bootstrap CIs need enough units
                 if r["ci_lo"] > f:
                     r["status"] = "peak"
                 elif r["ci_hi"] < f:
                     r["status"] = "trough"
-        # text level: time of each document vs its relative frequency
-        docs = [i for _, _, idx in groups for i in idx]
-        tdoc = np.array([per[i][2] for i in docs], float)
-        rdoc = hits_doc[docs] / ud[docs] * 1e6
+        # text level: time of each unit vs its relative frequency
+        tdoc, rdoc = np.concatenate(tu), np.concatenate(ru)
         return {"time_attr": time_attr, "time_attrs": ta, "granularity": granularity, "bin_size": bin_size,
                 "rows": rows, "trend": stats.trend(x, y), "spearman_docs": stats.spearman(tdoc, rdoc),
-                "total_hits": int(len(s)), "unit": unit, "frac": frac, "n_boot": int(n_boot)}
+                "total_hits": int(len(s)), "unit": unit, "frac": frac, "n_boot": int(n_boot), "units": units,
+                "excluded_no_time": int((dm & np.array([p is None for p in per])).sum())}
 
     def fluctuation(self, cql, sid=None, default_attr="word", flt=None, time_attr=None, granularity="year",
                     bin_size=1, attr="lemma", left=5, right=5, within_s=True, exclude_punct=True, stat="logdice",
@@ -1914,8 +2137,8 @@ class Corpus:
             for g in group_subcorpora:
                 groups.append((self.subcorpus_name(g), self.doc_mask(g) & base))
         else:
-            attr = group_attr or next((a["name"] for a in self._doc_attrs if a["values"] and a["name"] != "date"), None)
-            meta = next((a for a in self._doc_attrs if a["name"] == attr), None)
+            attr = group_attr or self.default_group_attr()
+            meta = self.attr_meta(attr)
             if meta is None:
                 raise ValueError("Choose a metadata attribute to group documents by")
             vals = [str(v) for v in (meta["values"] or [])]
