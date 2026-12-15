@@ -145,6 +145,39 @@ const UNIT_LABEL = { tokens: "tokens", words: "words", nopunctnum: "words (no nu
 const unit = () => $("#unit").value || "tokens";
 const unitLabel = (u = unit()) => UNIT_LABEL[u] || u;
 
+// Relative frequencies. The server always returns them per million (keys pm, pmw_*, mean, median…,
+// and every test and score is computed from counts or from these per-million values). The base chosen
+// in the top bar (a preference of this browser, not of the corpus) only rescales what is displayed
+// and exported: f / N × base = (f / N × 10^6) / (10^6 / base). Dividing by the exact integer
+// 10^6 / base (1, 10 or 100) gives the correctly rounded quotient. Statistics that are ratios or
+// ranks (G², Log Ratio, %DIFF, p-values, ρ, τ, U, r, d, DP…) do not depend on the base; slopes,
+// means, medians, SDs, LOWESS values and bootstrap intervals of relative frequencies scale with it.
+// Simple maths (Kilgarriff 2009) is the exception: its constant N is added to per-million
+// frequencies, so it stays computed per million whatever the display base.
+const RF_BASES = {
+  1000000: { long: "per million", short: "pm", tag: "pm" },
+  100000: { long: "per 100,000", short: "per 100k", tag: "per100k" },
+  10000: { long: "per 10,000", short: "per 10k", tag: "per10k" },
+};
+const rfValid = b => Object.prototype.hasOwnProperty.call(RF_BASES, String(b));
+const rfBase = () => { const b = +($("#rf-base")?.value); return rfValid(b) ? b : 1000000; };
+const rfDiv = () => 1000000 / rfBase();                  // 1, 10 or 100
+const rf = x => (typeof x === "number" ? x / rfDiv() : x);  // null / undefined pass through
+const rfDec = (d = 2) => d + Math.round(Math.log10(rfDiv()));  // same absolute resolution as per million
+const fmtRf = (x, d = 2) => fmtNum(rf(x), rfDec(d));
+const rfLong = () => RF_BASES[rfBase()].long;
+const rfShort = () => RF_BASES[rfBase()].short;
+const rfTag = () => RF_BASES[rfBase()].tag;
+// decimals for an axis tick of size `tick` (1, 2, 2.5 or 5 × 10^k)
+const tickDec = tick => Math.max(0, Math.min(8, Math.ceil(-Math.log10(tick) - 1e-9) + (Math.abs(tick / Math.pow(10, Math.floor(Math.log10(tick) + 1e-9)) - 2.5) < 1e-9 ? 1 : 0)));
+// a table column of relative frequencies: label states the base, display and CSV are rescaled,
+// sorting uses the per-million value (same order)
+const rfCol = (key, label, d = 2, o = {}) => {
+  const get = o.get || (r => r[key]);
+  return { key, num: true, ...o, label, sortVal: r => get(r) ?? -Infinity,
+    fmt: o.fmt || (r => fmtRf(get(r), d)), csv: r => rf(get(r)) };
+};
+
 // ------------------------------------------------------------------ document metadata (corpus schema)
 // Labels, types, default attributes and the hierarchy of documents come from the corpus's
 // schema (Corpus info → Metadata), so nothing here assumes particular attribute names.
@@ -416,7 +449,7 @@ function renderKwic(res) {
     v.sort === "random" ? "shuffled" : `${v.sort.replace(/left(\d)/, "$1L").replace(/right(\d)/, "$1R")} by ${v.sortAttr}`,
     el("button", { title: "Corpus order", onclick: () => { S.view.sort = "none"; runKwic(1); } }, "×")));
   $("#k-hits").replaceChildren(res.sample ? el("div", {}, el("b", {}, fmtInt(res.total)), ` lines sampled from ${fmtInt(res.all_hits)} hits`) : el("div", {}, el("b", {}, fmtInt(res.total)), " hits"),
-    el("div", {}, `${fmtNum(res.pm, 2)} per million ${unitLabel()} · ${fmtInt(res.sample ? res.all_docs : res.docs_with_hits)} documents${res.sample ? ` (sample: ${fmtInt(res.docs_with_hits)})` : ""} · ${res.ms} ms`));
+    el("div", {}, `${fmtRf(res.pm, 2)} ${rfLong()} ${unitLabel()} · ${fmtInt(res.sample ? res.all_docs : res.docs_with_hits)} documents${res.sample ? ` (sample: ${fmtInt(res.docs_with_hits)})` : ""} · ${res.ms} ms`));
   $$("#view-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === v.view));
   $("#show-attr").value = v.show; $("#ctx").value = v.ctx; $("#page-size").value = String(v.pageSize);
 
@@ -528,8 +561,9 @@ async function runFreq() {
   } catch (e) { showError(e.message); }
 }
 function renderFreq(res, by, attr) {
+  S.freqRes = [res, by, attr];
   const sm = res.summary;
-  $("#fr-summary").replaceChildren(el("b", {}, fmtInt(sm.total)), " hits · ", el("b", {}, fmtNum(sm.pm, 2)), ` per million ${unitLabel()} · ${subcName()} (${fmtInt(sm.size)} ${unitLabel()})`);
+  $("#fr-summary").replaceChildren(el("b", {}, fmtInt(sm.total)), " hits · ", el("b", {}, fmtRf(sm.pm, 2)), ` ${rfLong()} ${unitLabel()} · ${subcName()} (${fmtInt(sm.size)} ${unitLabel()})`);
   const cards = $("#fr-stats");
   cards.replaceChildren();
   const card = (k, v, title, warn) => cards.append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
@@ -549,7 +583,8 @@ function renderFreq(res, by, attr) {
   }
   const maxPm = Math.max(1e-9, ...res.rows.map(r => r.pm || 0));
   const maxPct = Math.max(1e-9, ...res.rows.map(r => r.pct || 0));
-  const bar = (v, max) => el("span", {}, el("span", { class: "bar", style: `width:${Math.round(90 * v / max)}px` }), " ", fmtNum(v, 2));
+  const bar = (v, max, f = fmtNum) => el("span", {}, el("span", { class: "bar", style: `width:${Math.round(90 * v / max)}px` }), " ", f(v, 2));
+  const rfBar = rfCol("pm", `Rel. freq (${rfShort()})`, 2, { fmt: r => bar(r.pm, maxPm, fmtRf) });
   const cql = res.cql;
   const sub = $("#subc").value || null;
   const keepFilter = S.filter;
@@ -559,7 +594,7 @@ function renderFreq(res, by, attr) {
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, attr, r.value === "(none)" ? "" : r.value), sub, keepFilter)) },
       { key: "value", label: attr },
       { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
-      { key: "pm", label: "Rel. freq (pm)", num: true, fmt: r => bar(r.pm, maxPm) },
+      rfBar,
       { key: "size", label: cap(unitLabel()), num: true, fmt: r => fmtInt(r.size) },
       { key: "docs_with_hits", label: "Docs with hits", num: true, fmt: r => `${fmtInt(r.docs_with_hits)} / ${fmtInt(r.docs)}` },
       { key: "expected", label: "Expected", num: true, fmt: r => fmtNum(r.expected, 1) },
@@ -572,7 +607,7 @@ function renderFreq(res, by, attr) {
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, "file", r.value), sub, keepFilter)) },
       { key: "value", label: "Document" }, ...extra,
       { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
-      { key: "pm", label: "Rel. freq (pm)", num: true, fmt: r => bar(r.pm, maxPm) },
+      rfBar,
       { key: "size", label: cap(unitLabel()), num: true, fmt: r => fmtInt(r.size) },
     ];
   } else {
@@ -974,7 +1009,7 @@ function boxPlot(groups, o = {}) {
   const H = top + groups.length * rowH + 52;
   const pooled = o.pooled || (g => g.pm);
   const descOf = o.desc || (g => g.desc);
-  const fmtTick = o.fmt || (v => fmtInt(Math.round(v) || 0));
+  const fmtTick = o.fmt || ((v, t) => fmtNum(v, tickDec(t)));
   const hi = Math.max(1e-9, ...groups.map(g => descOf(g) ? Math.max(descOf(g).whisker_hi, pooled(g) ?? 0, descOf(g).mean) : 0));
   let min = 0;
   if (o.zoom) {
@@ -1013,11 +1048,14 @@ function boxPlot(groups, o = {}) {
     const p = x(g.pm);
     add("path", { d: `M${p} ${cy - 21} L${p + 5} ${cy - 14} L${p - 5} ${cy - 14} Z`, fill: "var(--primary)" });
   });
-  add("text", { x: (padL + W - padR) / 2, y: H - 4, "text-anchor": "middle" }, o.axis || `per million ${unitLabel()}, per document`);
+  add("text", { x: (padL + W - padR) / 2, y: H - 4, "text-anchor": "middle" }, o.axis || `${rfLong()} ${unitLabel()}, per document`);
   return svg;
 }
 function renderCmp(res) {
   const ul = unitLabel(res.unit);
+  // the box plot and the group table show the relative frequencies in the chosen base
+  const rfDesc = d => d && Object.fromEntries(Object.entries(d).map(([k, v]) => [k, ["n", "outliers"].includes(k) ? v : rf(v)]));
+  const groups = res.groups.map(g => ({ ...g, pm: rf(g.pm), desc: rfDesc(g.desc) }));
   $("#cmp-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), ` hits for `, el("code", {}, res.cql), ` · ${subcName()} · ${res.groups.length} groups, ${res.n_pairs} pairs (Bonferroni ×${res.n_pairs}) · ${res.ms} ms`,
     res.excluded_small ? ` · ${fmtInt(res.excluded_small)} documents under ${fmtInt(res.min_size)} ${ul} left out` : "");
   const cards = $("#cmp-stats");
@@ -1030,7 +1068,7 @@ function renderCmp(res) {
   if (res.overlap_docs) card("Warning", `${fmtInt(res.overlap_docs)} documents are in more than one group: the tests assume independent groups`, "", true);
   $("#cmp-plot-card").hidden = false;
   $("#cmp-plot-title").textContent = `Relative frequency per ${un}`;
-  $("#cmp-plot").replaceChildren(boxPlot(res.groups, { axis: `per million ${ul}, per ${un}` }));
+  $("#cmp-plot").replaceChildren(boxPlot(groups, { axis: `${rfLong()} ${ul}, per ${un}` }));
   renderTable("cmp-groups", [
     { key: "label", label: "Group" },
     { key: "docs", label: "Documents", num: true, fmt: r => fmtInt(r.docs) },
@@ -1039,11 +1077,11 @@ function renderCmp(res) {
       { key: "units_with_hits", label: "With hits", num: true, fmt: r => `${fmtInt(r.units_with_hits)} (${fmtNum(100 * r.units_with_hits / Math.max(1, r.units), 0)}%)` }] : []),
     { key: "hits", label: "Hits", num: true, fmt: r => fmtInt(r.hits) },
     { key: "size", label: cap(ul), num: true, fmt: r => fmtInt(r.size) },
-    { key: "pm", label: "pm (pooled)", num: true, fmt: r => fmtNum(r.pm, 2), title: "Corpus-level: all hits of the group / its size" },
-    { key: "mean", label: `Mean pm / ${un}`, num: true, sortVal: r => r.desc?.mean ?? 0, fmt: r => fmtNum(r.desc?.mean, 2), csv: r => r.desc?.mean },
-    { key: "median", label: `Median pm / ${un}`, num: true, sortVal: r => r.desc?.median ?? 0, fmt: r => fmtNum(r.desc?.median, 2), csv: r => r.desc?.median },
-    { key: "sd", label: "SD", num: true, sortVal: r => r.desc?.sd ?? 0, fmt: r => fmtNum(r.desc?.sd, 2), csv: r => r.desc?.sd },
-  ], res.groups);
+    { key: "pm", label: `${rfShort()} (pooled)`, num: true, fmt: r => fmtNum(r.pm, rfDec(2)), title: "Corpus-level: all hits of the group / its size" },
+    { key: "mean", label: `Mean ${rfShort()} / ${un}`, num: true, sortVal: r => r.desc?.mean ?? 0, fmt: r => fmtNum(r.desc?.mean, rfDec(2)), csv: r => r.desc?.mean },
+    { key: "median", label: `Median ${rfShort()} / ${un}`, num: true, sortVal: r => r.desc?.median ?? 0, fmt: r => fmtNum(r.desc?.median, rfDec(2)), csv: r => r.desc?.median },
+    { key: "sd", label: `SD (${rfShort()})`, num: true, sortVal: r => r.desc?.sd ?? 0, fmt: r => fmtNum(r.desc?.sd, rfDec(2)), csv: r => r.desc?.sd },
+  ], groups);
 
   const t = $("#cmp-pairs");
   const boot = res.n_boot > 0;
@@ -1054,23 +1092,23 @@ function renderCmp(res) {
     el("thead", {},
       el("tr", {}, el("th", { colspan: 3 }, ""), el("th", { colspan: 3, class: "grp sep" }, "Token level (all hits pooled)"),
         el("th", { colspan: boot ? 9 : 6, class: "grp sep" }, `Text level (frequency per ${un})`)),
-      el("tr", {}, el("th", {}, "Pair"), el("th", { class: "num" }, "pm A"), el("th", { class: "num" }, "pm B"),
+      el("tr", {}, el("th", {}, "Pair"), el("th", { class: "num" }, `${rfShort()} A`), el("th", { class: "num" }, `${rfShort()} B`),
         el("th", { class: "num sep", title: "Log-likelihood, signed (+ = more frequent in A)" }, "LL"), el("th", { class: "num" }, "p (Bonf.)"),
         el("th", { class: "num", title: "log2 of the ratio of relative frequencies, 95% CI (Poisson approximation)" }, "Log Ratio [95% CI]"),
         el("th", { class: "num sep", title: `Mann-Whitney U on the frequencies per ${un}` }, "U"), el("th", { class: "num" }, "p (Bonf.)"),
         el("th", { class: "num", title: "Rank-biserial correlation (+ = A tends higher)" }, "r"),
         el("th", { class: "num", title: `Welch's t-test on the frequencies per ${un}` }, "Welch p (Bonf.)"),
         el("th", { class: "num", title: `Cohen's d on the frequencies per ${un}` }, "d"),
-        el("th", { class: "num", title: `Difference of the mean frequency per ${un}` }, "Δ mean"),
+        el("th", { class: "num", title: `Difference of the mean frequency per ${un} (${rfLong()} ${ul})` }, `Δ mean (${rfShort()})`),
         boot ? el("th", { class: "num", title: `Bootstrap over ${unitsName(res.units).toLowerCase()} (resampled with replacement within each group): 95% CI of the log2 ratio of pooled frequencies` }, "Bootstrap log2 CI") : null,
         boot ? el("th", { class: "num", title: `Bootstrap test of Lijffijt et al. (2016) on the pooled frequencies` }, "Boot. p (Bonf.)") : null,
         boot ? el("th", { class: "num", title: `Permutation test: the ${unitsName(res.units).toLowerCase()} are relabelled between the two groups (all relabellings when there are at most ${fmtInt(res.n_boot)}, otherwise ${fmtInt(res.n_boot)} random ones); statistic: difference of pooled frequencies divided by its standard error (Janssen 1997; Chung & Romano 2013). Exact level when units are exchangeable under H0.` }, "Perm. p (Bonf.)") : null)),
     el("tbody", {}, res.pairs.map(r => el("tr", {},
       el("td", {}, el("b", {}, r.a), " vs ", el("b", {}, r.b)),
-      el("td", { class: "num" }, fmtNum(r.pm_a, 1)), el("td", { class: "num" }, fmtNum(r.pm_b, 1)),
+      el("td", { class: "num" }, fmtRf(r.pm_a, 1)), el("td", { class: "num" }, fmtRf(r.pm_b, 1)),
       el("td", { class: "num sep" }, fmtNum(r.ll, 2)), pcell(r.ll_p_adj), el("td", { class: "num" }, ci(r.lr, r.lr_lo, r.lr_hi)),
       el("td", { class: "num sep" }, fmtNum(r.mw_u, 0)), pcell(r.mw_p_adj), el("td", { class: "num" }, fmtNum(r.r_rb, 2)),
-      pcell(r.welch_p_adj), el("td", { class: "num" }, fmtNum(r.cohen_d, 2)), el("td", { class: "num" }, fmtNum(r.mean_a - r.mean_b, 1)),
+      pcell(r.welch_p_adj), el("td", { class: "num" }, fmtNum(r.cohen_d, 2)), el("td", { class: "num" }, fmtRf(r.mean_a - r.mean_b, 1)),
       boot ? el("td", { class: "num" }, `[${fmtNum(r.boot_lr_lo ?? -Infinity, 2)}, ${fmtNum(r.boot_lr_hi ?? Infinity, 2)}]`) : null,
       boot ? pcell(r.boot_p_adj) : null,
       boot ? pcell(r.perm_p_adj) : null))));
@@ -1092,9 +1130,11 @@ function exportCmp() {
   const r = S.cmpRes;
   if (!r) return;
   const cols = ["a", "b", "pm_a", "pm_b", "ll", "ll_p", "ll_p_adj", "lr", "lr_lo", "lr_hi", "mw_u", "mw_p", "mw_p_adj", "r_rb", "welch_t", "welch_p", "welch_p_adj", "cohen_d", "mean_a", "mean_b", "median_a", "median_b", "boot_lr_lo", "boot_lr_hi", "boot_p", "boot_p_adj", "perm_p", "perm_p_adj", "perm_exact", "perm_n"];
-  const csv = [cols.join(","), ...r.pairs.map(p => cols.map(c => p[c] ?? "").join(","))].join("\n");
+  // relative frequencies (per million in the response) in the chosen base, named after it
+  const RF = { pm_a: `${rfTag()}_a`, pm_b: `${rfTag()}_b`, mean_a: `mean_${rfTag()}_a`, mean_b: `mean_${rfTag()}_b`, median_a: `median_${rfTag()}_a`, median_b: `median_${rfTag()}_b` };
+  const csv = [cols.map(c => RF[c] || c).join(","), ...r.pairs.map(p => cols.map(c => (RF[c] ? rf(p[c]) : p[c]) ?? "").join(","))].join("\n");
   const g = csvOf(S.tables["cmp-groups"].cols, S.tables["cmp-groups"].rows);
-  download(new Blob([`# query: ${r.cql}\n# groups\n${g}\n\n# pairs (Bonferroni over ${r.n_pairs})\n${csv}\n`], { type: "text/csv" }), "compare_groups.csv");
+  download(new Blob([`# query: ${r.cql}\n# relative frequencies ${rfLong()} ${unitLabel(r.unit)}\n# groups\n${g}\n\n# pairs (Bonferroni over ${r.n_pairs})\n${csv}\n`], { type: "text/csv" }), "compare_groups.csv");
 }
 
 // ------------------------------------------------------------------ lexical diversity
@@ -1290,7 +1330,7 @@ function timeChart(rows, { yKey = "pm", lo = "ci_lo", hi = "ci_hi", fit = "lowes
   const tick = [1, 2, 2.5, 5, 10].map(m => m * mag).find(t => t >= raw) || raw;
   for (let v = 0; v <= top; v += tick) {
     svgEl(svg, "line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--outline-variant)", "stroke-width": .6 });
-    svgEl(svg, "text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v >= 1000 ? fmtInt(Math.round(v)) : (v === 0 ? "0" : fmtNum(v, v < 1 ? 2 : 0)));
+    svgEl(svg, "text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v === 0 ? "0" : fmtNum(v, tickDec(tick)));
   }
   svgEl(svg, "text", { x: 16, y: (T + H - B) / 2, transform: `rotate(-90 16 ${(T + H - B) / 2})`, "text-anchor": "middle" }, yLabel);
   // x labels
@@ -1324,7 +1364,11 @@ function timeChart(rows, { yKey = "pm", lo = "ci_lo", hi = "ci_hi", fit = "lowes
   return svg;
 }
 function renderTime(res) {
+  S.timeRes = res;
   const ul = unitLabel(res.unit);
+  // relative frequencies in the chosen base (the response is per million)
+  const rows = res.rows.map(r => ({ ...r, pm: rf(r.pm), ci_lo: rf(r.ci_lo), ci_hi: rf(r.ci_hi), lowess: rf(r.lowess) }));
+  const d1 = rfDec(1), d2 = rfDec(2);
   const ta = attrOf(res.time_attr);
   $("#t-summary").replaceChildren(el("b", {}, fmtInt(res.total_hits)), " hits for ", el("code", {}, res.cql), ` · ${subcName()} · ${res.rows.length} periods by ${attrLabel(res.time_attr)}${res.granularity !== "year" ? " (" + res.granularity + ")" : ""}`,
     res.excluded_no_time ? ` · ${fmtInt(res.excluded_no_time)} documents without a valid ${attrLabel(res.time_attr)} left out` : "");
@@ -1337,29 +1381,29 @@ function renderTime(res) {
   const unitT = (ta?.type === "date") ? "year" : attrLabel(res.time_attr);
   if (tr) {
     card(`Kendall's τ (periods, n = ${tr.n})`, `τ = ${fmtNum(tr.tau, 2)} · p = ${fmtP(tr.tau_p)}`, "Monotonic trend of the per-period frequency (Mann-Kendall test: Mann 1945; Kendall 1938).");
-    card("Theil-Sen slope", `${fmtNum(tr.slope, 2)} pm per ${unitT} [${fmtNum(tr.slope_lo, 2)}, ${fmtNum(tr.slope_hi, 2)}]`, "Median of pairwise slopes (Theil 1950; Sen 1968), with a 95% confidence interval.");
+    card("Theil-Sen slope", `${fmtRf(tr.slope, 2)} ${rfShort()} per ${unitT} [${fmtRf(tr.slope_lo, 2)}, ${fmtRf(tr.slope_hi, 2)}]`, `Median of pairwise slopes (Theil 1950; Sen 1968), with a 95% confidence interval; in ${rfLong()} ${ul} per ${unitT}.`);
   }
   const sp = res.spearman_docs;
-  if (sp) card(`Spearman ρ (${unitsName(res.units).toLowerCase()}, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, `Text level: time of each ${un} vs its frequency per million.`);
-  const peaks = res.rows.filter(r => r.status === "peak").map(r => r.label), troughs = res.rows.filter(r => r.status === "trough").map(r => r.label);
+  if (sp) card(`Spearman ρ (${unitsName(res.units).toLowerCase()}, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, `Text level: time of each ${un} vs its relative frequency (ranks: the same whatever the base).`);
+  const peaks = rows.filter(r => r.status === "peak").map(r => r.label), troughs = rows.filter(r => r.status === "trough").map(r => r.label);
   if (res.n_boot) card("Peaks / troughs", `${peaks.length ? "▲ " + peaks.join(", ") : "no peak"} · ${troughs.length ? "▼ " + troughs.join(", ") : "no trough"}`,
     `Periods whose bootstrap 95% CI lies entirely above (peak) or below (trough) the LOWESS trend. Periods with fewer than 5 ${un} units are not classified.`);
   $("#t-chart-card").hidden = false;
-  $("#t-chart").replaceChildren(timeChart(res.rows, { yLabel: `per million ${ul}`,
-    tips: r => `${r.label}: ${fmtNum(r.pm, 1)} pm (${fmtInt(r.hits)} hits, ${fmtInt(r.docs)} docs)` + (r.ci_lo !== null ? `\n95% CI ${fmtNum(r.ci_lo, 1)}–${fmtNum(r.ci_hi, 1)}` : "") + `\ntrend ${fmtNum(r.lowess, 1)}` + (r.status ? `\n${r.status}` : "") }));
+  $("#t-chart").replaceChildren(timeChart(rows, { yLabel: `${rfLong()} ${ul}`,
+    tips: r => `${r.label}: ${fmtNum(r.pm, d1)} ${rfShort()} (${fmtInt(r.hits)} hits, ${fmtInt(r.docs)} docs)` + (r.ci_lo !== null ? `\n95% CI ${fmtNum(r.ci_lo, d1)}–${fmtNum(r.ci_hi, d1)}` : "") + `\ntrend ${fmtNum(r.lowess, d1)}` + (r.status ? `\n${r.status}` : "") }));
   $("#t-legend").textContent = `Points: pooled frequency per period. ${res.n_boot ? `Bars: 95% bootstrap CI (${unitsName(res.units).toLowerCase()} resampled within each period). ` : ""}Thick line: LOWESS trend (Cleveland 1979). ▲ peak / ▼ trough: CI entirely above / below the trend. Dashed line joins the observed values.`;
   renderTable("t-table", [
     { key: "label", label: "Period", sortVal: r => r.key },
-    ...(res.rows[0].band !== undefined ? [{ key: "band", label: attrLabel($("#t-band").value) || "band", fmt: r => r.band + (r.band_mixed ? " *" : "") }] : []),
+    ...(rows[0].band !== undefined ? [{ key: "band", label: attrLabel($("#t-band").value) || "band", fmt: r => r.band + (r.band_mixed ? " *" : "") }] : []),
     { key: "docs", label: "Docs", num: true, fmt: r => fmtInt(r.docs) },
     ...(res.units?.attr ? [{ key: "units", label: res.units.label, num: true, fmt: r => fmtInt(r.units) }] : []),
     { key: "hits", label: "Hits", num: true, fmt: r => fmtInt(r.hits) },
     { key: "size", label: cap(ul), num: true, fmt: r => fmtInt(r.size) },
-    { key: "pm", label: "pm", num: true, fmt: r => fmtNum(r.pm, 2) },
-    { key: "ci", label: "95% CI", num: true, sortVal: r => r.ci_lo ?? 0, fmt: r => r.ci_lo === null ? "–" : `${fmtNum(r.ci_lo, 1)} – ${fmtNum(r.ci_hi, 1)}`, csv: r => r.ci_lo === null ? "" : `${r.ci_lo};${r.ci_hi}` },
-    { key: "lowess", label: "Trend", num: true, fmt: r => fmtNum(r.lowess, 1) },
+    { key: "pm", label: rfShort(), num: true, fmt: r => fmtNum(r.pm, d2) },
+    { key: "ci", label: `95% CI (${rfShort()})`, num: true, sortVal: r => r.ci_lo ?? 0, fmt: r => r.ci_lo === null ? "–" : `${fmtNum(r.ci_lo, d1)} – ${fmtNum(r.ci_hi, d1)}`, csv: r => r.ci_lo === null ? "" : `${r.ci_lo};${r.ci_hi}` },
+    { key: "lowess", label: `Trend (${rfShort()})`, num: true, fmt: r => fmtNum(r.lowess, d1) },
     { key: "status", label: "", fmt: r => r.status === "peak" ? "▲ peak" : r.status === "trough" ? "▼ trough" : "" },
-  ], res.rows.slice());
+  ], rows);
   $("#t-csv").disabled = false;
 }
 async function runUfa() {
@@ -1393,6 +1437,23 @@ function renderUfa(res) {
   $("#u-classes-help").textContent = "Profiles (over the periods with enough hits): consistent = in the top collocates of at least 80% of the periods; initiating = absent at first, then present up to the last period; terminating = present from the first period, then absent at the end; transient = in 25% of the periods or fewer; intermittent = everything else. These categories follow the idea of UFA's classes but use the definitions given here.";
 }
 
+// ------------------------------------------------------------------ relative-frequency base
+// static texts that name the base, and the results on screen, follow the base chosen in the top bar
+function syncRfLabels() {
+  $$(".rf-long").forEach(e => { e.textContent = rfLong(); });
+  const ps = $("#ps-show-pm");
+  if (ps) ps.textContent = `${rfLong()} tokens`;
+}
+function rerenderRf() {
+  if (S.kwic?.res) renderKwic(S.kwic.res);
+  if (S.freqRes) renderFreq(...S.freqRes);
+  if (S.cmpRes) renderCmp(S.cmpRes);
+  if (S.timeRes) renderTime(S.timeRes);
+  if (S.kwRes) renderKw(...S.kwRes);
+  if (typeof LX !== "undefined" && LX.res && LX.builtFor === S.corpus) renderLex();
+  if (typeof PT !== "undefined" && PT.builtFor === S.corpus) { if (PT.comp) renderComp(); if (PT.shell) renderShell(); }
+}
+
 // ------------------------------------------------------------------ keywords
 async function runKw() {
   showError("");
@@ -1409,41 +1470,44 @@ async function runKw() {
   if (body.ref_type === "subcorpus" && !body.ref_id) body.ref_id = "all";
   if (body.ref_type === "corpus") body.ref_id = $("#kw-refcorpus-sub").value || null;
   try {
-    const res = await api("/api/keywords", body);
-    const ul = res.basis === "texts" ? "documents" : unitLabel(body.unit);
-    $("#kw-summary").replaceChildren(res.basis === "texts" ? el("span", { class: "chip" }, "text dispersion") : "", res.basis === "texts" ? " " : "",el("b", {}, res.focus_name), ` (${fmtInt(res.focus_size)} ${ul}) vs `,
-      el("b", {}, res.ref_name), ` (${fmtInt(res.ref_size)} ${body.ref_type === "list" ? "in the list" : ul}) · `, el("b", {}, fmtInt(res.n_significant)),
-      body.p_max < 1 ? ` significant at p ≤ ${fmtP(res.alpha)}` : " items", body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${fmtInt(res.n_tests)} tests)` : "");
-    const attr = res.attr;
-    const cols = [
-      { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(`[${attr}=="${quote(r.item)}"]`, body.focus)) },
-      { key: "item", label: "Item" },
-      { key: "focus", label: "Freq focus", num: true, fmt: r => fmtInt(r.focus) },
-      { key: "pmw_focus", label: "pm focus", num: true, fmt: r => fmtNum(r.pmw_focus, 1) },
-      { key: "arf_focus", label: "ARF focus", num: true, fmt: r => fmtNum(r.arf_focus, 1), title: "Average reduced frequency in the focus corpus (Savický & Hlaváčová 2002): low compared with the frequency = the item clusters in a few places" },
-      { key: "ref", label: "Freq ref.", num: true, fmt: r => fmtInt(r.ref) },
-      { key: "pmw_ref", label: "pm ref.", num: true, fmt: r => fmtNum(r.pmw_ref, 1) },
-      { key: "ll", label: "LL", num: true, fmt: r => fmtNum(r.ll, 2), title: "Log-likelihood G² (Dunning 1993); negative = underused in focus" },
-      { key: "p", label: "p", num: true, fmt: r => fmtP(r.p) },
-      { key: "log_ratio", label: "Log Ratio", num: true, fmt: r => fmtNum(r.log_ratio, 2), title: "Hardie (2014)" },
-      { key: "pct_diff", label: "%DIFF", num: true, fmt: r => fmtNum(r.pct_diff, 1), title: "Gabrielatos & Marchi (2012)" },
-      { key: "simple_maths", label: "Simple maths", num: true, fmt: r => fmtNum(r.simple_maths, 2), title: "Kilgarriff (2009), N = " + body.sm_n },
-      { key: "bic", label: "BIC", num: true, fmt: r => fmtNum(r.bic, 1), title: "Wilson (2013): >2 positive, >6 strong, >10 very strong evidence" },
-    ];
-    if (res.basis === "texts") {
-      cols.splice(2, 5,
-        { key: "focus", label: "Docs focus", num: true, fmt: r => fmtInt(r.focus), title: "Documents of the focus that contain the item" },
-        { key: "pct_focus", label: "% docs focus", num: true, fmt: r => fmtNum(r.pct_focus, 1) },
-        { key: "ref", label: "Docs ref.", num: true, fmt: r => fmtInt(r.ref) },
-        { key: "pct_ref", label: "% docs ref.", num: true, fmt: r => fmtNum(r.pct_ref, 1) },
-        { key: "focus_tokens", label: "Freq focus", num: true, fmt: r => fmtInt(r.focus_tokens) },
-        { key: "ref_tokens", label: "Freq ref.", num: true, fmt: r => fmtInt(r.ref_tokens) });
-      const lr = cols.find(c => c.key === "log_ratio");
-      if (lr) lr.title = "log2 of the ratio of the proportions of documents containing the item";
-    }
-    renderTable("kw-table", cols, res.rows, { empty: "No significant keywords with these settings" });
-    $("#kw-csv").disabled = !res.rows.length;
+    renderKw(await api("/api/keywords", body), body);
   } catch (e) { showError(e.message); }
+}
+function renderKw(res, body) {
+  S.kwRes = [res, body];
+  const ul = res.basis === "texts" ? "documents" : unitLabel(body.unit);
+  $("#kw-summary").replaceChildren(res.basis === "texts" ? el("span", { class: "chip" }, "text dispersion") : "", res.basis === "texts" ? " " : "",el("b", {}, res.focus_name), ` (${fmtInt(res.focus_size)} ${ul}) vs `,
+    el("b", {}, res.ref_name), ` (${fmtInt(res.ref_size)} ${body.ref_type === "list" ? "in the list" : ul}) · `, el("b", {}, fmtInt(res.n_significant)),
+    body.p_max < 1 ? ` significant at p ≤ ${fmtP(res.alpha)}` : " items", body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${fmtInt(res.n_tests)} tests)` : "");
+  const attr = res.attr;
+  const cols = [
+    { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(`[${attr}=="${quote(r.item)}"]`, body.focus)) },
+    { key: "item", label: "Item" },
+    { key: "focus", label: "Freq focus", num: true, fmt: r => fmtInt(r.focus) },
+    rfCol("pmw_focus", `${rfShort()} focus`, 1),
+    { key: "arf_focus", label: "ARF focus", num: true, fmt: r => fmtNum(r.arf_focus, 1), title: "Average reduced frequency in the focus corpus (Savický & Hlaváčová 2002): low compared with the frequency = the item clusters in a few places" },
+    { key: "ref", label: "Freq ref.", num: true, fmt: r => fmtInt(r.ref) },
+    rfCol("pmw_ref", `${rfShort()} ref.`, 1),
+    { key: "ll", label: "LL", num: true, fmt: r => fmtNum(r.ll, 2), title: "Log-likelihood G² (Dunning 1993); negative = underused in focus" },
+    { key: "p", label: "p", num: true, fmt: r => fmtP(r.p) },
+    { key: "log_ratio", label: "Log Ratio", num: true, fmt: r => fmtNum(r.log_ratio, 2), title: "Hardie (2014)" },
+    { key: "pct_diff", label: "%DIFF", num: true, fmt: r => fmtNum(r.pct_diff, 1), title: "Gabrielatos & Marchi (2012)" },
+    { key: "simple_maths", label: "Simple maths", num: true, fmt: r => fmtNum(r.simple_maths, 2), title: `Kilgarriff (2009): (f focus per million + N) / (f ref. per million + N), N = ${body.sm_n}. Always computed on frequencies per million, whatever the display base, so that N keeps its usual meaning (as in Sketch Engine).` },
+    { key: "bic", label: "BIC", num: true, fmt: r => fmtNum(r.bic, 1), title: "Wilson (2013): >2 positive, >6 strong, >10 very strong evidence" },
+  ];
+  if (res.basis === "texts") {
+    cols.splice(2, 5,
+      { key: "focus", label: "Docs focus", num: true, fmt: r => fmtInt(r.focus), title: "Documents of the focus that contain the item" },
+      { key: "pct_focus", label: "% docs focus", num: true, fmt: r => fmtNum(r.pct_focus, 1) },
+      { key: "ref", label: "Docs ref.", num: true, fmt: r => fmtInt(r.ref) },
+      { key: "pct_ref", label: "% docs ref.", num: true, fmt: r => fmtNum(r.pct_ref, 1) },
+      { key: "focus_tokens", label: "Freq focus", num: true, fmt: r => fmtInt(r.focus_tokens) },
+      { key: "ref_tokens", label: "Freq ref.", num: true, fmt: r => fmtInt(r.ref_tokens) });
+    const lr = cols.find(c => c.key === "log_ratio");
+    if (lr) lr.title = "log2 of the ratio of the proportions of documents containing the item";
+  }
+  renderTable("kw-table", cols, res.rows, { empty: "No significant keywords with these settings" });
+  $("#kw-csv").disabled = !res.rows.length;
 }
 function syncRefType() {
   const t = $("#kw-reftype").value;
@@ -1486,6 +1550,7 @@ async function switchCorpus(id) {
   $("#t-chart-card").hidden = true; $("#u-chart-card").hidden = true; $("#t-csv").disabled = true; $("#u-csv").disabled = true;
   for (const x of ["#fr-summary", "#c-summary", "#kw-summary", "#fr-stats", "#cmp-summary", "#cmp-stats", "#cmp-notes"]) $(x).replaceChildren();
   $("#cmp-plot-card").hidden = true; S.cmpRes = null; $("#cmp-csv").disabled = true;
+  S.freqRes = S.timeRes = S.kwRes = null;
   if (typeof codingReset === "function") codingReset();
   S.dvRes = null; S.dvKey = null; $("#dv-plot-card").hidden = true; $("#dv-pairs-wrap").hidden = true; $("#dv-groups").replaceChildren(); $("#dv-docs").replaceChildren(); $("#dv-stats").replaceChildren(); $("#dv-summary").replaceChildren();
   S.collRes = null; S.cgRes = null; S.cgKey = null; NET.nodes = []; $("#net").replaceChildren(); $("#cg-table").replaceChildren(); $("#cg-summary").replaceChildren();
@@ -1717,6 +1782,14 @@ function init() {
   }));
   ["#smp-conf", "#smp-margin", "#smp-p", "#smp-deff", "#smp-fpc", "#smp-doc"].forEach(id => $(id).addEventListener("input", previewCochran));
   $("[data-menu=sample]").addEventListener("click", previewCochran);
+  const b0 = store.get("rfBase", 1000000);
+  $("#rf-base").value = String(rfValid(b0) ? b0 : 1000000);
+  syncRfLabels();
+  $("#rf-base").addEventListener("change", () => {
+    store.set("rfBase", rfBase());
+    syncRfLabels();
+    rerenderRf();
+  });
   $("#unit").value = store.get("unit", "tokens");
   $("#unit").addEventListener("change", () => {
     store.set("unit", unit());

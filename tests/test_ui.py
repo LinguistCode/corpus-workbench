@@ -3,7 +3,9 @@ must load and run without a JavaScript error, and every visible text must reach 
 contrast ratio (SC 1.4.3: 4.5:1, or 3:1 for large text). Runs the real app on the random test
 corpus in headless Chromium. Skipped when Playwright or its Chromium is not installed
 (pip install playwright && python -m playwright install chromium)."""
+import csv
 import importlib
+import io
 import os
 import socket
 import threading
@@ -113,3 +115,159 @@ def test_pages_run_and_are_legible(server, browser, scheme):
     ctx.close()
     assert not errors, "\n".join(errors)
     assert not low, "low contrast:\n" + "\n".join(f"{k} on {', '.join(sorted(set(v)))}" for k, v in low.items())
+
+
+
+# ---------------------------------------------------------------- relative-frequency base
+# The server returns relative frequencies per million; the base chosen in the top bar (per million,
+# 100,000 or 10,000) only rescales what is displayed and exported. Checked on the real interface:
+# every relative frequency is the per-million value divided by exactly 10^6 / base, every other
+# figure (tests, p-values, scores) is unchanged, and switching the base sends no request.
+def _csv(page, table):
+    text = page.evaluate("t => csvOf(S.tables[t].cols, S.tables[t].rows)", table)
+    return list(csv.reader(io.StringIO(text)))
+
+
+def _num(v):
+    return float(v.replace(",", "")) if v not in ("", "–") else None
+
+
+def _cells(page, table_sel):
+    return page.eval_on_selector_all(f"{table_sel} tbody tr", "rs => rs.map(r => [...r.cells].map(c => c.textContent.trim()))")
+
+
+def _set_base(page, base):
+    page.select_option("#rf-base", str(base))
+    page.wait_for_timeout(100)
+
+
+def _check_scaled(before, after, scaled, div, header_from=None):
+    """before/after: CSV rows (header first). Columns whose header is in `scaled` must be divided by
+    `div` exactly (correctly rounded quotient of the per-million value); all other columns must be
+    byte-identical."""
+    hb, ha = before[0], after[0]
+    assert len(before) == len(after) and len(hb) == len(ha)
+    idx = [i for i, h in enumerate(hb) if h in scaled]
+    assert idx, f"no relative-frequency column among {hb}"
+    for i, h in enumerate(hb):
+        if i in idx:
+            assert ha[i] == header_from(h) if header_from else True
+        else:
+            assert ha[i] == h
+    for rb, ra in zip(before[1:], after[1:]):
+        for i, (vb, va) in enumerate(zip(rb, ra)):
+            if i in idx and vb != "":
+                assert float(va) == float(vb) / div, (hb[i], vb, va)
+            else:
+                assert va == vb, (hb[i], vb, va)
+
+
+def test_relative_frequency_base(server, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    errors, requests = [], []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.on("request", lambda r: requests.append(r.url) if "/api/" in r.url else None)
+    # two subcorpora, as focus and reference of the keywords
+    page.request.post(server + "/api/subcorpora/split", data={"attr": "speaker"})
+    page.goto(server + "/#kwic")
+    page.wait_for_load_state("networkidle")
+    assert page.input_value("#rf-base") == "1000000"   # default
+
+    # helpers: exact division by 1, 10 or 100; decimals keep the per-million resolution
+    for base, div in ((1000000, 1), (100000, 10), (10000, 100)):
+        _set_base(page, base)
+        got = page.evaluate("xs => xs.map(x => [rf(x), rfDiv(), rfDec(2)])", [0, 1, 12.5, 1234.5678, 1e6 / 3, 987654.321])
+        for x, (v, d, dec) in zip([0, 1, 12.5, 1234.5678, 1e6 / 3, 987654.321], got):
+            assert d == div and v == x / div and dec == 2 + {1: 0, 10: 1, 100: 2}[div]
+    assert page.evaluate("[rf(null), rf(undefined)]") == [None, None]
+    assert page.evaluate("fmtRf(1250, 2)") == "12.5000"
+    assert page.evaluate("[0.25, 0.5, 1, 2.5, 25, 0.025, 0.1, 200].map(tickDec)") == [2, 1, 0, 1, 0, 3, 1, 0]
+    _set_base(page, 1000000)
+
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    assert " per million tokens " in page.text_content("#k-hits")
+
+    # frequency by speaker
+    page.evaluate("location.hash = 'freq'")
+    page.wait_for_selector("#page-freq.on")
+    page.select_option("#fr-by", "doc_attr:speaker")
+    page.click("#fr-run")
+    page.wait_for_load_state("networkidle")
+    # compare groups (with bootstrap and permutation tests)
+    page.evaluate("location.hash = 'cmp'")
+    page.wait_for_selector("#page-cmp.on")
+    page.click("#cmp-run")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_selector("#cmp-pairs tbody tr")
+    # over time
+    page.evaluate("location.hash = 'time'")
+    page.wait_for_selector("#page-time.on")
+    page.click("#t-run")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_selector("#t-table tbody tr")
+    # keywords: first speaker vs the rest
+    page.evaluate("location.hash = 'kw'")
+    page.wait_for_selector("#page-kw.on")
+    page.select_option("#kw-focus", index=1)
+    page.click("#kw-run")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_selector("#kw-table tbody tr")
+
+    before = {t: _csv(page, t) for t in ("fr-table", "cmp-groups", "t-table", "kw-table")}
+    pairs_before = _cells(page, "#cmp-pairs")
+    theil_before = page.text_content("#t-stats")
+    n_req = len(requests)
+
+    for base, div, short in ((10000, 100, "per 10k"), (100000, 10, "per 100k")):
+        _set_base(page, base)
+        assert page.evaluate("JSON.parse(localStorage.getItem('corpus.rfBase'))") == base
+        rel = lambda h: h.replace("pm", short)  # noqa: E731
+        after = {t: _csv(page, t) for t in before}
+        _check_scaled(before["fr-table"], after["fr-table"], {"Rel. freq (pm)"}, div, rel)
+        _check_scaled(before["cmp-groups"], after["cmp-groups"],
+                      {"pm (pooled)", "Mean pm / document", "Median pm / document", "SD (pm)"}, div, rel)
+        # over time: the CI column holds "lo;hi"
+        tb, ta = before["t-table"], after["t-table"]
+        ci = tb[0].index("95% CI (pm)")
+        tb2 = [r[:ci] + (r[ci].split(";") if i else [r[ci] + " lo", r[ci] + " hi"]) + r[ci + 1:] for i, r in enumerate(tb)]
+        ta2 = [r[:ci] + (r[ci].split(";") if i else [r[ci] + " lo", r[ci] + " hi"]) + r[ci + 1:] for i, r in enumerate(ta)]
+        _check_scaled(tb2, ta2, {"pm", "95% CI (pm) lo", "95% CI (pm) hi", "Trend (pm)"}, div,
+                      lambda h: short if h == "pm" else h.replace("(pm)", f"({short})"))
+        _check_scaled(before["kw-table"], after["kw-table"], {"pm focus", "pm ref."}, div, rel)
+        # compare pairs: only the relative frequencies (pm A, pm B, Δ mean) change, to the display precision
+        pa = _cells(page, "#cmp-pairs")
+        heads = page.eval_on_selector_all("#cmp-pairs thead tr:last-child th", "hs => hs.map(h => h.textContent.trim())")
+        assert heads[1:3] == [f"{short} A", f"{short} B"] and heads[11] == f"Δ mean ({short})"
+        for rb, ra in zip(pairs_before, pa):
+            for i, (vb, va) in enumerate(zip(rb, ra)):
+                if i in (1, 2, 11):
+                    # 1 decimal per million = 1 + log10(div) decimals: same absolute resolution
+                    assert abs(_num(va) * div - _num(vb)) <= 0.05 + 1e-9, (heads[i], vb, va)
+                else:
+                    assert va == vb, (heads[i], vb, va)
+        assert f"{short} per" in page.text_content("#t-stats")
+        long = {100: "per 10,000", 10: "per 100,000"}[div]
+        assert f"{long} tokens, per document" in page.text_content("#cmp-plot svg")
+        assert f" {long} tokens " in page.text_content("#k-hits")
+        assert long in page.text_content("#cmp-plot-card .hint")
+    assert len(requests) == n_req, "changing the base must not query the server"
+
+    # back to per million: everything is exactly as before; the choice survives a reload
+    _set_base(page, 1000000)
+    assert {t: _csv(page, t) for t in before} == before
+    assert _cells(page, "#cmp-pairs") == pairs_before and page.text_content("#t-stats") == theil_before
+    _set_base(page, 10000)
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    assert page.input_value("#rf-base") == "10000"
+    assert page.text_content("#ps-show-pm") == "per 10,000 tokens"
+    page.evaluate("localStorage.setItem('corpus.rfBase', '12345')")   # invalid stored value -> default
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    assert page.input_value("#rf-base") == "1000000"
+    ctx.close()
+    assert not errors, "\n".join(errors)

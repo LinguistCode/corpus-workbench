@@ -56,7 +56,7 @@ async function runLex() {
 function renderLex() {
   const r = LX.res;
   $("#lx-summary").replaceChildren(el("b", {}, `${r.lexicon} · ${r.category}`), `: ${fmtInt(r.n_words)} words, ${fmtInt(r.words_found)} found in ${subcName()} · `,
-    el("b", {}, fmtInt(r.total)), ` hits · ${fmtNum(r.pm, 1)} per million ${unitLabel(r.unit)} · in ${fmtInt(r.docs_with_hits)} of ${fmtInt(r.n_docs)} documents · ${r.ms} ms`);
+    el("b", {}, fmtInt(r.total)), ` hits · ${fmtRf(r.pm, 1)} ${rfLong()} ${unitLabel(r.unit)} · in ${fmtInt(r.docs_with_hits)} of ${fmtInt(r.n_docs)} documents · ${r.ms} ms`);
   $("#lx-stats").replaceChildren();
   const card = (k, v, title, warn) => $("#lx-stats").append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   if (r.top5_share !== null) card("Share of the 5 most frequent words", `${fmtNum(100 * r.top5_share, 1)}%`, "When a few words make most of the hits, the category mostly measures those words", r.top5_share > 0.5);
@@ -66,15 +66,15 @@ function renderLex() {
   const G = r.groups || [];
   $("#lx-groups-card").hidden = !G.length;
   if (G.length) {
-    const max = Math.max(1e-9, ...G.map(g => g.pm));
+    const max = Math.max(1e-9, ...G.map(g => g.pm));   // per million: only the ratio to it is used
     renderTable("lx-groups", [
       { key: "label", label: r.group_attr },
       { key: "docs", label: "Documents", num: true, fmt: x => fmtInt(x.docs) },
       { key: "hits", label: "Hits", num: true, fmt: x => fmtInt(x.hits) },
       { key: "size", label: cap(unitLabel(r.unit)), num: true, fmt: x => fmtInt(x.size) },
-      { key: "pm", label: "Per million (pooled)", num: true, fmt: x => el("span", {}, el("span", { class: "bar", style: `width:${Math.round(90 * x.pm / max)}px` }), " ", fmtNum(x.pm, 1)) },
-      { key: "mean_doc", label: "Mean per document", num: true, fmt: x => fmtNum(x.mean_doc, 1) },
-      { key: "median_doc", label: "Median per document", num: true, fmt: x => fmtNum(x.median_doc, 1) },
+      rfCol("pm", `${cap(rfLong())} (pooled)`, 1, { fmt: x => el("span", {}, el("span", { class: "bar", style: `width:${Math.round(90 * x.pm / max)}px` }), " ", fmtRf(x.pm, 1)) }),
+      rfCol("mean_doc", `Mean ${rfShort()} per document`, 1),
+      rfCol("median_doc", `Median ${rfShort()} per document`, 1),
     ], G);
   }
   // top words
@@ -85,7 +85,7 @@ function renderLex() {
     { key: "word", label: r.attr === "lemma" ? "Lemma" : "Word form", fmt: x => el("b", {}, x.word) },
     { key: "n", label: "Hits", num: true, fmt: x => fmtInt(x.n) },
     { key: "pct", label: "% of the category", num: true, fmt: x => el("span", {}, el("span", { class: "bar", style: `width:${Math.round(80 * x.pct / maxp)}px` }), " ", fmtNum(100 * x.pct, 1) + "%") },
-    { key: "pm", label: "pm", num: true, fmt: x => fmtNum(x.pm, 1) },
+    rfCol("pm", rfShort(), 1),
     { key: "docs", label: "Docs", num: true, fmt: x => fmtInt(x.docs) },
     { key: "pn", label: "", noSort: true, noCsv: true, cls: "pn", fmt: x => pnButtons(() => concordanceFor(`[${r.attr}=="${quote(x.word)}"%c]`, sub)) },
   ], r.top, { empty: "No hits" });
