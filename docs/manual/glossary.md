@@ -70,7 +70,8 @@ A frequency divided by the size of the corpus, multiplied by a base: per million
 
 ## Subcorpus
 
-A named part of a corpus, defined by document metadata. See [Subcorpora](subcorpora.md).
+A named set of documents of a corpus, defined by their metadata (text types) or listed one by one.
+See [Subcorpora](subcorpora.md).
 
 ## Tag
 

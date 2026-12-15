@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import re
 import threading
-import uuid
 from collections import OrderedDict
 from pathlib import Path
 
@@ -12,6 +11,7 @@ import numpy as np
 
 from . import sampling, stats
 from . import schema as schema_mod
+from . import subcorpora as subc_mod
 from .cql import CQLError, Matcher, parse
 from .invindex import InvertedIndex
 
@@ -616,9 +616,7 @@ class Corpus:
             tmp = self.excl_path.with_suffix(".tmp")
             tmp.write_text(json.dumps({"files": files}, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.excl_path)
-            self._tokmask_cache.clear()
-            self._hits_cache.clear()
-            self._freq_cache.clear()
+            self._subcorpora_changed()
         return self.list_exclusions()
 
     def list_exclusions(self):
@@ -766,11 +764,16 @@ class Corpus:
         return res
 
     # ------------------------------------------------------------------ subcorpora
+    # Definitions and their semantics: see app/subcorpora.py.
     def _load_subcorpora(self):
+        self._subc_masks = {}
+        self.subc_gen = getattr(self, "subc_gen", 0) + 1
         if self.subc_path.exists():
             try:
-                return json.loads(self.subc_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
+                data = json.loads(self.subc_path.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    return [s for s in data if isinstance(s, dict) and s.get("id") and s.get("name")]
+            except (json.JSONDecodeError, OSError):
                 pass
         return []
 
@@ -779,62 +782,167 @@ class Corpus:
         tmp.write_text(json.dumps(self.subcorpora, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(self.subc_path)
 
+    def _subcorpora_changed(self):
+        """Called with the lock held after any change to the subcorpora or the exclusions: drops
+        every cached result that depends on them."""
+        self._subc_masks = {}
+        self.subc_gen += 1
+        self._tokmask_cache.clear()
+        self._hits_cache.clear()
+        self._freq_cache.clear()
+
+    @property
+    def doc_keys(self):
+        k = getattr(self, "_doc_keys", None)
+        if k is None:
+            k = self._doc_keys = subc_mod.doc_keys(self.docs)
+        return k
+
+    def _subc_entry(self, sid):
+        sc = next((s for s in self.subcorpora if s["id"] == sid), None)
+        if sc is None:
+            raise ValueError(f"Unknown subcorpus {sid}")
+        return sc
+
+    def _definition_mask(self, entry):
+        """(documents selected by a definition, before exclusions; listed documents not found)."""
+        if subc_mod.kind_of(entry) == "documents":
+            return subc_mod.list_mask(self.doc_keys, entry)
+        return subc_mod.rule_mask(self.docs, entry), 0
+
+    def _subc_mask(self, sid):
+        hit = self._subc_masks.get(sid)
+        if hit is None:
+            hit = self._subc_masks[sid] = self._definition_mask(self._subc_entry(sid))
+        return hit
+
+    def _selection_size(self, raw):
+        """Sizes of a selection of documents (raw = before exclusions)."""
+        m = raw & ~self.excluded
+        return {"docs": int(m.sum()), "tokens": int(self.doc_len[m].sum()),
+                "units": {u: int(v[m].sum()) for u, v in self.unit_doc.items()},
+                "excluded_docs": int((raw & self.excluded).sum())}
+
+    def _attr_labels(self):
+        return {a["name"]: a["label"] for a in self._doc_attrs}
+
     def list_subcorpora(self):
         out = []
+        labels = self._attr_labels()
         for s in self.subcorpora:
-            dm = self.doc_mask(s["id"])
-            out.append({**s, "docs": int(dm.sum()), "tokens": int(self.doc_len[dm].sum())})
+            raw, missing = self._subc_mask(s["id"])
+            out.append({**s, "kind": subc_mod.kind_of(s), **self._selection_size(raw), "missing_docs": missing,
+                        "description": subc_mod.describe(s, labels)})
         return out
 
-    def save_subcorpus(self, name, filters, ranges, sid=None):
-        name = (name or "").strip()
-        if not name:
-            raise ValueError("A subcorpus needs a name")
-        entry = {"id": sid or uuid.uuid4().hex[:8], "name": name,
-                 "filters": {k: list(v) for k, v in (filters or {}).items() if v},
-                 "ranges": {k: v for k, v in (ranges or {}).items() if v and any(x not in (None, "") for x in v)}}
+    def _normalise_subcorpus(self, defn):
+        return subc_mod.normalise(defn, {a["name"]: a for a in self._doc_attrs}, self.doc_keys)
+
+    def preview_subcorpus(self, defn=None, sid=None, with_ids=False):
+        """Size of a definition (not saved) or of a saved subcorpus; with_ids: the documents'
+        positions in the corpus (excluded documents left out)."""
+        if sid:
+            raw, missing = self._subc_mask(sid)
+        else:
+            entry = self._normalise_subcorpus(defn or {})
+            raw, missing = self._definition_mask(entry)
+        res = {**self._selection_size(raw), "missing_docs": missing,
+               "corpus": {"docs": int((~self.excluded).sum()), "tokens": int(self.doc_len[~self.excluded].sum())}}
+        if with_ids:
+            res["doc_ids"] = np.flatnonzero(raw & ~self.excluded).tolist()
+        return res
+
+    def save_subcorpus(self, name, filters=None, ranges=None, sid=None, dates=None, documents=None, docs=None):
+        """Create (sid None) or replace a subcorpus. documents: corpus positions of the documents
+        of a list subcorpus; docs: their keys. Raises ValueError for a definition that selects no
+        document (nothing is saved then)."""
+        name = subc_mod.clean_name(name)
+        defn = {"filters": filters or {}, "ranges": ranges or {}, "dates": dates or {}}
+        if documents is not None:
+            defn["documents"] = documents
+        elif docs is not None:
+            defn["docs"] = docs
+        entry = {"id": sid or subc_mod.new_id(), "name": name, **self._normalise_subcorpus(defn)}
+        if sid and not any(s["id"] == sid for s in self.subcorpora):
+            raise ValueError(f"Unknown subcorpus {sid}")
+        raw, _ = self._definition_mask(entry)
+        if not (raw & ~self.excluded).any():
+            raise ValueError("This selection contains no document: nothing was saved"
+                             + (" (its documents are all excluded on the Duplicates page)" if raw.any() else ""))
         with self.lock:
-            self.subcorpora = [s for s in self.subcorpora if s["id"] != entry["id"]]
-            self.subcorpora.append(entry)
+            self._check_name(name, entry["id"])
+            i = next((k for k, s in enumerate(self.subcorpora) if s["id"] == entry["id"]), None)
+            if i is None:
+                self.subcorpora.append(entry)
+            else:
+                self.subcorpora[i] = entry
             self._save_subcorpora()
-            self._tokmask_cache.clear()
-            self._hits_cache.clear()
-            self._freq_cache.clear()
-        if not self.doc_mask(entry["id"]).any():
-            raise ValueError("Saved, but this subcorpus contains no documents")
+            self._subcorpora_changed()
         return entry
+
+    def _check_name(self, name, sid=None):
+        if any(s["name"].casefold() == name.casefold() and s["id"] != sid for s in self.subcorpora):
+            raise ValueError(f"A subcorpus named “{name}” already exists")
+
+    def rename_subcorpus(self, sid, name):
+        name = subc_mod.clean_name(name)
+        with self.lock:
+            sc = self._subc_entry(sid)
+            self._check_name(name, sid)
+            sc["name"] = name
+            self._save_subcorpora()
+            self.subc_gen += 1
+        return sc
 
     def delete_subcorpus(self, sid):
         with self.lock:
             self.subcorpora = [s for s in self.subcorpora if s["id"] != sid]
             self._save_subcorpora()
-            self._tokmask_cache.clear()
-            self._hits_cache.clear()
-            self._freq_cache.clear()
+            self._subcorpora_changed()
 
     def subcorpus_name(self, sid):
         if not sid or sid == "all":
             return "Whole corpus"
-        for s in self.subcorpora:
-            if s["id"] == sid:
-                return s["name"]
-        raise ValueError(f"Unknown subcorpus {sid}")
+        return self._subc_entry(sid)["name"]
+
+    def documents_table(self):
+        """Every document: position, metadata, size and whether it is excluded."""
+        return [{"i": i, "meta": d, "tokens": int(self.doc_len[i]), "excluded": bool(self.excluded[i])}
+                for i, d in enumerate(self.docs)]
+
+    def attr_values(self, name, q="", limit=200):
+        """Distinct values of a document attribute containing q (case ignored), most documents
+        first, with their numbers of documents and tokens (excluded documents left out)."""
+        a = self.attr_meta(name)
+        if a is None:
+            raise ValueError(f"Unknown document attribute {name!r}")
+        q = (q or "").casefold()
+        col: dict[str, list[int]] = {}
+        for d, ln, ex in zip(self.docs, self.doc_len, self.excluded):
+            if ex:
+                continue
+            v = d.get(name)
+            v = "" if v is None else str(v)
+            c = col.setdefault(v, [0, 0])
+            c[0] += 1
+            c[1] += int(ln)
+        items = [(v, c) for v, c in col.items() if not q or q in v.casefold()]
+        items.sort(key=lambda kv: (-kv[1][0], kv[0]))
+        return {"attr": name, "n_matching": len(items),
+                "values": [{"value": v, "docs": c[0], "tokens": c[1]} for v, c in items[:max(1, int(limit))]]}
+
+    def hit_documents(self, cql, sid=None, default_attr="word", flt=None, sample=None):
+        """Documents containing at least one line of a concordance (after its filter and sample)."""
+        s, e = self.hits(cql, sid, default_attr)
+        s, e = self._apply_filter(s, e, flt)
+        s, e, smp = self._apply_sample(s, e, sample)
+        ids = np.unique(self.doc_id[s]).tolist() if len(s) else []
+        return {"doc_ids": ids, "lines": int(len(s)), "sample": smp}
 
     def doc_mask(self, sid, extra_filters: dict | None = None) -> np.ndarray:
         m = ~self.excluded
         if sid and sid != "all":
-            sc = next((s for s in self.subcorpora if s["id"] == sid), None)
-            if sc is None:
-                raise ValueError(f"Unknown subcorpus {sid}")
-            for k, vals in sc.get("filters", {}).items():
-                vs = set(map(str, vals))
-                m &= np.array([str(d.get(k, "")) in vs for d in self.docs])
-            for k, (lo, hi) in sc.get("ranges", {}).items():
-                nums = np.array([_num(d.get(k)) if _num(d.get(k)) is not None else np.nan for d in self.docs])
-                if lo not in (None, ""):
-                    m &= nums >= float(lo)
-                if hi not in (None, ""):
-                    m &= nums <= float(hi)
+            m = m & self._subc_mask(sid)[0]
         for k, rx in (extra_filters or {}).items():
             try:
                 r = re.compile(rx)
@@ -1351,7 +1459,7 @@ class Corpus:
     def freqs_in(self, other: "Corpus", sid, attr, unit):
         """Frequencies of this corpus's `attr` items counted in another corpus (matched by string),
         and the total size of that corpus (all its items, matched or not)."""
-        key = ("x", other.cid, id(other), sid or "all", attr, unit)
+        key = ("x", other.cid, id(other), other.subc_gen, sid or "all", attr, unit)
         with self.lock:
             hit = self._freq_cache.get(key)
         if hit is not None:

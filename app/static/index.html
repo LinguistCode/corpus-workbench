@@ -21,6 +21,7 @@
   <label class="subc-chip" title="All searches, frequencies and collocations use this subcorpus">
     <i data-icon="subc"></i><span class="dim">Subcorpus</span>
     <select id="subc" aria-label="Subcorpus"></select>
+    <a href="#subc" class="subc-add" id="subc-add" title="Create a subcorpus" aria-label="Create a subcorpus">+</a>
   </label>
   <div class="subc-chip" title="Relative frequencies: the base (per million, per 100,000 or per 10,000) and what they are counted on (frequencies, keyword sizes, tests, dispersion). The base only rescales the figures shown and exported: tests, p-values and scores do not change.">
     <span class="dim">per</span>
@@ -79,7 +80,7 @@
       <a class="tile" href="#thes"><i data-icon="thes"></i><b>Similar words</b><span>Words used like a given word (shared collocates), for each group of documents side by side.</span></a>
       <a class="tile" href="#div"><i data-icon="div"></i><b>Lexical diversity</b><span>TTR, Über index and MATTR per document and per group, with text-level tests.</span></a>
       <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by period of a date or number (<span class="ex-time">year</span>): trend, peaks and troughs, and how the collocates shift.</span></a>
-      <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata.</span></a>
+      <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata or by ticking documents.</span></a>
       <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, documents per attribute, and the metadata settings.</span></a>
       <a class="tile" href="#corpora"><i data-icon="db"></i><b>Corpora</b><span>Create a corpus from text files or a Sketch Engine export, rename or delete corpora, settings.</span></a>
       <a class="tile" href="#help"><i data-icon="help"></i><b>Help</b><span>The user manual: every tool, its options and its statistics.</span></a>
@@ -207,6 +208,7 @@
           <div class="menu" id="menu-freq" hidden></div>
         </div>
         <button type="button" data-act="coll" title="Collocations"><i data-icon="coll"></i><span>Collocations</span></button>
+        <button type="button" data-act="subc" title="Create a subcorpus from the documents of these lines"><i data-icon="subc"></i><span>Subcorpus</span></button>
         <div class="menu-wrap">
           <button type="button" data-menu="view" title="View options"><i data-icon="view"></i><span>View</span></button>
           <div class="menu wide" id="menu-view" hidden>
@@ -694,19 +696,52 @@
   <!-- ================================================================ SUBCORPORA -->
   <section class="page" id="page-subc">
     <h1>Subcorpora</h1>
-    <div class="twocol">
-      <div>
+    <div class="sc-layout">
+      <div class="sc-side">
+        <div class="row-inline sc-side-head">
+          <button type="button" id="sc-new" class="btn primary"><span aria-hidden="true">+</span> New subcorpus</button>
+          <span class="hint" id="sc-count"></span>
+        </div>
         <div class="card table-card"><table class="data" id="sc-table"></table></div>
         <div class="card opts-card">Create one subcorpus per value of
-          <select id="sc-split-attr"></select> <button type="button" id="sc-split" class="btn">Create</button></div>
+          <select id="sc-split-attr" aria-label="Attribute"></select> <button type="button" id="sc-split" class="btn small">Create</button></div>
       </div>
-      <div class="card pad">
+      <div class="card pad sc-editor" id="sc-editor">
         <h2 id="sc-form-title">New subcorpus</h2>
-        <label class="block">Name <input id="sc-name" placeholder="e.g. Novels 1850–1870"></label>
-        <div id="sc-fields"></div>
-        <div class="row"><button type="button" id="sc-save" class="btn primary">Save</button>
-          <button type="button" id="sc-reset" class="btn">Reset</button></div>
-        <p class="hint">A document is included when it matches every attribute you set. Leave an attribute empty to ignore it.</p>
+        <label class="block">Name <input id="sc-name" maxlength="120" placeholder="e.g. Novels 1850–1870" autocomplete="off"></label>
+        <div class="sc-mode-row">
+          <div class="seg" id="sc-mode" role="tablist">
+            <button type="button" data-m="text_types" class="on" role="tab" title="Documents chosen by their metadata (author, genre, date…)">Text types</button>
+            <button type="button" data-m="documents" role="tab" title="Documents ticked one by one in a list">Documents</button>
+          </div>
+        </div>
+        <p class="hint sc-note" id="sc-from-note" hidden></p>
+        <div id="sc-tt">
+          <p class="hint">A document is included when it matches every attribute you set (<i>and</i>); the values ticked for one attribute are alternatives (<i>or</i>). Attributes left empty are ignored.</p>
+          <div id="sc-fields"></div>
+        </div>
+        <div id="sc-docs" hidden>
+          <div class="sc-docs-tools">
+            <input id="sc-doc-q" type="search" placeholder="Search file names and metadata" aria-label="Search the documents" autocomplete="off">
+            <select id="sc-doc-show" aria-label="Show"><option value="all">all documents</option><option value="on">ticked</option><option value="off">not ticked</option></select>
+          </div>
+          <div class="row-inline sc-docs-actions">
+            <button type="button" id="sc-doc-all" class="btn small">Tick all shown</button>
+            <button type="button" id="sc-doc-none" class="btn small">Untick all shown</button>
+            <button type="button" id="sc-doc-tt" class="btn small" title="Tick the documents that match the selection of the Text types tab">Tick the text-type selection</button>
+            <span class="hint" id="sc-doc-shown"></span>
+          </div>
+          <div class="sc-doc-list" id="sc-doc-list"></div>
+          <button type="button" id="sc-doc-more" class="btn small" hidden>Show more</button>
+        </div>
+        <div class="sc-size" id="sc-size" aria-live="polite"></div>
+        <div class="row">
+          <button type="button" id="sc-save" class="btn primary">Create subcorpus</button>
+          <button type="button" id="sc-save-new" class="btn" hidden>Save as a new subcorpus</button>
+          <button type="button" id="sc-reset" class="btn">Clear</button>
+          <span class="grow"></span>
+          <button type="button" id="sc-delete" class="btn mg-danger" hidden>Delete</button>
+        </div>
       </div>
     </div>
   </section>
@@ -859,6 +894,7 @@
   <div class="row"><button type="button" class="btn" id="ctx-more">Wider context</button></div>
 </aside>
 <div id="busy" class="busy" hidden><div class="spin"></div></div>
+<script src="/static/subcorpora.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/coding.js"></script>
 <script src="/static/patterns.js"></script>

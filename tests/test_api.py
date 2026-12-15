@@ -73,6 +73,36 @@ def test_subcorpora_and_keywords(client):
     ok(client.delete(f"/api/subcorpora/{b}"))
 
 
+def test_subcorpus_editor_endpoints(client):
+    docs = ok(client.get("/api/documents"))["documents"]
+    assert len(docs) == 61 and set(docs[0]) == {"i", "meta", "tokens", "excluded"}
+    vals = ok(client.post("/api/doc-values", json={"attr": "date", "q": "2003-", "limit": 2}))
+    assert vals["n_matching"] == 3 and len(vals["values"]) == 2
+    # live size of a definition that is not saved
+    p = ok(client.post("/api/subcorpora/preview", json={"dates": {"date": ["2003", "2004-06"]}, "with_ids": True}))
+    want = [d["i"] for d in docs if "2003-01-01" <= d["meta"]["date"] <= "2004-06-30"]
+    assert p["doc_ids"] == want and p["docs"] == len(want)
+    assert p["tokens"] == sum(d["tokens"] for d in docs if d["i"] in want)
+    # a list of documents, saved, renamed, then used by a search
+    r = ok(client.post("/api/subcorpora", json={"name": "Ticked", "documents": want}))
+    sid = r["id"]
+    assert next(s for s in r["subcorpora"] if s["id"] == sid)["kind"] == "documents"
+    ok(client.post(f"/api/subcorpora/{sid}/rename", json={"name": "Ticked 2003"}))
+    k = ok(client.post("/api/kwic", json={**Q, "subcorpus": sid, "page_size": 500}))
+    assert {ln["doc"] for ln in k["lines"]} <= set(want)
+    # the documents of a concordance
+    h = ok(client.post("/api/subcorpora/from-concordance", json={**Q, "subcorpus": sid}))
+    assert h["doc_ids"] == sorted({ln["doc"] for ln in k["lines"]}) and h["lines"] == k["total"]
+    # errors are 400 with a message
+    for body in ({"name": "Ticked 2003", "filters": {"speaker": ["A"]}},          # name taken
+                 {"name": "x", "documents": [10_000]}, {"name": "x"},
+                 {"name": "x", "dates": {"date": ["2004", "2003"]}}):
+        r = client.post("/api/subcorpora", json=body)
+        assert r.status_code == 400 and r.json()["detail"], body
+    assert client.post("/api/doc-values", json={"attr": "nope"}).status_code == 400
+    ok(client.delete(f"/api/subcorpora/{sid}"))
+
+
 def test_reference_list(client):
     files = {"file": ("ref.csv", "#total,1000000\nfear,100\nhope,50\nnation,10\n", "text/csv")}
     assert "ref.csv" in ok(client.post("/api/reference", files=files))["reference_lists"]
