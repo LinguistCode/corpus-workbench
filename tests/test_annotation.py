@@ -431,3 +431,44 @@ def test_real_unitok(tmp_path, lang, text, expected):
     assert r.returncode == 0, r.stderr + r.stdout
     from app.corpus import Corpus
     assert _tokens(Corpus(out.parent)) == expected
+
+
+# ----------------------------------------------------------------------------- pipe robustness
+def test_pipe_forces_utf8_in_children(tmp_path, monkeypatch):
+    """Emulates Windows, where a child Python's stdin/stdout default to the ANSI code page:
+    uninorm crashed on U+0303 (combining tilde) with cp1252 before the fix."""
+    from annotation.treetagger import run_pipeline
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    text = "Ã̃ œuvre – “là” ̃ 中\n"
+    src, dst = tmp_path / "in.txt", tmp_path / "out.txt"
+    src.write_text(text, encoding="utf-8")
+    echo = [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read())"]
+    run_pipeline([echo, echo], src, dst)
+    assert dst.read_text(encoding="utf-8") == text
+
+
+def test_pipe_failure_stops_every_process(tmp_path):
+    """When one command fails, the others are stopped and waited for before the error, so no
+    process still holds the output file (on Windows the temporary folder could not be removed)."""
+    import time
+    from annotation.treetagger import run_pipeline
+    src, dst = tmp_path / "in.txt", tmp_path / "out.txt"
+    src.write_text("x\n", encoding="utf-8")
+    fail = [sys.executable, "-c", "import sys; sys.exit(3)"]
+    slow = [sys.executable, "-c", "import time; time.sleep(60)"]
+    t0 = time.time()
+    with pytest.raises(SystemExit, match="exit code 3"):
+        run_pipeline([slow, fail, slow], src, dst)
+    assert time.time() - t0 < 30
+    dst.unlink()        # nothing holds it
+
+
+def test_build_failure_cleans_temporary_folder(tmp_path, monkeypatch):
+    """A failing tokeniser gives a one-line error, and the temporary folder is removed."""
+    from annotation import treetagger
+    monkeypatch.setattr(treetagger.tempfile, "tempdir", str(tmp_path))
+    bad = [[sys.executable, "-c", "import sys; sys.exit(1)"]]
+    with pytest.raises(SystemExit, match="failed with exit code 1"):
+        treetagger.build([["a b"]], [{"file": "a.txt"}], "en", FAKE / "treetagger", None, tokenizer_cmd=bad)
+    assert not list(tmp_path.glob("tt-*"))

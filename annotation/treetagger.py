@@ -110,9 +110,24 @@ def run_pipeline(cmds: list[list[str]], src: Path, dst: Path):
                 prev.close()
             prev = p.stdout
             procs.append(p)
-        for p, cmd in zip(procs, cmds):
-            if p.wait() != 0:
-                sys.exit(f"{' '.join(cmd)} failed with exit code {p.returncode}")
+        failed = None
+        while failed is None and None in [q.poll() for q in procs]:   # poll every process
+            failed = next(((cmd, q.returncode) for q, cmd in zip(procs, cmds) if q.returncode), None)
+            if failed is None:
+                time.sleep(0.05)
+        if failed is None:
+            failed = next(((cmd, q.returncode) for q, cmd in zip(procs, cmds) if q.returncode), None)
+        if failed:
+            # stop the rest of the pipe: on Windows a process still writing to dst keeps it
+            # locked, and the temporary folder could not be removed
+            for q in procs:
+                if q.poll() is None:
+                    q.kill()
+        for q in procs:     # every process has exited (and closed its files) before we return
+            q.wait()
+    if failed:
+        cmd, code = failed
+        sys.exit(f"{' '.join(cmd)} failed with exit code {code}")
 
 
 def _split_token(tok: str, lang: str) -> list[str]:
@@ -250,7 +265,7 @@ def build(paragraphs_per_doc, docs_meta, lang: str, treetagger: Path, unitok: Pa
     exe, par = find_treetagger(treetagger, lang)
     cmds = tokenizer_cmd or unitok_command(unitok, lang)
     t0 = time.time()
-    with tempfile.TemporaryDirectory(prefix="tt-", dir=keep_dir) as tmp:
+    with tempfile.TemporaryDirectory(prefix="tt-", dir=keep_dir, ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         write_markup(paragraphs_per_doc, tmp / "input.txt")
         print("Tokenising with unitok ...", flush=True)
