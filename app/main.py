@@ -13,6 +13,7 @@ import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -197,6 +198,7 @@ class CollReq(Q):
     min_fb: int = 3
     sort: str = "logdice"
     limit: int = Field(200, le=2000)
+    expected: Literal["ske", "span"] = "ske"
 
 
 class KwReq(BaseModel):
@@ -256,6 +258,7 @@ class UfaReq(TimeReq):
     exclude_punct: bool = True
     stat: str = "logdice"
     top_n: int = Field(20, ge=3, le=200)
+    expected: Literal["ske", "span"] = "ske"
     min_fab: int = Field(3, ge=1)
     min_node: int = Field(10, ge=1)
 
@@ -335,7 +338,7 @@ def frequency(r: FreqReq):
 def collocations(r: CollReq):
     c = registry.get(r.corpus)
     res = c.collocations(r.cql(), r.subcorpus, r.default_attr, r.attr, r.left, r.right, r.within_s,
-                         r.exclude_punct, r.min_fab, r.min_fb, r.sort, r.limit, r.flt(), r.unit)
+                         r.exclude_punct, r.min_fab, r.min_fb, r.sort, r.limit, r.flt(), r.unit, r.expected)
     res["cql"] = r.cql()
     return res
 
@@ -353,7 +356,7 @@ def collocations_groups(r: CollGroupReq):
     t = time.time()
     res = c.collocations_by_group(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.attr, r.left, r.right, r.within_s,
                                   r.exclude_punct, r.min_fab, r.min_fb, r.sort, r.top_n, r.group_attr,
-                                  r.group_subcorpora, r.unit, r.p_max)
+                                  r.group_subcorpora, r.unit, r.p_max, r.expected)
     res["cql"] = r.cql()
     res["ms"] = round((time.time() - t) * 1000)
     return res
@@ -408,7 +411,7 @@ def ufa(r: UfaReq):
     t = time.time()
     res = c.fluctuation(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.time_attr, r.granularity, r.bin_size,
                         r.attr, r.left, r.right, r.within_s, r.exclude_punct, r.stat, r.top_n, r.min_fab,
-                        r.min_node, r.frac, r.unit)
+                        r.min_node, r.frac, r.unit, r.expected)
     res["cql"] = r.cql()
     res["ms"] = round((time.time() - t) * 1000)
     return res

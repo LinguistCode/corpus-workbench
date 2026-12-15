@@ -117,6 +117,30 @@ def association(f_ab, f_a, f_b, n):
     return {"t": t, "mi": mi, "mi3": mi3, "logdice": logdice, "ll": ll}
 
 
+def association_span(o11, r1, c1, n, f_a, f_b):
+    """Span-based counting for surface co-occurrence (Evert 2008: sections 3-5). The sample is every
+    counted token except the node's own tokens (n); r1 = sample tokens inside the union of the node's
+    spans (overlapping spans counted once, spans cut at document or sentence ends); c1 = sample tokens
+    of the collocate; o11 = collocate tokens inside the spans. 2×2 table [[o11, r1 - o11],
+    [c1 - o11, n - r1 - c1 + o11]], E11 = r1 c1 / n. T-score, MI, MI3 and G² use this table, so G² is
+    always defined; logDice is not an expected-frequency measure and keeps Rychly's (2008) definition
+    with o11, the node frequency f_a and the collocate frequency f_b."""
+    o11 = np.asarray(o11, float)
+    c1 = np.asarray(c1, float)
+    f_b = np.asarray(f_b, float)
+    r1, n, f_a = float(r1), float(n), float(f_a)
+    e11 = r1 * c1 / n
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (o11 - e11) / np.sqrt(o11)
+        mi = np.log2(o11 / e11)
+        mi3 = np.log2(o11 ** 3 / e11)
+        logdice = 14 + np.log2(2 * o11 / (f_a + f_b))
+    e12, e21 = r1 - e11, c1 * (n - r1) / n
+    e22 = (n - r1) - e21
+    ll = 2 * (_olog(o11, e11) + _olog(r1 - o11, e12) + _olog(c1 - o11, e21) + _olog(n - r1 - c1 + o11, e22))
+    return {"t": t, "mi": mi, "mi3": mi3, "logdice": logdice, "ll": ll}
+
+
 # --------------------------------------------------------------------- goodness of fit
 def goodness_of_fit(observed, sizes):
     """Observed hits per category vs expectation proportional to category size."""

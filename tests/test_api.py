@@ -48,6 +48,11 @@ def test_search_tools(client):
     ok(client.post("/api/compare", json={**Q, "group_attr": "speaker", "n_boot": 100}))
     ok(client.post("/api/time", json={**Q, "time_attr": "year", "n_boot": 100}))
     ok(client.post("/api/ufa", json={**Q, "time_attr": "year", "bin_size": 4, "min_node": 2, "min_fab": 1}))
+    for path, extra in (("/api/collocations", {}), ("/api/collocations/groups", {"group_attr": "speaker"}),
+                        ("/api/ufa", {"time_attr": "year", "bin_size": 4, "min_node": 2})):
+        res = ok(client.post(path, json={**Q, **extra, "min_fab": 1, "min_fb": 1, "expected": "span"}))
+        assert res["expected"] == "span"
+    assert client.post("/api/collocations", json={**Q, "expected": "bogus"}).status_code == 422
 
 
 def test_cql_error_is_400(client):

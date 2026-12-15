@@ -1140,7 +1140,11 @@ class Corpus:
 
     def collocations(self, cql, sid=None, default_attr="word", attr="lemma", left=5, right=5,
                      within_s=True, exclude_punct=True, min_fab=3, min_fb=3, sort="logdice",
-                     limit=200, flt=None, unit="tokens"):
+                     limit=200, flt=None, unit="tokens", expected="ske"):
+        """expected: "ske" = Sketch Engine's definitions (f_AB = window positions, E = f_A f_B / N);
+        "span" = span-based contingency table of Evert (2008) (see _span_table, stats.association_span)."""
+        if expected not in ("ske", "span"):
+            raise ValueError(f"Unknown expected-frequency model {expected}")
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
         col = self._cols[attr]
@@ -1169,8 +1173,16 @@ class Corpus:
                     rcount += cnt
         f_ab = lcount + rcount
         f_b = self._freqs(sid, attr, "tokens")
+        extra = {"expected": expected}
+        if expected == "span":
+            f_ab, r1, c1, n_s = self._span_table(s, e, attr, left, right, within_s, exclude_punct,
+                                                 self._unit_tokens(self.doc_mask(sid), unit))
+            extra.update(span_tokens=r1, sample=n_s)
         cand = np.flatnonzero((f_ab >= max(1, min_fab)) & (f_b >= min_fb))
-        st = stats.association(f_ab[cand], f_a, f_b[cand], n)
+        if expected == "span":
+            st = stats.association_span(f_ab[cand], r1, c1[cand], n_s, f_a, f_b[cand])
+        else:
+            st = stats.association(f_ab[cand], f_a, f_b[cand], n)
         key = st.get(sort, st["logdice"])
         order = np.argsort(-np.nan_to_num(key, nan=-np.inf), kind="stable")[:limit]
         lex = self._lex[attr]
@@ -1180,7 +1192,7 @@ class Corpus:
             rows.append({"item": lex[i], "f_ab": int(f_ab[i]), "f_b": int(f_b[i]),
                          "left": int(lcount[i]), "right": int(rcount[i]),
                          **{k: _fin(v[j]) for k, v in st.items()}})
-        return {"f_a": int(f_a), "n": n, "rows": rows, "attr": attr}
+        return {"f_a": int(f_a), "n": n, "rows": rows, "attr": attr, **extra}
 
     # ------------------------------------------------------------------ keywords
     def reference_lists(self):
@@ -1722,7 +1734,7 @@ class Corpus:
 
     def fluctuation(self, cql, sid=None, default_attr="word", flt=None, time_attr=None, granularity="year",
                     bin_size=1, attr="lemma", left=5, right=5, within_s=True, exclude_punct=True, stat="logdice",
-                    top_n=20, min_fab=3, min_node=10, frac=0.5, unit="tokens"):
+                    top_n=20, min_fab=3, min_node=10, frac=0.5, unit="tokens", expected="ske"):
         """Collocate fluctuation in the spirit of Usage Fluctuation Analysis (McEnery, Brezina & Baker 2019):
         the top collocates of the node in each period, and how much the set changes between adjacent periods."""
         s, e = self.hits(cql, sid, default_attr)
@@ -1761,8 +1773,13 @@ class Corpus:
                             good &= ~self.is_punct[pk]
                         fab += np.bincount(col[pk[good]], minlength=V)
                 fb = np.bincount(col[tokmask], minlength=V)
+                if expected == "span":
+                    fab, r1, c1, n_s = self._span_table(ps, pe, attr, left, right, within_s, exclude_punct,
+                                                        self._unit_tokens(pmask, unit))
                 cand = np.flatnonzero(fab >= max(1, min_fab))
-                if len(cand):
+                if len(cand) and expected == "span":
+                    st = stats.association_span(fab[cand], r1, c1[cand], n_s, len(ps), fb[cand])
+                elif len(cand):
                     st = stats.association(fab[cand], len(ps), fb[cand], n)
                     sc = np.nan_to_num(st.get(stat, st["logdice"]), nan=-np.inf)
                     order = np.argsort(-sc, kind="stable")[:top_n]
@@ -1810,7 +1827,7 @@ class Corpus:
         classes.sort(key=lambda c: (order[c["class"]], -c["periods"], c["item"]))
         return {"periods": [{k: v for k, v in p.items()} for p in periods], "change": change, "classes": classes,
                 "usable_labels": [periods[i]["label"] for i in usable], "time_attr": time_attr,
-                "attr": attr, "stat": stat, "top_n": top_n, "min_node": min_node}
+                "attr": attr, "stat": stat, "top_n": top_n, "min_node": min_node, "expected": expected}
 
     # ------------------------------------------------------------------ collocates across groups
     def _window_counts(self, s, e, attr, left, right, within_s, exclude_punct):
@@ -1834,6 +1851,40 @@ class Corpus:
                 else:
                     rc += cnt
         return lc, rc
+
+    def _span_table(self, s, e, attr, left, right, within_s, exclude_punct, sample):
+        """Span-based counts for surface co-occurrence (Evert 2008). sample: boolean mask of the counted
+        tokens (selected documents × counting unit). Node tokens are left out of the sample, and so is
+        punctuation when exclude_punct. Returns O11 per item (sample tokens of the item inside the union
+        of the node's spans, each token once), R1 (sample tokens inside that union), C1 per item and N."""
+        N = self.N
+        d = np.zeros(N + 1, np.int32)
+        np.add.at(d, s, 1)
+        np.add.at(d, e, -1)
+        samp = sample & ~(np.cumsum(d[:N]) > 0)
+        del d
+        if exclude_punct:
+            samp &= ~self.is_punct
+        span = np.zeros(N, bool)
+        for side, offs, base in (("l", range(1, left + 1), s), ("r", range(1, right + 1), e - 1)):
+            for k in offs:
+                p = base - k if side == "l" else base + k
+                ok = (p >= 0) & (p < N)
+                pk, sk = p[ok], s[ok]
+                good = self.doc_id[pk] == self.doc_id[sk]
+                if within_s:
+                    good &= self.sent[pk] == self.sent[sk]
+                span[pk[good]] = True
+        span &= samp
+        col = self._cols[attr]
+        V = len(self._lex[attr])
+        return (np.bincount(col[span], minlength=V), int(span.sum()),
+                np.bincount(col[samp], minlength=V), int(samp.sum()))
+
+    def _unit_tokens(self, doc_mask, unit):
+        m = doc_mask[self.doc_id]
+        um = self.unit_masks[unit]
+        return m if um is None else m & um
 
     def _doc_groups(self, base, group_attr=None, group_subcorpora=None, max_groups=8):
         groups = []
@@ -1860,7 +1911,7 @@ class Corpus:
 
     def collocations_by_group(self, cql, sid=None, default_attr="word", flt=None, attr="lemma", left=5, right=5,
                               within_s=True, exclude_punct=True, min_fab=3, min_fb=3, sort="logdice", top_n=30,
-                              group_attr=None, group_subcorpora=None, unit="tokens", p_max=0.05):
+                              group_attr=None, group_subcorpora=None, unit="tokens", p_max=0.05, expected="ske"):
         """Collocates of one node in several groups of documents, side by side, and the collocates
         that are key for each group: co-occurrence counts of the group vs the other groups pooled,
         relative to the number of window positions in each (log-likelihood, Log Ratio)."""
@@ -1881,8 +1932,18 @@ class Corpus:
             tok = dm[self.doc_id]
             fb = np.bincount(col[tok], minlength=V)
             n = int(self.udoc(unit)[dm].sum())
-            G.append({"label": label, "f_a": int(len(gs)), "n": n, "fab": fab, "lc": lc, "rc": rc, "fb": fb,
-                      "w": int(fab.sum())})
+            g = {"label": label, "f_a": int(len(gs)), "n": n, "fab": fab, "lc": lc, "rc": rc, "fb": fb,
+                 "w": int(fab.sum())}
+            if expected == "span":
+                # O11 per item, R1 = tokens in the spans (the window slots of the "key for" test)
+                g["fab"], g["w"], g["c1"], g["n_s"] = self._span_table(gs, ge, attr, left, right, within_s,
+                                                                       exclude_punct, self._unit_tokens(dm, unit))
+            G.append(g)
+        def assoc(g, idx):
+            if expected == "span":
+                return stats.association_span(g["fab"][idx], g["w"], g["c1"][idx], g["n_s"], g["f_a"], g["fb"][idx])
+            return stats.association(g["fab"][idx], g["f_a"], g["fb"][idx], g["n"])
+
         cand = set()
         for g in G:
             if not g["f_a"]:
@@ -1890,7 +1951,7 @@ class Corpus:
             c = np.flatnonzero((g["fab"] >= max(1, min_fab)) & (g["fb"] >= min_fb))
             if not len(c):
                 continue
-            st = stats.association(g["fab"][c], g["f_a"], g["fb"][c], g["n"])
+            st = assoc(g, c)
             key = np.nan_to_num(st.get(sort, st["logdice"]), nan=-np.inf)
             cand.update(int(i) for i in c[np.argsort(-key, kind="stable")[:top_n]])
         cand = np.array(sorted(cand), dtype=np.int64)
@@ -1901,7 +1962,7 @@ class Corpus:
         tot_w = sum(g["w"] for g in G)
         for gi, g in enumerate(G):
             if len(cand) and g["f_a"]:
-                st = stats.association(g["fab"][cand], g["f_a"], g["fb"][cand], g["n"])
+                st = assoc(g, cand)
             else:
                 st = None
             rest_fab = tot_fab[cand] - g["fab"][cand] if len(cand) else np.zeros(0)
@@ -1933,4 +1994,5 @@ class Corpus:
             r["max_score"] = _fin(max(sc))
         rows.sort(key=lambda r: np.inf if r["max_score"] is None else -r["max_score"])
         return {"groups": [{"label": g["label"], "f_a": g["f_a"], "n": g["n"], "window": g["w"]} for g in G],
-                "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n}
+                "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n,
+                "expected": expected}

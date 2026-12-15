@@ -251,6 +251,7 @@
       <label><input id="c-sent" type="checkbox" checked> within sentence</label>
       <label><input id="c-punct" type="checkbox" checked> ignore punctuation</label>
       <label>Sort by <select id="c-sort"><option value="logdice">logDice</option><option value="ll">log-likelihood</option><option value="mi">MI</option><option value="mi3">MI3</option><option value="t">T-score</option></select></label>
+      <label title="Sketch Engine: co-occurrences = window positions, expected = f_A·f_B/N. Span-based (Evert 2008): each collocate token in the node's spans counts once, expected = R1·C1/N with R1 = tokens in the spans and N = tokens other than the node; MI, MI3, T-score and log-likelihood use this table (logDice keeps Rychlý's definition).">Counting <select id="c-exp"><option value="ske">Sketch Engine</option><option value="span">span-based (Evert 2008)</option></select></label>
       <button type="button" id="c-run" class="btn primary">Go</button>
       <span class="grow"></span>
       <button type="button" id="c-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
@@ -652,6 +653,7 @@
       <label>Collocates <select id="u-attr"><option value="lemma">lemmas</option><option value="lc">word forms</option></select></label>
       <label>Range <input id="u-left" type="number" min="0" max="20" value="5"> L <input id="u-right" type="number" min="0" max="20" value="5"> R</label>
       <label>Top <input id="u-top" type="number" min="3" max="200" value="20"> by <select id="u-stat"><option value="logdice">logDice</option><option value="mi">MI</option><option value="ll">log-likelihood</option><option value="t">T-score</option></select></label>
+      <label title="Sketch Engine: expected = f_A·f_B/N. Span-based (Evert 2008): expected = R1·C1/N, R1 = tokens in the node's spans.">Counting <select id="u-exp"><option value="ske">Sketch Engine</option><option value="span">span-based (Evert 2008)</option></select></label>
       <label title="Collocates need at least this many co-occurrences in a period">Min. co-freq <input id="u-minab" type="number" min="1" value="3"></label>
       <label title="Periods where the search has fewer hits are left out">Min. hits per period <input id="u-minnode" type="number" min="1" value="10"></label>
       <button type="button" id="u-run" class="btn primary">Run</button>

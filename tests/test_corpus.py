@@ -167,3 +167,45 @@ def test_over_time_and_compare_are_json_safe_for_a_flat_series(hand_corpus):
     json.dumps(r, allow_nan=False)
     assert r["trend"]["tau"] is None
     json.dumps(c.compare('[lemma="fear"]', group_attr="speaker", n_boot=200), allow_nan=False)
+
+
+@pytest.mark.parametrize("left,right,within_s,punct", [(3, 2, True, True), (5, 5, False, False), (0, 4, True, False)])
+def test_span_table_matches_brute_force(random_corpus, left, right, within_s, punct):
+    """Evert (2008): sample = counted tokens minus node tokens; R1 = sample tokens in the union of the spans."""
+    c = random_corpus
+    s, e = c.hits('[lemma="fear"] | [lc="the"] [pos="NOUN"]')
+    sample = c._unit_tokens(c.doc_mask(None), "tokens")
+    o11, r1, c1, n = c._span_table(s, e, "lemma", left, right, within_s, punct, sample)
+    node = set()
+    for a, b in zip(s.tolist(), e.tolist()):
+        node.update(range(a, b))
+    keep = [p for p in range(c.N) if p not in node and not (punct and c.is_punct[p])]
+    span = set()
+    for a, b in zip(s.tolist(), e.tolist()):
+        for p in list(range(a - left, a)) + list(range(b, b + right)):
+            if 0 <= p < c.N and c.doc_id[p] == c.doc_id[a] and (not within_s or c.sent[p] == c.sent[a]):
+                span.add(p)
+    inside = [p for p in keep if p in span]
+    col = c._cols["lemma"]
+    V = len(c._lex["lemma"])
+    assert n == len(keep) and r1 == len(inside)
+    assert list(c1) == list(np.bincount(col[keep], minlength=V))
+    assert list(o11) == list(np.bincount(col[inside], minlength=V))
+
+
+def test_span_counting_in_every_collocation_view(random_corpus):
+    import json
+    c = random_corpus
+    r = c.collocations('[pos="NOUN"]', attr="lemma", min_fab=1, min_fb=1, sort="ll", limit=1000, expected="span")
+    assert r["expected"] == "span" and r["rows"]
+    assert all(x["ll"] is not None and x["ll"] >= 0 for x in r["rows"])      # the table is always valid
+    assert all(x["f_ab"] <= x["f_b"] for x in r["rows"])
+    ske = {x["item"]: x for x in c.collocations('[pos="NOUN"]', attr="lemma", min_fab=1, min_fb=1, limit=1000)["rows"]}
+    assert all(x["f_ab"] <= ske[x["item"]]["f_ab"] for x in r["rows"] if x["item"] in ske)   # overlaps counted once
+    g = c.collocations_by_group('[lemma="fear"]', attr="lemma", group_attr="speaker", sort="mi", min_fab=1, min_fb=1,
+                                expected="span")
+    json.dumps(g, allow_nan=False)
+    f = c.fluctuation('[lemma="fear"]', time_attr="year", stat="ll", min_fab=1, min_node=1, expected="span")
+    json.dumps(f, allow_nan=False)
+    with pytest.raises(ValueError):
+        c.collocations('[lemma="fear"]', expected="other")

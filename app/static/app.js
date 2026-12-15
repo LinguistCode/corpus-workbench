@@ -516,27 +516,27 @@ function renderFreq(res, by, attr) {
 async function runColl() {
   if (!S.q.text.trim()) { showError("Type a query first."); return; }
   showError("");
-  const body = { ...queryBody(), attr: $("#c-attr").value, left: +$("#c-left").value, right: +$("#c-right").value,
-    within_s: $("#c-sent").checked, exclude_punct: $("#c-punct").checked, min_fab: +$("#c-minab").value || 1,
-    min_fb: +$("#c-minb").value || 1, sort: $("#c-sort").value };
+  const body = collBody();
   try {
     const res = await api("/api/collocations", body);
     S.collRes = res; S.collBody = body;
     S.ranFor.coll = qKey();
     $("#c-summary").replaceChildren("Node: ", el("b", {}, fmtInt(res.f_a)), ` hits · ${subcName()} (N = ${fmtInt(res.n)} ${unitLabel()}) · range ${body.left}L–${body.right}R${body.within_s ? " within sentence" : ""} · `,
-      el("b", {}, fmtInt(res.rows.length)), " collocates");
+      el("b", {}, fmtInt(res.rows.length)), " collocates",
+      res.expected === "span" ? ` · span-based counting (Evert 2008): R1 = ${fmtInt(res.span_tokens)} tokens in the spans, sample N = ${fmtInt(res.sample)}` : "");
+    const span = res.expected === "span";
     const attr = res.attr;
     const sub = $("#subc").value || null;
     const flt = (mode, r) => ({ mode, attr, value: rxEscape(r.item), left: body.left, right: body.right });
     const cols = [
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(res.cql, sub, flt("pos", r)), () => concordanceFor(res.cql, sub, flt("neg", r))) },
       { key: "item", label: "Collocate" },
-      { key: "f_ab", label: "Co-occ.", num: true, fmt: r => fmtInt(r.f_ab), title: "Co-occurrences in the range" },
+      { key: "f_ab", label: "Co-occ.", num: true, fmt: r => fmtInt(r.f_ab), title: span ? "Collocate tokens inside the node's spans, each counted once (O11; Evert 2008)" : "Co-occurrences in the range (window positions)" },
       { key: "f_b", label: "Candidate freq", num: true, fmt: r => fmtInt(r.f_b), title: "Frequency of the collocate in the (sub)corpus" },
       { key: "left", label: "L", num: true, fmt: r => fmtInt(r.left) },
       { key: "right", label: "R", num: true, fmt: r => fmtInt(r.right) },
       { key: "logdice", label: "logDice", num: true, fmt: r => fmtNum(r.logdice, 2), title: "Rychlý (2008); max 14" },
-      { key: "mi", label: "MI", num: true, fmt: r => fmtNum(r.mi, 2), title: "Church & Hanks (1990); expected frequency f_A·f_B/N as in Sketch Engine (no window-span factor)" },
+      { key: "mi", label: "MI", num: true, fmt: r => fmtNum(r.mi, 2), title: "Church & Hanks (1990); " + (span ? "expected R1·C1/N (span-based, Evert 2008)" : "expected f_A·f_B/N as in Sketch Engine (no window-span factor)") },
       { key: "mi3", label: "MI3", num: true, fmt: r => fmtNum(r.mi3, 2), title: "Daille (1994)" },
       { key: "t", label: "T-score", num: true, fmt: r => fmtNum(r.t, 2), title: "Church, Gale, Hanks & Hindle (1991)" },
       { key: "ll", label: "Log-likelihood", num: true, fmt: r => fmtNum(r.ll, 1), title: "Dunning (1993). – = undefined: the co-occurrences exceed the frequency of the node or of the collocate, so the 2×2 table has a negative cell" },
@@ -550,7 +550,7 @@ async function runColl() {
 function collBody() {
   return { ...queryBody(), attr: $("#c-attr").value, left: +$("#c-left").value, right: +$("#c-right").value,
     within_s: $("#c-sent").checked, exclude_punct: $("#c-punct").checked, min_fab: +$("#c-minab").value || 1,
-    min_fb: +$("#c-minb").value || 1, sort: $("#c-sort").value };
+    min_fb: +$("#c-minb").value || 1, sort: $("#c-sort").value, expected: $("#c-exp").value };
 }
 function setCollView(v) {
   S.collView = v;
@@ -1254,7 +1254,7 @@ async function runUfa() {
   if (!S.q.text.trim()) { showError("Type a query first."); return; }
   showError("");
   const body = { ...queryBody(), ...timeParams(), attr: $("#u-attr").value, left: +$("#u-left").value, right: +$("#u-right").value,
-    stat: $("#u-stat").value, top_n: +$("#u-top").value || 20, min_fab: +$("#u-minab").value || 1, min_node: +$("#u-minnode").value || 1 };
+    stat: $("#u-stat").value, expected: $("#u-exp").value, top_n: +$("#u-top").value || 20, min_fab: +$("#u-minab").value || 1, min_node: +$("#u-minnode").value || 1 };
   try {
     const res = await api("/api/ufa", body);
     S.ufaRes = res;

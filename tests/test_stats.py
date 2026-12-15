@@ -296,3 +296,17 @@ def test_agreement_alpha_matches_coincidence_matrix():
     r = stats.agreement(a, b, 4, n_boot=200)
     assert r["alpha"] == approx(1 - do / de)
     assert r["alpha_ci"][0] < r["alpha"] < r["alpha_ci"][1]
+
+
+def test_association_span_is_the_contingency_table_of_evert_2008():
+    # sample of n tokens (node tokens excluded); r1 tokens in the node's spans; c1 collocate tokens; o11 inside
+    o11, r1, c1, n, f_a, f_b = 12, 300, 50, 10_000, 30, 60
+    r = stats.association_span([o11], r1, [c1], n, f_a, [f_b])
+    table = np.array([[o11, r1 - o11], [c1 - o11, n - r1 - c1 + o11]])
+    g2 = st.chi2_contingency(table, correction=False, lambda_="log-likelihood")[0]
+    e11 = r1 * c1 / n
+    assert r["ll"][0] == approx(g2, rel=1e-9)
+    assert r["mi"][0] == approx(math.log2(o11 / e11))           # = 3 here
+    assert r["mi3"][0] == approx(math.log2(o11 ** 3 / e11))
+    assert r["t"][0] == approx((o11 - e11) / math.sqrt(o11))
+    assert r["logdice"][0] == approx(14 + math.log2(2 * o11 / (f_a + f_b)))   # Rychlý (2008), unchanged
