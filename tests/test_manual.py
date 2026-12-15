@@ -242,8 +242,10 @@ def test_manual_is_legible_and_works_offline(browser, scheme):
     page.on("request", lambda r: errors.append(f"external request {r.url}") if not r.url.startswith("file:") else None)
     page.goto(PAGE.as_uri())
     page.evaluate("document.querySelectorAll('img').forEach(i => i.loading = 'eager')")
-    page.wait_for_load_state("load")
-    assert page.evaluate("[...document.images].every(i => i.complete && i.naturalWidth > 0)")
+    # the lazy images start loading now: wait for them (a broken image never gets a natural width)
+    page.wait_for_function("[...document.images].every(i => i.complete)", timeout=30_000)
+    broken = page.evaluate("[...document.images].filter(i => !i.naturalWidth).map(i => i.getAttribute('src'))")
+    assert not broken, f"images that do not load: {broken}"
     low = [f'{o["sel"]} "{o["text"]}" {o["ratio"]}:1 (needs {o["need"]})' for o in page.evaluate(audit)]
     # search: finds the section, shows it in the results, Enter opens it
     page.fill("#search", "kendall")
