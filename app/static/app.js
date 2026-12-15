@@ -211,8 +211,8 @@ function submitForm() {
   let q;
   if (basic) {
     const txt = $("#q-basic").value.trim();
-    // A query that looks like CQL ([attr="…"], "…", or a parenthesised group) is run as CQL
-    const looksCql = /^[\[(]/.test(txt) || /^"[^"]*"(%c)?(\s|$)/.test(txt);
+    // A query that looks like CQL ([attr="…"], "…", or a parenthesised group, possibly labelled) is run as CQL
+    const looksCql = /^(\w+:\s*)?[\[(]/.test(txt) || /^(\w+:\s*)?"[^"]*"(%c)?(\s|$)/.test(txt);
     q = { qtype: looksCql ? "cql" : "simple", text: txt, match_case: false };
   }
   else {

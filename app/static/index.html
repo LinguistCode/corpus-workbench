@@ -711,8 +711,13 @@
           <tr><td><code>[lemma="fear"] []{0,3} [pos="NOUN"]</code></td><td>gap of 0–3 tokens</td></tr>
           <tr><td><code>… within s</code></td><td>no crossing of sentence boundaries</td></tr>
           <tr><td><code>… within &lt;doc president="trump" year="201[78]"/&gt;</code></td><td>restrict by metadata (regex)</td></tr>
+          <tr><td><code>1:[tag="N.*"] []{0,3} 2:[tag="V.*"] &amp; 1.lemma=2.lemma</code></td><td>labels and a global condition: same lemma (<code>!=</code>: different); <code>::</code> also works</td></tr>
+          <tr><td><code>(1:[] 2:[] within s) &amp; 1.tag=2.tag &amp; 2.lemma="be"</code></td><td>label vs regex; <code>&amp;</code> <code>|</code> <code>!</code> <code>-&gt;</code> and parentheses</td></tr>
+          <tr><td><code>1:[] 2:[] &amp; f(1.lemma)&gt;10000 &amp; f(2.lemma)&lt;50</code></td><td>corpus frequency of a label's value</td></tr>
+          <tr><td><code>1:[] []* 2:[] &amp; distabs(1,2)&lt;=3</code></td><td>distance between labels (<code>distance</code> is signed); <code>match</code>, <code>matchend</code> are labels too</td></tr>
+          <tr><td><code>a:[pos="ADJ"] [pos=a.pos]{2}</code></td><td>label reference inside a token</td></tr>
         </table>
-        <p class="hint">Attributes: <b>word</b>, <b>lc</b> (lowercased), <b>lemma</b>, <b>tag</b> (Penn Treebank: NN, NNS, VBD, JJ…), <b>pos</b> (Universal POS: NOUN, VERB, ADJ…). Matches never cross documents; the longest match per start is kept; <code>*</code> and <code>+</code> stop after 25 tokens.</p>
+        <p class="hint">Attributes: <b>word</b>, <b>lc</b> (lowercased), <b>lemma</b>, <b>tag</b> (Penn Treebank: NN, NNS, VBD, JJ…), <b>pos</b> (Universal POS: NOUN, VERB, ADJ…). Matches never cross documents; the longest match per start is kept; <code>*</code> and <code>+</code> stop after 25 tokens. A comparison with an undefined label (e.g. on an optional token <code>1:[]?</code>) is false; test it with <code>1 -&gt; …</code>.</p>
         <h2>Query types</h2>
         <table class="data compact">
           <tr><td>simple</td><td>word form <i>or</i> lemma, in any case (as in Sketch Engine), with <code>*</code> and <code>?</code> wildcards</td></tr>

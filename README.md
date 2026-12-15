@@ -122,9 +122,15 @@ The interface follows Sketch Engine's layout: a dashboard, a Concordance search 
 ([lc="fear"] | [lc="terror"]) [lc="of"]          alternative sequences
 … within s                                       no crossing of sentence boundaries
 … within <doc president="trump" year="201[78]"/> metadata restriction (regex)
+1:[tag="N.*"] []{0,3} 2:[tag="V.*"] & 1.lemma=2.lemma   labels + global condition (also ::, as in CQP)
+(1:[] 2:[] within s) & 1.tag=2.tag & 1.lc!=2.lc        label vs label: string (in)equality
+1:[] 2:[] & 2.lemma="be|have" & !(1.pos="PUNCT")       label vs regex (== literal); & | ! -> ()
+1:[] 2:[] & f(1.lemma)>10000 & f(2.lemma)<50           corpus frequency of a label's value
+1:[] []* 2:[] & distabs(1,2)<=3                         distance (distance/dist signed: 2 − 1)
+a:[pos="ADJ"] [pos=a.pos]{2}    [_.pos="NOUN"]          label references inside a token (CQP)
 ```
 
-Attributes: `word`, `lc` (lowercased), `lemma`, `tag` (Penn Treebank), `pos` (Universal POS). Matches never cross documents; the longest match per start position is kept; `*` and `+` stop after 25 tokens. Not supported: labels and global conditions (`1:[] … & 1.lemma=…`), `meet`/`union`, other structures than `s` and `doc`.
+Attributes: `word`, `lc` (lowercased), `lemma`, `tag` (Penn Treebank), `pos` (Universal POS). Matches never cross documents; the longest match per start position is kept; `*` and `+` stop after 25 tokens. Global conditions are applied before the longest match is chosen; `&` binds tighter than `|`; `match` and `matchend` can be used as labels. A label on a repeated token holds its last position; a comparison involving an undefined label (on an optional token) is false, where CQP raises an error: test it with `1 -> 1.lemma=…`. Not supported: `meet`/`union`, `containing`, other structures than `s` and `doc`.
 
 **Per-million basis** (top bar): *tokens* (every token, punctuation included), *words* (no punctuation or symbols), or *letters only* — tokens made only of letters, exactly spaCy's `token.is_alpha` (excludes `'s`, `n't`, `Mr.`, `U.S.` and digits; keeps number words such as *one*). Each letters-only part of a hyphenated word counts (*God-fearing* = 2), so the total equals an `is_alpha` count made with spaCy's default tokenisation. It sets the size used for per-million frequencies, goodness-of-fit expectations, dispersion and the collocation N. Keywords has its own *Count* setting with the same choices plus *words, no numbers*.
 
