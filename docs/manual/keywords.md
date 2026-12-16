@@ -176,14 +176,14 @@ Two points of method:
   tags are counted as strings: `A5.1+`, `A5.1++` and the portmanteau `A5.1+/A2.1` are three items.
   Use the **Item filter** to restrict the list (`G.*` for the government and war fields).
 
-In the demo corpus, Bush against Obama (101,385 and 94,976 counted tokens, 583 tags tested) gives
-`Z2` Geographical names (2,382 against 1,334), `G3` Warfare (*war*, *military*, *weapons*; 428
-against 196), `S1.2.1-/S2mfc` (*enemy*, *enemies*; 108 against 8) and `G1.1/I1.1` (*tax relief*)
-among its key domains. Obama's first key domain is `A13.3` Degree: Boosters (1,406 against 892),
-but 768 of Obama's 1,406 tokens (and 430 of Bush's 892) are *that*, almost all the relative
-pronoun, which the English model tags `A13.3` because its lexicon has no pronoun entry for *that*
-(see the warning in [Semantic tags](corpora.md#semantic-tags-usas)). Open the concordance of a key
-domain before interpreting it.
+In the demo corpus, Bush against Obama (101,385 and 94,976 counted tokens, 588 tags tested) gives
+`Z2` Geographical names (2,462 against 1,348), `G1.1/I1.1` (*tax relief*), `S1.2.1-/S2mfc`
+(*enemy*, *enemies*; 108 against 8), `G3` Warfare (*war*, *military*, *weapons*; 431 against 196)
+and `E5-` Fear/shock (135 against 34) among its key domains; Obama's first are `Z8/N5.1+c`
+(*everybody*, *everyone*; 163 against 22) and `A14` Exclusivizers/particularizers (*just*, *only*;
+434 against 204). Open the concordance of a key domain before interpreting it: before the
+corrections described in [Semantic tags](corpora.md#semantic-tags-usas), Obama's first key domain
+was `A13.3` Degree: Boosters, because the relative pronoun *that* was tagged `A13.3`.
 
 ## Reference corpora
 

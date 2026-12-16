@@ -16,6 +16,11 @@ What is tagged
   Tagging is done sentence by sentence: an expression never spans two sentences. PyMUSAS's
   wildcard multi-word matching is made faster (speed_up), with the same results.
 
+Departures from PyMUSAS (adjust(), listed in meta.json as semantic_tags.adjustments)
+  deterministic        a fixed order among equally ranked matches (PyMUSAS's followed the hash seed)
+  pos_backoff          English: UD-specific POS looked up under the lexicon's category first
+  excluded_templates   English: "*_VERB *_PRON" (= A5.4+) is not used
+
 Models (pymusas-models 0.3.3, CC BY-NC-SA 4.0, UCREL Research Centre)
   en  en_dual_none_contextual           English single-word and multi-word lexicons
   fr  fr_single_upos2usas_contextual    French single-word lexicon
@@ -127,6 +132,119 @@ def load_tagger(lang: str):
     return model, model.get_pipe("pymusas_rule_based_tagger")
 
 
+# English: the lexicon's POS labels follow CLAWS-based USAS conventions, spaCy's follow Universal
+# Dependencies. Where a word has no entry for its UPOS, these are the categories under which the
+# same function words are listed (be/have/do: AUX -> VERB; our, what, relative that: PRON -> DET;
+# than: ADP -> SCONJ; more, many, few, same: ADJ -> DET...), tried in order before PyMUSAS's
+# POS-free entries, which may come from any POS (relative "that" -> A13.3 from "that|ADV", auxiliary
+# "do" -> S1.1.3+ from "do|NOUN", a party).
+POS_BACKOFF = {"AUX": ("VERB",), "PRON": ("DET",), "DET": ("PRON",), "ADP": ("SCONJ",),
+               "SCONJ": ("ADP", "ADV"), "CCONJ": ("SCONJ", "ADV"), "ADJ": ("DET",)}
+
+
+class _BackoffRule:
+    """A SingleWordRule whose tokens without an entry for their UPOS are looked up under the
+    POS_BACKOFF categories (the first that has an entry for the word), before the POS-free ones."""
+
+    def __init__(self, rule, backoff=POS_BACKOFF):
+        self.rule, self.backoff, self.lexicon = rule, backoff, rule.lexicon_collection
+
+    def has(self, token, lemma, pos):
+        return any(f"{x}|{pos}" in self.lexicon for x in (token, lemma, token.lower(), lemma.lower()))
+
+    def mapped(self, token, lemma, pos):
+        if pos in self.backoff and not self.has(token, lemma, pos):
+            for alt in self.backoff[pos]:
+                if self.has(token, lemma, alt):
+                    return alt
+        return pos
+
+    def __call__(self, tokens, lemmas, pos_tags):
+        return self.rule(tokens, lemmas, [self.mapped(t, lm, p) for t, lm, p in zip(tokens, lemmas, pos_tags)])
+
+    def __getattr__(self, name):
+        return getattr(self.rule, name)
+
+
+# English multi-word templates left out: no word is specified, and the tag cannot hold for every
+# match ("any verb + any pronoun" = A5.4+ Evaluation: Authentic would tag "thank you", "protect
+# our", "make it"... about 3% of the tokens of the demo corpus).
+EXCLUDED_TEMPLATES = {"en": frozenset({"*_VERB *_PRON"})}
+
+
+class _FilterRule:
+    """A rule whose matches of the excluded templates are dropped."""
+
+    def __init__(self, rule, excluded):
+        self.rule, self.excluded = rule, excluded
+
+    def __call__(self, tokens, lemmas, pos_tags):
+        return [[d for d in ds if d.lexicon_entry_match not in self.excluded]
+                for ds in self.rule(tokens, lemmas, pos_tags)]
+
+    def __getattr__(self, name):
+        return getattr(self.rule, name)
+
+
+def _specificity(d):
+    """Tie-break among equally ranked matches: more words given literally first, then more literal
+    characters, then the template and tags themselves (any fixed order)."""
+    words = [x.rsplit("_", 1)[0] for x in d.lexicon_entry_match.split()]
+    literal = [w for w in words if set(w) - {"*"}]
+    return (-len(literal), -sum(len(w.replace("*", "")) for w in literal), d.lexicon_entry_match,
+            d.semantic_tags)
+
+
+def _deterministic_lowest_ranks(token_ranking_data, token_rankings, ranking_data_to_exclude=None):
+    """ContextualRuleBasedRanker.get_global_lowest_ranks with a fixed order among matches of equal
+    rank: PyMUSAS iterates a set there, so the choice between, e.g., "Middle_* East_*" (Z2) and
+    "*_PROPN *_PROPN" (Z1mf), both of rank 2102111, changed with Python's hash seed."""
+    import collections
+    exclude = ranking_data_to_exclude or set()
+    by_rank = collections.defaultdict(set)
+    for token_data, token_ranking in zip(token_ranking_data, token_rankings):
+        for data, rank in zip(token_data, token_ranking):
+            if data not in exclude:
+                by_rank[rank].add(data)
+    lowest = [None] * len(token_ranking_data)
+    for rank in sorted(by_rank):
+        for data in sorted(by_rank[rank], key=_specificity):
+            start, end = data.token_match_start_index, data.token_match_end_index
+            if any(lowest[start:end]):
+                continue
+            for i in range(start, end):
+                lowest[i] = data
+    return lowest
+
+
+def _adjustments(lang):
+    return ["deterministic"] + (["pos_backoff"] if lang == "en" else []) + \
+        (["excluded_templates"] if EXCLUDED_TEMPLATES.get(lang) else [])
+
+
+def adjust(tagger, lang: str) -> list[str]:
+    """This application's departures from stock PyMUSAS, recorded in meta.json:
+    - deterministic: a fixed order among equally ranked matches (all languages);
+    - pos_backoff: POS_BACKOFF on the English single-word rule (the French model maps UPOS itself);
+    - excluded_templates: EXCLUDED_TEMPLATES dropped from the multi-word rule."""
+    from pymusas.rankers.lexicon_entry import ContextualRuleBasedRanker
+    from pymusas.taggers.rules.mwe import MWERule
+    from pymusas.taggers.rules.single_word import SingleWordRule
+    ContextualRuleBasedRanker.get_global_lowest_ranks = staticmethod(_deterministic_lowest_ranks)
+    done = ["deterministic"]
+    rules = []
+    for r in tagger.rules:
+        if lang == "en" and isinstance(r, SingleWordRule):
+            r = _BackoffRule(r)
+            done.append("pos_backoff")
+        elif isinstance(r, MWERule) and EXCLUDED_TEMPLATES.get(lang):
+            r = _FilterRule(r, EXCLUDED_TEMPLATES[lang])
+            done.append("excluded_templates")
+        rules.append(r)
+    tagger.rules = rules
+    return done
+
+
 def speed_up(tagger) -> bool:
     """Make PyMUSAS's wildcard multi-word matching faster, with the same results.
 
@@ -214,7 +332,8 @@ def _init_worker(lang):
     warnings.filterwarnings("ignore", message="Overwritten the spaCy Token extension")
     nlp, tagger = load_tagger(lang)
     speed_up(tagger)
-    _WORKER.update(nlp=nlp, tagger=tagger)
+    adjusted = adjust(tagger, lang)
+    _WORKER.update(nlp=nlp, tagger=tagger, adjusted=adjusted)
 
 
 def _tag_batch(sentences):
@@ -318,7 +437,8 @@ def tag_index(idx: Path, lang: str | None = None, log=print, processes: int = 1,
              "mwe_tokens": mwe_tokens}
     meta["semantic_tags"] = {"tagger": f"PyMUSAS {importlib.metadata.version('pymusas')}",
                              "model": f"{MODELS[lang]} {model_version}".strip(),
-                             "language": lang, "tagged": time.strftime("%Y-%m-%d %H:%M"), **stats}
+                             "language": lang, "adjustments": _adjustments(lang),
+                             "tagged": time.strftime("%Y-%m-%d %H:%M"), **stats}
     tmp = idx / "meta.json.tmp"
     tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(idx / "meta.json")

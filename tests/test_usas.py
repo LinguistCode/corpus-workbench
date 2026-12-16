@@ -303,3 +303,70 @@ def test_semtags_job(client):
     assert j["progress"] == 1.0
     info = ok(c.get("/api/info?corpus=plain"))                  # reloaded with the new attribute
     assert "sem" in info["attrs"] and info["semantic_tags"]["tokens"] == info["tokens"]
+
+
+# --------------------------------------------------------------------------- departures from PyMUSAS
+ADJUST_SENTENCES = [
+    # word, lemma, UPOS (as spaCy gives them)
+    [("the", "the", "DET"), ("jobs", "job", "NOUN"), ("that", "that", "PRON"), ("we", "we", "PRON"),
+     ("do", "do", "AUX"), ("not", "not", "PART"), ("want", "want", "VERB")],
+    [("more", "more", "ADJ"), ("jobs", "job", "NOUN"), ("and", "and", "CCONJ"), ("that", "that", "SCONJ"),
+     ("is", "be", "AUX"), ("that", "that", "ADV"), ("big", "big", "ADJ")],
+    [("we", "we", "PRON"), ("protect", "protect", "VERB"), ("our", "our", "PRON"), ("people", "people", "NOUN")],
+    [("we", "we", "PRON"), ("will", "will", "AUX"), ("make", "make", "VERB"), ("it", "it", "PRON")],
+    [("peace", "peace", "NOUN"), ("in", "in", "ADP"), ("the", "the", "DET"), ("Middle", "Middle", "PROPN"),
+     ("East", "East", "PROPN"), ("and", "and", "CCONJ"), ("Social", "Social", "PROPN"),
+     ("Security", "Security", "PROPN")],
+]
+
+
+def _tag(sentences):
+    usas._init_worker("en")
+    tags, _ = usas._tag_batch([tuple(map(list, zip(*s))) for s in sentences])
+    out, i = [], 0
+    for s in sentences:
+        out.append(tags[i:i + len(s)])
+        i += len(s)
+    return out
+
+
+@needs_en
+def test_adjustments_to_pymusas():
+    rel, more, protect, make, names = _tag(ADJUST_SENTENCES)
+    # POS backoff: relative "that" (PRON) and auxiliary "do" take the DET and VERB entries, not the
+    # POS-free ones of "that|ADV" (A13.3) and "do|NOUN" (S1.1.3+, a party); "more" (ADJ) the DET one
+    assert rel[2] == "Z5" and rel[4] == "A1.1.1"
+    assert more[0] == "N5++"
+    # a word with an entry for its own POS keeps it
+    assert more[3] == "Z5" and more[5] == "A13.3" and more[4] == "A3+"
+    # "any verb + any pronoun" = A5.4+ is excluded; lexically specified templates still apply
+    assert protect[1:3] != ["A5.4+", "A5.4+"] and protect[2] == "Z8"
+    assert make[2:] == ["X9.2+", "X9.2+"]
+    # ties between "Middle_* East_*" and "*_PROPN *_PROPN" go to the template that gives words
+    assert names[3:5] == ["Z2", "Z2"] and names[6:] == ["I1.1/G1.1", "I1.1/G1.1"]
+    assert usas._adjustments("en") == ["deterministic", "pos_backoff", "excluded_templates"]
+    assert usas._adjustments("fr") == ["deterministic"]
+
+
+@needs_en
+def test_tags_do_not_depend_on_the_hash_seed():
+    """PyMUSAS breaks ties between equally ranked matches by set order, which follows Python's hash
+    seed (stock PyMUSAS gave Z2 or Z1mf to "Middle East" from one run to the next)."""
+    code = ("import sys, json; sys.path[:0] = [sys.argv[1], sys.argv[1] + '/tests']; "
+            "import test_usas as t; print(json.dumps(t._tag(t.ADJUST_SENTENCES)))")
+    runs = set()
+    for seed in ("1", "2", "3", "5"):
+        r = subprocess.run([sys.executable, "-c", code, str(ROOT)], capture_output=True, text=True,
+                           env={**os.environ, "PYTHONHASHSEED": seed}, cwd=ROOT)
+        assert r.returncode == 0, r.stderr
+        runs.add(r.stdout.strip().splitlines()[-1])
+    assert len(runs) == 1
+
+
+def test_specificity_order():
+    from types import SimpleNamespace as N
+    a = N(lexicon_entry_match="*_PROPN *_PROPN", semantic_tags=("Z1mf",))
+    b = N(lexicon_entry_match="Middle_* East_*", semantic_tags=("Z2",))
+    c = N(lexicon_entry_match="mak*_* it_PRON", semantic_tags=("X9.2+",))
+    d = N(lexicon_entry_match="*_VERB it_PRON", semantic_tags=("A1",))
+    assert sorted([a, b, c, d], key=usas._specificity) == [b, c, d, a]

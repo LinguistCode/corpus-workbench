@@ -308,6 +308,31 @@ single-word lexicon only. When several entries match, the longest expression win
 with the token's POS over one without, then the lemma over the form. All the tokens of a
 multi-word expression receive the expression's tag. Expressions never cross a sentence boundary.
 
+**Departures from PyMUSAS.** Three changes, recorded in the corpus's `meta.json`
+(`semantic_tags.adjustments`), correct errors found in the demonstration corpus:
+
+1. *Deterministic choice* (both languages). When two matches have the same rank, PyMUSAS takes
+   whichever comes first in a Python set, whose order changes from one run to the next: *Middle
+   East* was `Z2` (template *Middle\_\* East\_\**) or `Z1mf` (template *\*\_PROPN \*\_PROPN*, any two
+   proper nouns) depending on the run. The template that gives more words literally now wins, so
+   the same corpus always gets the same tags.
+2. *POS backoff* (English). spaCy follows Universal Dependencies, where *be*, *have* and *do* are
+   `AUX`, possessive and relative words (*our*, *what*, relative *that*) are `PRON`, and *more*,
+   *many*, *few* are often `ADJ`; the lexicon lists these words as `VERB`, `DET` and `DET`. With no
+   entry for its own POS, PyMUSAS falls back on entries without POS, which may come from any part
+   of speech: relative *that* became `A13.3` (Degree: Boosters, from *that* the adverb) and
+   auxiliary *do* `S1.1.3+` (Participating, from *do* the noun, a party). A token without an entry
+   for its POS now first takes the entry of the corresponding category (`AUX`→`VERB`,
+   `PRON`→`DET`, `DET`→`PRON`, `ADP`→`SCONJ`, `SCONJ`→`ADP`/`ADV`, `CCONJ`→`SCONJ`/`ADV`,
+   `ADJ`→`DET`): relative *that* is `Z5` (grammatical bin), as with CLAWS-based USAS, *do* `A1.1.1`,
+   *more jobs* `N5++`.
+3. *One template left out* (English). *\*\_VERB \*\_PRON* (any verb followed by any pronoun) is
+   tagged `A5.4+` (Evaluation: Authentic) in the lexicon: it gave that tag to *let me*,
+   *tell you*, *protect our*, *fear nothing*… 7,162 tokens (3.2%) of the demonstration corpus. It is
+   not used.
+
+Together they change 9,867 tags (4.4%) of the demonstration corpus.
+
 **What `sem` holds.** A lexicon entry lists the token's possible tags, most likely first; `sem` holds
 the first one only, without disambiguation in context (the other tags are discarded). Its values:
 
@@ -340,10 +365,9 @@ the demonstration corpus.
 > [!WARNING]
 > The tags are assigned without word sense disambiguation: *war* is always `G3` (Warfare), never
 > `S7.3` (Competition), and *come* always `M1` (Moving, coming and going). Precision is therefore
-> lower for polysemous words. Lexicon gaps also give systematic errors: the English lexicon has
-> entries for *that* as a conjunction, a determiner and an adverb, but not as a pronoun, so the
-> relative pronoun *that* falls back on the POS-free entry and is tagged `A13.3` (Degree:
-> Boosters). Some multi-word matches are spurious (*front of the house* is read as one expression
+> lower for polysemous words. Words with no entry for their part of speech, even after the
+> backoff above, take an entry without POS, which may belong to another sense. Some multi-word
+> matches are spurious (*front of the house* is read as one expression
 > in *in front of the house*). Check the concordance of a tag before interpreting its frequency.
 
 > [!NOTE]

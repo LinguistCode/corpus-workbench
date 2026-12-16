@@ -169,8 +169,8 @@ def main():
         check(k["total"] == 1, "hyphenated word kept whole")
         j = app.job("/api/manage/semtags", {"corpus": "presidents-en"})
         check(j["status"] == "done", f"semantic tags with 2 processes {j['error'] or ''}")
-        k = app.ok("/api/kwic", {"corpus": "presidents-en", "query": '[sem="E5-"]', "qtype": "cql"})
-        check(k["total"] == 1, f"semantic tags searchable ({k['total']} hit for E5-: Fear; fear nothing is an expression)")
+        k = app.ok("/api/kwic", {"corpus": "presidents-en", "query": '[lc="fear" & sem="E5-"]', "qtype": "cql"})
+        check(k["total"] == 1, f"semantic tags searchable ({k['total']} hit for fear as E5-: Fear/shock)")
 
         fr = tmp / "fr"
         fr.mkdir()
