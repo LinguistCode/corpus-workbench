@@ -123,6 +123,7 @@ async def lifespan(_app):
 
 app = FastAPI(title="Corpus app", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.state.shutdown = None     # set by the desktop app: closes its window and stops the server
+app.state.at_exit = None      # set by the desktop app: a list of functions it runs after stopping
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 
@@ -1116,7 +1117,8 @@ def update_install(request: Request):
     if jobs is not None and any(j.status in ("queued", "running") for j in jobs.jobs.values()):
         raise HTTPException(409, "A task is still running (building or importing a corpus): wait for it to "
                                  "finish, or cancel it, before updating")
-    updater.install(CONFIG_DIR / "logs" / "update-install.log")
+    # the desktop app (app/desktop.py) starts the installer once its server has stopped
+    updater.install(CONFIG_DIR / "logs" / "update-install.log", at_exit=app.state.at_exit)
     if app.state.shutdown is not None:
         threading.Timer(1.0, app.state.shutdown).start()
     return {**updater.status(), "installing": True}

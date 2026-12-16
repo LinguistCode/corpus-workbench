@@ -110,7 +110,9 @@ def main():
     stale.write_text("must be removed by the update", encoding="utf-8")
 
     env = {**os.environ, "CORPUS_UPDATE_API": api}
-    proc = subprocess.Popen([str(app / "python" / "python.exe"), "-E", "-s", "-X", "utf8", str(app / "CorpusWorkbench.pyw"),
+    # pythonw.exe, as the Start-menu shortcut: no console (a console app would get the Ctrl+C that
+    # Restart Manager sends to close console programs, and so would this script, sharing its console)
+    proc = subprocess.Popen([str(app / "python" / "pythonw.exe"), "-E", "-s", "-X", "utf8", str(app / "CorpusWorkbench.pyw"),
                              "--server-only", "--config", str(cfg), "--port", str(port)], cwd=app, env=env)
     base = f"http://127.0.0.1:{port}"
     try:
@@ -155,6 +157,11 @@ def main():
         wait("relaunched app to stop", lambda: not _answers(relaunched), 60)
         print("UPDATE TEST OK")
         return 0
+    except BaseException:
+        for f in (cfg / "logs" / "app.log", cfg / "logs" / "update-install.log"):
+            if f.exists():
+                print(f"---- {f.name}:\n" + "\n".join(f.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]))
+        raise
     finally:
         if proc.poll() is None:
             proc.kill()

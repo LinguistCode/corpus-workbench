@@ -5,8 +5,9 @@
 2. Updater.download(): download that release's installer, CorpusWorkbench-Setup-<version>.exe,
    into <config>/updates, checking its size and the SHA-256 digest that GitHub publishes for every
    release asset. A file that does not match is deleted, never run.
-3. Updater.install(): check the digest again, start the installer without questions
-   (/SILENT: only its progress window), and let the caller close the app. The installer closes
+3. Updater.install(): check the digest again and start the installer without questions
+   (/SILENT: only its progress window) once the app has closed (the desktop app starts it after
+   stopping its server). The installer closes
    anything still using the program files (Restart Manager), replaces the program and, given
    /RELAUNCH=1 (installer.iss), starts the new version. The data folder and settings are outside
    the program folder and are not touched.
@@ -233,8 +234,11 @@ class Updater:
         return [str(self.path), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/CLOSEAPPLICATIONS",
                 "/RELAUNCH=1", f"/LOG={log_path}"]
 
-    def install(self, log_path: Path, popen=None) -> list[str]:
-        """Start the verified installer, detached from this process (which the caller then stops)."""
+    def install(self, log_path: Path, popen=None, at_exit: list | None = None) -> list[str]:
+        """Check the downloaded installer again and start it, detached from this process (which
+        the caller then stops). With `at_exit` (the desktop app's list of things to do once its
+        server has stopped), the start is appended there instead: the installer then never finds
+        the app still running."""
         with self.lock:
             if self.dl["state"] != "ready" or self.path is None or not self.path.exists():
                 raise UpdateError("Download the update first")
@@ -245,14 +249,22 @@ class Updater:
                 self.dl.update(state="error", error="The downloaded installer has changed since it was checked; download it again")
                 raise UpdateError(self.dl["error"])
             cmd = self.command(log_path)
-            flags = 0
-            if os.name == "nt":
-                flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
             log_path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                (popen or subprocess.Popen)(cmd, creationflags=flags, close_fds=True, cwd=str(self.dir),
-                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except OSError as ex:
-                raise UpdateError(f"The installer could not be started: {ex}") from None
+            if at_exit is not None:
+                at_exit.append(lambda: launch(cmd, self.dir, popen))
+            else:
+                launch(cmd, self.dir, popen)
             self.dl["state"] = "installing"
             return cmd
+
+
+def launch(cmd: list[str], cwd: Path, popen=None):
+    """Start the installer detached from this process: it outlives the app."""
+    flags = 0
+    if os.name == "nt":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        (popen or subprocess.Popen)(cmd, creationflags=flags, close_fds=True, cwd=str(cwd),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as ex:
+        raise UpdateError(f"The installer could not be started: {ex}") from None

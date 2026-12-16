@@ -315,6 +315,33 @@ def test_install_starts_the_installer_silently_and_detached(gh, tmp_path):
     assert log.parent.is_dir() and u.dl["state"] == "installing"
 
 
+def test_install_can_wait_for_the_app_to_stop(gh, tmp_path):
+    """The desktop app passes its at-exit list: the installer starts only after the server has
+    stopped (app/desktop.py run_at_exit), so it never finds the app still running."""
+    u = ready_updater(gh, tmp_path)
+    calls, at_exit = [], []
+    u.install(tmp_path / "log.txt", popen=lambda cmd, **kw: calls.append(cmd), at_exit=at_exit)
+    assert calls == [] and len(at_exit) == 1 and u.dl["state"] == "installing"
+    from app import desktop
+    assert desktop.run_at_exit(at_exit) == 0
+    assert calls and calls[0][1] == "/SILENT"
+
+
+def test_installer_that_cannot_start_at_exit_is_reported(gh, tmp_path, monkeypatch):
+    u = ready_updater(gh, tmp_path)
+    at_exit = []
+
+    def boom(*a, **k):
+        raise PermissionError("blocked")
+
+    u.install(tmp_path / "log.txt", popen=boom, at_exit=at_exit)
+    from app import desktop
+    shown = []
+    monkeypatch.setattr(desktop, "message_box", lambda text, **kw: shown.append(text))
+    assert desktop.run_at_exit(at_exit) == 1
+    assert "could not be started: blocked" in shown[0] and "releases" in shown[0]
+
+
 def test_install_refuses_a_file_changed_after_download(gh, tmp_path):
     u = ready_updater(gh, tmp_path)
     u.path.write_bytes(b"MZ something else")
@@ -401,8 +428,11 @@ def test_api_download_and_install(desktop, gh, monkeypatch):
     calls, stopped = [], threading.Event()
     monkeypatch.setattr(up.subprocess, "Popen", lambda cmd, **kw: calls.append(cmd))
     main.app.state.shutdown = stopped.set
+    main.app.state.at_exit = at_exit = []            # as app/desktop.py sets it
     r = c.post("/api/update/install", headers=H)
     assert r.status_code == 200 and r.json()["installing"]
+    assert calls == [] and len(at_exit) == 1         # started once the server has stopped
+    at_exit[0]()
     assert calls[0][0].endswith("CorpusWorkbench-Setup-9.1.0.exe")
     assert f"/LOG={cfg / 'logs' / 'update-install.log'}" in calls[0]
     assert stopped.wait(5), "the app must close so that the installer can replace it"
