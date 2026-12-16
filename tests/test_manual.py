@@ -215,6 +215,16 @@ def test_numbers_quoted_from_the_demo_corpus(demo):
     assert (round(love["logdice"], 2), round(love["mi"], 2)) == (10.82, 6.74)
     coll = (DOCS / "collocations.md").read_text(encoding="utf-8")
     assert "logDice 10.82" in coll and "MI 6.74" in coll and "276 hits" in coll
+    # Frequency > progression: Bush's speeches end at token 114,978; hits before; bandwidth and peak
+    bush = [i for i, d in enumerate(demo.docs) if d.get("president") == "Bush"]
+    assert bush == list(range(len(bush))) and int(demo.doc_starts[len(bush)]) == 114_978
+    r = demo.progression([q, demo.build_cql("terror", "simple")])
+    fr, te = r["series"]
+    assert sum(p < 114_978 for p in fr["positions"]) == 237 and (te["hits"], sum(p < 114_978 for p in te["positions"])) == (115, 113)
+    assert (round(fr["density"]["bandwidth"]), round(max(fr["density"]["values"])), round(fr["pm"])) == (10_388, 3_744, 1_242)
+    freq = (DOCS / "frequency.md").read_text(encoding="utf-8")
+    assert all(x in freq for x in ("114,978 (51.7% of the text)", "237 of the 276 hits", "113 of the 115",
+                                   "10,388 tokens", "3,744 per million", "1,242"))
 
 
 # ---------------------------------------------------------------- legibility
