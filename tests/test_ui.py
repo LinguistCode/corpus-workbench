@@ -616,9 +616,9 @@ def test_coding_menu_of_categories_removed_lines_and_saved_dimensions(server, br
     assert page.eval_on_selector_all("#cat-menu .cat-opt", "os => os.map(o => o.textContent)") == ["emotion1", "concern2", "other3"]
     for o in page.evaluate(AUDIT):
         raise AssertionError(f"low contrast: {o}")
-    page.click("#cat-menu .cat-opt:nth-child(2)")
+    with page.expect_response(lambda r: r.url.endswith("/code") and r.ok):
+        page.click("#cat-menu .cat-opt:nth-child(2)")
     assert page.query_selector("#cat-menu") is None
-    page.wait_for_load_state("networkidle")
     first = page.get_attribute("#cd-lines tbody tr:first-child", "data-i")
     pr = _api(server, f"/api/coding/{pid}")
     sense = pr["dimensions"][0]
@@ -631,8 +631,8 @@ def test_coding_menu_of_categories_removed_lines_and_saved_dimensions(server, br
     page.keyboard.press("Escape")
     assert page.query_selector("#cat-menu") is None
     page.keyboard.press("Space")
-    page.keyboard.press("2")
-    page.wait_for_load_state("networkidle")
+    with page.expect_response(lambda r: r.url.endswith("/code") and r.ok):
+        page.keyboard.press("2")
     assert _api(server, f"/api/coding/{pid}")["codes"]["A"][first][pr["dimensions"][1]["id"]] == \
         pr["dimensions"][1]["categories"][1]["id"]
     for o in page.evaluate(AUDIT):
