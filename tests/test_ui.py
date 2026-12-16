@@ -605,7 +605,9 @@ def test_coding_menu_of_categories_removed_lines_and_saved_dimensions(server, br
     errors = _watch(page)
     page.goto(server + "/#code")
     page.wait_for_selector("#page-code.on")
+    page.wait_for_load_state("networkidle")       # the first project shown, then the one selected
     page.select_option("#cd-proj", pid)
+    page.wait_for_load_state("networkidle")
     page.wait_for_selector("#cd-lines td.cats .cat-pick")
     # one button per dimension and line; the categories open on click
     assert page.eval_on_selector_all("#cd-lines tbody tr:first-child .cat-pick", "bs => bs.map(b => b.textContent)") == ["choose▾"] * 2
@@ -698,7 +700,9 @@ def test_coding_project_takes_a_new_query(server, browser):
     page.wait_for_selector("table.kwic td.node")
     page.evaluate("location.hash = 'code'")
     page.wait_for_selector("#page-code.on")
+    page.wait_for_load_state("networkidle")
     page.select_option("#cd-proj", pid)
+    page.wait_for_load_state("networkidle")
     page.wait_for_selector("#cd-lines .cat-pick")
     page.click("#cd-edit")
     assert "fear" in page.text_content("#cd-rq-use")
