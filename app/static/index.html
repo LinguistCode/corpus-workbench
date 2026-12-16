@@ -906,7 +906,9 @@
           <div class="tabs-inline" role="tablist">
             <button type="button" class="on" data-mgtab="text" role="tab">From files</button>
             <button type="button" data-mgtab="web" role="tab">From web pages</button>
+            <button type="button" data-mgtab="table" role="tab">From a table</button>
             <button type="button" data-mgtab="vertical" role="tab">From Sketch Engine</button>
+            <button type="button" data-mgtab="archive" role="tab">From an archive</button>
           </div>
           <form id="mg-form" class="pad mg-form" autocomplete="off">
             <div data-src="text">
@@ -925,6 +927,17 @@
               <label class="check"><input type="checkbox" id="mg-web-depth"> Also the pages they link to on the same site (depth 1), where the site's robots.txt allows it</label>
               <label class="block" id="mg-web-max-l" hidden>Maximum number of pages <input type="number" id="mg-web-max" min="1" max="5000" value="200"></label>
             </div>
+            <div data-src="table" hidden>
+              <p class="hint mg-lead">A CSV or TSV file, e.g. saved from Excel or LibreOffice: one row per document, one column with its text, the other columns become its metadata. The first row names the columns.</p>
+              <label class="block">Table of documents
+                <span class="path-row"><input id="mg-in-table" placeholder="e.g. C:\Users\me\Documents\articles.csv" spellcheck="false">
+                <button type="button" class="btn small browse" data-browse="csv" data-target="#mg-in-table">Browse…</button></span></label>
+              <p class="hint mg-inspect" id="mg-inspect-table"></p>
+              <div class="row-inline mg-table-cols">
+                <label>Text column <select id="mg-text-col"></select></label>
+                <label>Document names <select id="mg-id-col"><option value="">row numbers</option></select></label>
+              </div>
+            </div>
             <div data-src="vertical" hidden>
               <p class="hint mg-lead">In Sketch Engine: <i>Manage corpus › Download › vertical</i>. Tokens, tags and lemmas are kept exactly as in the file.</p>
               <label class="block">Vertical file (or a folder of them)
@@ -936,12 +949,19 @@
               <label class="block">Structure that is the document <span class="opt">optional</span>
                 <input id="mg-doc-struct" placeholder="doc" spellcheck="false"></label>
             </div>
+            <div data-src="archive" hidden>
+              <p class="hint mg-lead">A corpus archive (<code>.zip</code>) exported from Corpus Workbench (the <i>Archive</i> button below, or <i>Corpus info › Export</i>): the corpus as it was annotated, with its metadata schema, subcorpora, excluded documents and coding projects. Every file is checked before the corpus is added.</p>
+              <label class="block">Corpus archive
+                <span class="path-row"><input id="mg-in-archive" placeholder="e.g. C:\Users\me\Downloads\my-corpus-archive.zip" spellcheck="false">
+                <button type="button" class="btn small browse" data-browse="archive" data-target="#mg-in-archive">Browse…</button></span></label>
+              <p class="hint mg-inspect" id="mg-inspect-archive"></p>
+            </div>
             <label class="block" data-src="text vertical">Metadata table (CSV) <span class="opt">optional</span>
               <span class="path-row"><input id="mg-meta" placeholder="a CSV file with a file column" spellcheck="false">
               <button type="button" class="btn small browse" data-browse="csv" data-target="#mg-meta">Browse…</button></span></label>
             <p class="hint mg-inspect" id="mg-inspect-meta" data-src="text vertical"></p>
             <label class="block">Corpus name <input id="mg-name" placeholder="e.g. Nineteenth-century novels"></label>
-            <div data-src="text web">
+            <div data-src="text web table">
               <fieldset class="mg-fs"><legend>Language</legend>
                 <label><input type="radio" name="mg-lang" value="en" checked> English</label>
                 <label><input type="radio" name="mg-lang" value="fr"> French</label>
@@ -952,10 +972,10 @@
               </fieldset>
               <label class="check"><input type="checkbox" id="mg-hyphens" checked> Keep hyphenated words as one token (<i>God-fearing</i>), as Sketch Engine does</label>
             </div>
-            <label class="check"><input type="checkbox" id="mg-sem"> Add semantic tags (USAS, with PyMUSAS: English and French), as the attribute <code>sem</code></label>
+            <label class="check" data-src="text web table vertical"><input type="checkbox" id="mg-sem"> Add semantic tags (USAS, with PyMUSAS: English and French), as the attribute <code>sem</code></label>
             <label class="check" data-src="text vertical"><input type="checkbox" id="mg-dates" checked> Read dates and years in file names (<code>1862-04-03_preface.txt</code>, <code>Balzac_1835.txt</code>)</label>
             <div class="row"><button type="submit" class="btn primary" id="mg-go">Create the corpus</button></div>
-            <p class="hint">Folder levels, dates in file names and the columns of the metadata table become document attributes; you can rename them and set their types afterwards in <a href="#info">Corpus info</a>. A new name creates a new corpus; an existing name asks before replacing it (its subcorpora are kept).</p>
+            <p class="hint" data-src="text web table vertical">Folder levels, dates in file names and the columns of the metadata table become document attributes; you can rename them and set their types afterwards in <a href="#info">Corpus info</a>. A new name creates a new corpus; an existing name asks before replacing it (its subcorpora are kept).</p>
           </form>
         </div>
 

@@ -1814,6 +1814,7 @@ const EXPORT_FORMATS = {
   vert: ["Vertical file (.vert)", "One token per line: word, tag, lemma, then the other attributes; <doc>, <p>, <s> and <g/> (no space). For Sketch Engine, NoSketch Engine, CQPweb (cwb-encode) or a re-import here."],
   xml: ["XML, one file per document (.zip)", "<text> with the metadata, <p>, <s>, and one <w lemma tag pos …> element per token. For #LancsBox (XML with word elements) and other XML-aware tools."],
   txt: ["Plain text, one file per document (.zip)", "The running text rebuilt from the index, one paragraph per line, without annotation."],
+  archive: ["Corpus archive (.zip)", "The whole corpus as it is here: annotation, metadata schema, subcorpora, excluded documents (still excluded) and coding projects, to import into Corpus Workbench on another computer (Corpora › From an archive)."],
 };
 function exportCard() {
   const I = S.info;
@@ -1822,9 +1823,12 @@ function exportCard() {
   const struct = el("select", { id: "ex-struct", title: "Name of the document structure: doc (Sketch Engine) or text (CQPweb)" }, el("option", { value: "doc" }, "<doc>"), el("option", { value: "text" }, "<text>"));
   const help = el("p", { class: "hint", id: "ex-help" });
   const link = el("a", { class: "btn primary", id: "ex-go", download: "" }, "Download");
+  const note = el("p", { class: "hint" }, "Excluded documents are left out. Spaces are kept inside paragraphs; a line break inside a sentence becomes a space.");
   const upd = () => {
     help.textContent = EXPORT_FORMATS[fmt.value][1];
     struct.closest("label").hidden = fmt.value !== "vert";
+    sub.closest("label").hidden = note.hidden = fmt.value === "archive";
+    if (fmt.value === "archive") { link.href = "/api/export/archive?" + new URLSearchParams({ corpus: S.corpus }); return; }
     const q = new URLSearchParams({ corpus: S.corpus, format: fmt.value });
     if (sub.value) q.set("subcorpus", sub.value);
     if (fmt.value === "vert") q.set("struct", struct.value);
@@ -1832,7 +1836,7 @@ function exportCard() {
   };
   const card = el("div", { class: "card pad info-export" }, el("h2", {}, "Export the corpus"),
     el("div", { class: "row-inline" }, el("label", {}, "Documents ", sub), el("label", {}, "Format ", fmt), el("label", {}, "Structure ", struct), link),
-    help, el("p", { class: "hint" }, "Excluded documents are left out. Spaces are kept inside paragraphs; a line break inside a sentence becomes a space."));
+    help, note);
   [sub, fmt, struct].forEach(x => x.addEventListener("change", upd));
   upd();
   return card;

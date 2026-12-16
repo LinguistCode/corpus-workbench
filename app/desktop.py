@@ -140,6 +140,7 @@ class Bridge:
         "vertical": ("Vertical files (*.vert;*.vrt;*.vertical;*.txt;*.tsv)", "All files (*.*)"),
         "vertical-file": ("Vertical files (*.vert;*.vrt;*.vertical;*.txt;*.tsv)", "All files (*.*)"),
         "csv": ("CSV files (*.csv;*.tsv;*.txt)", "All files (*.*)"),
+        "archive": ("Corpus archives (*.zip)", "All files (*.*)"),
     }
 
     def __init__(self):

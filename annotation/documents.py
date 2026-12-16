@@ -232,3 +232,188 @@ def _pdf(path) -> list[str]:
         if para:
             out.append(" ".join(para))
     return out
+
+
+# ------------------------------------------------------------------------------------ tables
+# A table of documents (CSV or TSV): one row per document, one column holding the text, the
+# other columns holding the document's metadata. build_corpus.py --table writes each text to a
+# .txt file and the other columns to a metadata table, then builds the corpus from them.
+TABLE_SUFFIXES = (".csv", ".tsv", ".tab", ".txt")
+TEXT_NAMES = ("text", "texte", "content", "contenu", "body")
+ID_NAMES = ("file", "filename", "id", "doc", "doc_id", "document")
+DELIMITERS = ("\t", ";", ",")
+_WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
+
+
+def _decode(raw: bytes) -> tuple[str, str]:
+    """UTF-8 (with or without a byte-order mark), else Windows-1252 (Excel's "CSV" on Western
+    European Windows)."""
+    try:
+        return raw.decode("utf-8-sig"), "utf-8"
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace"), "cp1252"
+
+
+def _sniff(text: str) -> str:
+    """The delimiter among tab, ; and , that splits the first rows into the same number of fields
+    as the header, with the most fields (quotes and line breaks inside quoted cells respected)."""
+    import csv
+    import io
+    sample = text[:256_000]
+    best, key = None, None
+    for d in DELIMITERS:
+        rows = []
+        reader = csv.reader(io.StringIO(sample, newline=""), delimiter=d)
+        try:
+            for row in reader:
+                rows.append(row)
+                if len(rows) > 51:
+                    break
+        except csv.Error:
+            continue
+        if len(rows) > 2 and len(sample) < len(text):
+            rows = rows[:-1]                       # the last row may be cut by the sample
+        if not rows or len(rows[0]) < 2:
+            continue
+        body = [r for r in rows[1:] if any(c.strip() for c in r)]
+        same = sum(len(r) == len(rows[0]) for r in body) / len(body) if body else 1.0
+        k = (same, len(rows[0]))
+        if key is None or k > key:
+            best, key = d, k
+    if best is None:
+        raise ValueError("The table has a single column: the first row must name the columns, "
+                         "separated by tabs, semicolons or commas")
+    return best
+
+
+def _parse_table(path: Path) -> dict:
+    import csv
+    import io
+    path = Path(path)
+    if not path.is_file():
+        raise ValueError(f"File not found: {path}")
+    text, encoding = _decode(path.read_bytes())
+    if not text.strip():
+        raise ValueError(f"{path.name} is empty")
+    delimiter = "\t" if path.suffix.lower() in (".tsv", ".tab") else _sniff(text)
+    csv.field_size_limit(2**31 - 1)                # a cell can hold a whole book
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+    header = next(reader, None)
+    if not header:
+        raise ValueError(f"{path.name} is empty")
+    columns, seen = [], {}
+    for i, h in enumerate(header, 1):
+        h = h.strip() or f"column {i}"
+        seen[h.lower()] = seen.get(h.lower(), 0) + 1
+        columns.append(h if seen[h.lower()] == 1 else f"{h} ({seen[h.lower()]})")
+    rows, numbers, empty = [], [], 0
+    try:
+        for k, row in enumerate(reader, 2):      # row numbers as in a spreadsheet: the header is row 1
+            if not any(c.strip() for c in row):
+                empty += 1
+                continue
+            if len(row) > len(columns):
+                if any(c.strip() for c in row[len(columns):]):
+                    raise ValueError(f"{path.name}, line {reader.line_num}: {len(row)} cells for {len(columns)} "
+                                     "columns (a cell holding the delimiter must be in double quotes)")
+                row = row[:len(columns)]
+            rows.append(row + [""] * (len(columns) - len(row)))
+            numbers.append(k)
+    except csv.Error as ex:
+        raise ValueError(f"{path.name}, line {reader.line_num}: {ex}") from None
+    return {"columns": columns, "rows": rows, "numbers": numbers, "empty_rows": empty, "encoding": encoding, "delimiter": delimiter}
+
+
+def _guess_columns(columns: list[str], rows: list[list[str]]) -> tuple[str, str | None]:
+    low = [c.lower() for c in columns]
+    text = next((columns[low.index(n)] for n in TEXT_NAMES if n in low), None)
+    if text is None:      # the column with the longest cells on average
+        means = [sum(len(r[j]) for r in rows) / max(1, len(rows)) for j in range(len(columns))]
+        text = columns[max(range(len(columns)), key=lambda j: means[j])]
+    ident = None
+    for n in ID_NAMES:
+        if n in low and columns[low.index(n)] != text:
+            j = low.index(n)
+            vals = [r[j].strip().lower() for r in rows]
+            if all(vals) and len(set(vals)) == len(vals):
+                ident = columns[j]
+                break
+    return text, ident
+
+
+def inspect_table(path: Path) -> dict:
+    """The columns of a table of documents, its number of rows, and the columns likely to hold
+    the text and the documents' names."""
+    t = _parse_table(path)
+    text, ident = _guess_columns(t["columns"], t["rows"])
+    j = t["columns"].index(text)
+    return {"columns": t["columns"], "rows": len(t["rows"]), "empty_rows": t["empty_rows"],
+            "encoding": t["encoding"], "delimiter": {"\t": "tab", ";": "semicolon", ",": "comma"}[t["delimiter"]],
+            "text_column": text, "id_column": ident,
+            "empty_texts": sum(1 for r in t["rows"] if not r[j].strip())}
+
+
+def doc_name(value: str) -> str:
+    """A document name usable as a file name on Windows, macOS and Linux."""
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", value).strip().rstrip(". ")[:120].rstrip(". ")
+    if not s or s.split(".")[0].lower() in _WINDOWS_DEVICES:
+        s = "_" + s
+    return s
+
+
+def read_table(path: Path, text_column: str | None = None, id_column: str | None = None) -> dict:
+    """The documents of a table: {"columns", "text_column", "id_column", "encoding", "delimiter",
+    "docs": [{"name", "row", "paragraphs", "meta"}], "skipped": [rows without text]}.
+
+    - text_column: default the column named text (or texte, content, contenu, body; case
+      ignored), else the column with the longest cells on average. Its paragraphs are its
+      non-empty lines, stripped, as for a .txt file.
+    - id_column: the documents' names; default a column named file, filename, id, doc, doc_id or
+      document whose values are all present and distinct, else the row numbers (row0002 for the
+      first row under the header, as in a spreadsheet). Names are made safe as file names
+      (doc_name) and distinct (a repeated name gets " (2)", " (3)" ...).
+    - meta: every other column, the name column included, values stripped; empty cells are left
+      out. A column named file that is not the name column is renamed "file (table)", since file
+      is the document's file name.
+    Rows whose text is empty are skipped (their row numbers are in "skipped")."""
+    t = _parse_table(path)
+    cols, rows = t["columns"], t["rows"]
+    guess_text, guess_id = _guess_columns(cols, rows)
+    for c in (text_column, id_column):
+        if c and c not in cols:
+            raise ValueError(f"No column named {c!r} in {Path(path).name} (columns: {', '.join(cols)})")
+    text_column = text_column or guess_text
+    id_column = id_column if id_column is not None else (guess_id if text_column != guess_id else None)
+    if id_column == text_column:
+        raise ValueError("The text and the documents' names must come from different columns")
+    jt = cols.index(text_column)
+    ji = cols.index(id_column) if id_column else None
+    width = max(4, len(str(t["numbers"][-1] if rows else 0)))
+    docs, skipped, used = [], [], {}
+    for k, r in zip(t["numbers"], rows):
+        paras = [ln.strip() for ln in r[jt].splitlines() if ln.strip()]
+        if not paras:
+            skipped.append(k)
+            continue
+        base = doc_name(r[ji]) if ji is not None and r[ji].strip() else f"row{k:0{width}d}"
+        if base.lower().endswith(".txt"):
+            base = base[:-4]
+        name, n = base, 1
+        while name.lower() in used:
+            n += 1
+            name = f"{base} ({n})"
+        used[name.lower()] = True
+        meta = {}
+        for j, c in enumerate(cols):
+            if j == jt or not r[j].strip():
+                continue
+            if c.lower() == "file":
+                if j == ji:
+                    continue                    # the same as the document's file name
+                c = "file (table)"
+            meta[c] = r[j].strip()
+        docs.append({"name": name, "row": k, "paragraphs": paras, "meta": meta})
+    if not docs:
+        raise ValueError(f"No row of {Path(path).name} has text in the column {text_column!r}")
+    return {"columns": cols, "text_column": text_column, "id_column": id_column, "encoding": t["encoding"],
+            "delimiter": t["delimiter"], "docs": docs, "skipped": skipped}

@@ -629,6 +629,32 @@ def export_corpus(corpus: str | None = None, subcorpus: str | None = None, forma
                              headers={"Content-Disposition": f'attachment; filename="{base}-{format}.zip"'})
 
 
+@app.get("/api/export/archive")
+def export_archive(corpus: str | None = None):
+    """The whole corpus as a portable archive (app/archive.py): index, schema, subcorpora, excluded
+    documents and coding projects, to import on another computer (Corpora page)."""
+    import tempfile
+    from . import archive, export
+    c = registry.get(corpus)
+    tmp = tempfile.TemporaryFile()
+    try:
+        archive.write_archive(c.data_dir, tmp)      # JSON files are replaced atomically: no lock needed
+    except Exception:
+        tmp.close()
+        raise
+    tmp.seek(0)
+    name = export.slug(c.meta.get("name") or c.cid) + "-archive.zip"
+
+    def gen():
+        try:
+            while chunk := tmp.read(1 << 20):
+                yield chunk
+        finally:
+            tmp.close()
+    return StreamingResponse(gen(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.post("/api/export/matrix")
 def export_matrix(r: MatrixReq):
     """A lexical matrix (items x parts) as a zip: wide and long tables, parts, parameters (app/matrix.py)."""
