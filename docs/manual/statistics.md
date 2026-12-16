@@ -99,6 +99,18 @@ See [Keywords › Statistics](keywords.md#statistics).
 
 See [Compare groups › Statistics](compare-groups.md#statistics).
 
+### Correspondence analysis and clustering
+
+| Method | Reference |
+|---|---|
+| Correspondence analysis (SVD of standardised residuals), contributions, squared cosines, supplementary points | [Benzécri 1973](references.md#benzecri1973); [Lebart, Piron & Morineau 2006](references.md#lebart2006); [Greenacre 2017](references.md#greenacre2017) |
+| Ward's hierarchical clustering (Lance–Williams update) | [Ward 1963](references.md#ward1963); [Lance & Williams 1967](references.md#lance1967) |
+| Suggested number of clusters (HCPC criterion) | [Husson, Josse & Pagès 2010](references.md#husson2010) |
+
+Validated against FactoMineR ([Lê, Josse & Husson 2008](references.md#le2008)) and ca
+([Nenadić & Greenacre 2007](references.md#nenadic2007)): see
+[Correspondence analysis › Statistics](correspondence-analysis.md#statistics).
+
 ### Time
 
 | Method | Reference |

@@ -33,9 +33,9 @@ You can delete it on the **Corpora** page; it does not come back.
   units they are counted in: all tokens, words without punctuation, or letter-only words (see
   [Settings](settings.md)).
 
-**The sidebar** lists the tools in three groups: *Search* (Concordance, Frequency, Collocations,
-Patterns, Coding), *Compare* (Keywords, Compare groups, Over time, Lexical diversity, Lexicons,
-Similar words) and *Corpus* (Subcorpora, Duplicates, Corpus info, Corpora, Help). On a narrow
+**The sidebar** lists the tools in three groups: *Search* (Concordance, Frequency, Word list,
+Collocations, Patterns, Coding), *Compare* (Keywords, Compare groups, Correspondence analysis, Over
+time, Lexical diversity, Lexicons, Similar words) and *Corpus* (Subcorpora, Duplicates, Corpus info, Corpora, Help). On a narrow
 window it folds into the ☰ button.
 
 **The dashboard** sums up the corpus (tokens, words, documents, sentences, subcorpora), links to

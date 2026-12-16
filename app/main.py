@@ -300,6 +300,24 @@ class DivReq(BaseModel):
     cluster: str | None = "auto"
 
 
+class CaReq(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    attr: str = "lemma"
+    unit: str = "words"
+    group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
+    by_doc: bool = False
+    min_freq: int = Field(10, ge=1)
+    max_rows: int = Field(200, ge=2, le=5000)
+    item_regex: str = ""
+    row_sup: list[str] = []
+    col_sup: list[str] = []
+    cluster: str = "cols"         # cols | rows | none
+    cluster_axes: int = Field(0, ge=0)
+    k: int = Field(0, ge=0)
+
+
 class TimeReq(Q):
     time_attr: str | None = None
     granularity: str = "year"     # year | quarter | month (for a date attribute)
@@ -612,6 +630,15 @@ def diversity(r: DivReq):
     t = time.time()
     res = c.lexical_diversity(r.subcorpus, r.attr, r.unit, r.window, r.group_attr, r.group_subcorpora, r.min_size,
                               cluster=r.cluster)
+    res["ms"] = round((time.time() - t) * 1000)
+    return res
+
+
+@app.post("/api/ca")
+def correspondence(r: CaReq):
+    c = registry.get(r.corpus)
+    t = time.time()
+    res = c.correspondence(r.subcorpus, **r.model_dump(exclude={"corpus", "subcorpus"}))
     res["ms"] = round((time.time() - t) * 1000)
     return res
 

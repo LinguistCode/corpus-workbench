@@ -76,6 +76,7 @@ so that the sample can be drawn again.
 | Collocations › By group | `collocates_by_group.csv` | per group: f, the statistic, G², p and Log Ratio; the key group; first line: query and Bonferroni α |
 | Keywords | `keywords.csv` | the keywords with all their measures |
 | Compare groups | `compare_groups.csv` | the group table, then the pairwise tests with raw and Bonferroni-adjusted p-values, the confidence intervals, and whether the permutation p is exact |
+| Correspondence analysis | `correspondence_analysis.csv` | the settings, the eigenvalues, then each column and row (active and supplementary) with frequency, mass, inertia, and coordinates, contributions and squared cosines on the first 10 axes, and its cluster |
 | Over time | `over_time.csv` | the periods with frequency, interval and trend (the interval as `low;high`) |
 | Over time › Collocate fluctuation | `collocate_fluctuation.csv` | the collocate classes with their presence profile (`1` = in the top list of that period), then the change between periods |
 | Lexical diversity | `lexical_diversity.csv` | the group table, the pairwise tests of the metric shown, and every document's values |

@@ -247,6 +247,15 @@ def compare(s):
     s.shot("compare-groups", full=True)
 
 
+def correspondence(s):
+    s.go("ca")
+    s.p.select_option("#cor-by", "attr:year")
+    s.p.click("#cor-run")
+    s.idle()
+    s.shot("correspondence-analysis", ".cor-top")
+    s.shot("correspondence-clustering", "#cor-dendro-card")
+
+
 def over_time(s):
     s.query("freedom")
     s.go("time")
@@ -366,7 +375,7 @@ def help_page(s):
 
 SHOTS = [("dashboard", dashboard), ("topbar", topbar), ("kwic-form", kwic_form), ("kwic-results", kwic_results),
          ("frequency", frequency), ("word-list", word_list), ("collocations", collocations), ("patterns", patterns), ("keywords", keywords),
-         ("compare", compare), ("over-time", over_time), ("diversity", diversity), ("lexicons", lexicons),
+         ("compare", compare), ("correspondence", correspondence), ("over-time", over_time), ("diversity", diversity), ("lexicons", lexicons),
          ("similar", similar), ("coding", coding), ("subcorpora", subcorpora), ("duplicates", duplicates),
          ("info", info), ("corpora", corpora)]
 
