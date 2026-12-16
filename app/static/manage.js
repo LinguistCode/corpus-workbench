@@ -54,6 +54,9 @@ function mgRenderTable() {
     { key: "inverted_index", label: "Fast search", title: "Inverted index: faster CQL queries (about 4 bytes per token and attribute on disk)",
       fmt: r => r.inverted_index ? "yes" : (manage && !r.legacy && !busy.has(r.id)
         ? el("button", { type: "button", class: "btn small", onclick: () => mgInvindex(r) }, "Add") : "no") },
+    { key: "semantic_tags", label: "Semantic tags", title: "USAS semantic tags (the sem attribute), added with PyMUSAS: English and French corpora",
+      fmt: r => r.semantic_tags ? "yes" : (manage && !r.legacy && !busy.has(r.id) && (st.models?.usas || {})[r.language]
+        ? el("button", { type: "button", class: "btn small", onclick: () => mgSemtags(r) }, "Add") : "no") },
     { key: "_", label: "", noSort: true, noCsv: true, fmt: r => mgActions(r, manage && !r.legacy, busy.has(r.id)) },
   ];
   renderTable("mg-table", cols, S.corpora.slice(), { empty: "No corpus yet" });
@@ -108,6 +111,10 @@ async function mgCorporaChanged(deleted) {
   if (S.page === "corpora") await mgRefresh();
 }
 
+async function mgSemtags(r) {
+  try { await api("/api/manage/semtags", { corpus: r.id }); await mgRefresh(); mgScrollToJobs(); }
+  catch (e) { showError(e.message); }
+}
 async function mgInvindex(r) {
   try { await api("/api/manage/invindex", { corpus: r.id }); await mgRefresh(); mgScrollToJobs(); }
   catch (e) { showError(e.message); }
@@ -362,6 +369,7 @@ async function mgSubmit(replace) {
     body.depth = $("#mg-web-depth").checked ? 1 : 0;
     body.max_pages = +$("#mg-web-max").value || 200;
   }
+  body.semantic_tags = $("#mg-sem").checked;
   if (t === "text" || t === "web") {
     body.language = $("input[name=mg-lang]:checked").value;
     body.annotation = $("input[name=mg-ann]:checked").value;

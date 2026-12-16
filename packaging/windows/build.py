@@ -11,7 +11,8 @@ Steps
   2. Packages: packaging/windows/requirements.txt (exact versions: FastAPI, NumPy, SciPy, spaCy,
      en_core_web_sm, fr_core_news_sm, pywebview), installed with that interpreter's pip.
   3. The app: app/, annotation/, the three command-line scripts, docs, the launcher
-     CorpusWorkbench.pyw and its icon.
+     CorpusWorkbench.pyw and its icon; the PyMUSAS models (USAS semantic tags, English and
+     French), unpacked into models/usas by annotation/usas.py (checked against their SHA-256).
   4. The demo corpus (data/corpora/us-presidents-demo, made by packaging/make_demo_corpus.py)
      with its inverted index, in <out>/app/demo.
   5. Trimming (C headers, import libraries, the test suites of NumPy and SciPy) and byte-compiling
@@ -132,6 +133,7 @@ def main(argv=None):
          "--no-compile", "-r", HERE / "requirements.txt"])
     run([py, "-E", "-s", "-m", "pip", "check"])
     stage_app(app)
+    run([py, "-E", "-s", "-X", "utf8", "-m", "annotation.usas", "--install-models"], cwd=app)
     stage_demo(app, str(py))
     trim(app)
     run([py, "-E", "-s", "-m", "compileall", "-q", "-j", "0", app])

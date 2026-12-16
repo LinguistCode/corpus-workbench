@@ -4,7 +4,7 @@
 // Functions only: loaded before app.js, bound by wlBind() from init().
 const WL = { res: null, body: null, key: null };
 
-const WL_ATTRS = { lc: "word forms", word: "word forms (case)", lemma: "lemmas", tag: "tags", pos: "POS" };
+const WL_ATTRS = { lc: "word forms", word: "word forms (case)", lemma: "lemmas", tag: "tags", pos: "POS", sem: "semantic tags" };
 
 function wlSyncOpts() {
   const n = +$("#wl-n").value;
@@ -57,6 +57,7 @@ function renderWl(res, body) {
     { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(r.cql, body.subcorpus)) },
     { key: "rank", label: "#", num: true, noSort: true },
     { key: "item", label: s.n === 1 ? "Item" : "N-gram", noSort: true },
+    ...semCol(s.attr, "item").map(c => ({ ...c, noSort: true })),
     { key: "f", label: "Frequency", num: true, noSort: true, fmt: r => fmtInt(r.f) },
     { ...rfCol("pm", rfShort(), 2), noSort: true },
     { key: "range", label: "Range", num: true, noSort: true, fmt: r => fmtInt(r.range), title: "Number of documents in which the item occurs" },

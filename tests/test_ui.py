@@ -375,7 +375,7 @@ def test_web_pages_tab(server, browser):
     page.click("#mg-go")
     page.wait_for_function("() => document.body.textContent.includes('stub')")
     assert sent == [{"source": "web", "input": "https://example.org/a\nexample.org/b", "name": "Web test",
-                     "metadata": None, "folder_attr": "", "filename_dates": False, "depth": 1, "max_pages": 30,
+                     "metadata": None, "folder_attr": "", "filename_dates": False, "depth": 1, "max_pages": 30, "semantic_tags": False,
                      "language": "en", "annotation": "spacy", "split_hyphens": False, "corpus": "rand"}]
     page.click("[data-mgtab=text]")
     assert page.is_visible("#mg-meta") and page.is_visible("#mg-dates") and page.is_hidden("#mg-in-web")
@@ -864,3 +864,54 @@ def test_reannotate_corpus(browser, tmp_path, scheme):
         ctx.close()
     assert not errors, "\n".join(errors)
     assert not low, "low contrast:\n" + "\n".join(f"{k} on {', '.join(sorted(set(v)))}" for k, v in low.items())
+
+
+def test_semantic_tags_in_the_interface(browser, tmp_path):
+    """A corpus with a sem attribute: the sem options, the Meaning column, the token tooltip and
+    the Corpora table's Semantic tags column."""
+    from test_usas import sem_of, with_sem
+    data = tmp_path / "data"
+    with_sem(write_index(data / "corpora" / "rand", random_docs(), "Random corpus"), sem_of)
+    write_index(data / "corpora" / "plain", random_docs(seed=3), "Plain corpus")
+    with serve(data) as url:
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.goto(url + "/#wl")
+        page.wait_for_selector("#corpus option[value=rand]", state="attached")
+        if page.input_value("#corpus") != "rand":
+            page.select_option("#corpus", "rand")
+        page.wait_for_selector("#wl-attr option[value=sem]", state="attached")
+        page.select_option("#wl-attr", "sem")
+        page.click("#wl-run")
+        page.wait_for_function("() => [...document.querySelectorAll('#wl-table th')].some(t => t.textContent === 'Meaning')")
+        row = page.locator("#wl-table tbody tr:has-text('E5-')").first
+        assert "Fear/shock" in row.inner_text()
+        assert "semantic tags" in page.text_content("#wl-summary")
+        for sel in ("#kw-attr", "#c-attr", "#sort-attr", "#f-attr"):
+            assert page.locator(f"{sel} option[value=sem]").count() == 1, sel
+        assert page.locator("#fr-by option[value='node:sem']").count() == 1
+        # concordance: the semantic tag in the tooltip and under the word
+        page.evaluate("location.hash = 'kwic'")
+        page.fill("#q-basic", "fear")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("table.kwic td.node .tok")
+        assert page.get_attribute("table.kwic td.node .tok", "title").endswith("· E5- Fear/shock")
+        page.click("[data-menu=view]")
+        page.select_option("#show-attr", "word/sem")
+        page.wait_for_selector("table.kwic td.node .tok sub")
+        assert page.text_content("table.kwic td.node .tok sub") == "E5-"
+        # Corpus info
+        page.evaluate("location.hash = 'info'")
+        page.wait_for_selector("#page-info.on .info-about")
+        assert "Semantic tags (sem)" in page.inner_text("#page-info .info-about")
+        # another corpus without sem: the options go away
+        page.select_option("#corpus", "plain")
+        page.wait_for_function("() => !document.querySelector('#wl-attr option[value=sem]')")
+        assert page.locator("#fr-by option[value='node:sem']").count() == 0
+        page.evaluate("location.hash = 'corpora'")
+        page.wait_for_selector("#mg-table th:has-text('Semantic tags')")
+        assert page.locator("#mg-table tr:has-text('Random corpus') td:has-text('yes')").count() >= 1
+        assert errors == []
+        ctx.close()

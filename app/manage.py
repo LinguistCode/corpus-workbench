@@ -145,6 +145,8 @@ def installed_models() -> dict:
     out = {"spacy": importlib.util.find_spec("spacy") is not None}
     for lang, model in SPACY_MODELS.items():
         out[lang] = out["spacy"] and importlib.util.find_spec(model) is not None
+    from annotation.usas import model_status
+    out["usas"] = {lang: ok for lang, (ok, _) in model_status().items()}
     return out
 
 
@@ -152,6 +154,7 @@ def installed_models() -> dict:
 PROGRESS_RES = [
     re.compile(r"^\s*(\d+)/(\d+) docs\b"),       # build_corpus.py
     re.compile(r"^PROGRESS (\d+)/(\d+)"),          # generic
+    re.compile(r"^\s*([\d,]+)/([\d,]+) tokens\b"),  # annotation/usas.py
 ]
 
 
@@ -356,8 +359,8 @@ class JobManager:
         job.n_lines += 1
         for rx in PROGRESS_RES:
             m = rx.match(line)
-            if m and int(m.group(2)):
-                job.progress = min(1.0, int(m.group(1)) / int(m.group(2)))
+            if m and int(m.group(2).replace(",", "")):
+                job.progress = min(1.0, int(m.group(1).replace(",", "")) / int(m.group(2).replace(",", "")))
                 return
         s = line.strip()
         if s and not line.startswith(" ") and not s.startswith(("warning", "$")):
@@ -588,6 +591,7 @@ class BuildReq(BaseModel):
     annotation: Annotation = "spacy"
     language: Literal["en", "fr"] = "en"
     split_hyphens: bool = False
+    semantic_tags: bool = False            # USAS tags (sem) after the build
     # web only
     depth: int = Field(0, ge=0, le=1)
     max_pages: int = Field(200, ge=1, le=5000)
@@ -821,6 +825,15 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
             cmd.append("--no-filename-dates")
         if not r.inverted_index:
             cmd.append("--no-inverted-index")
+        if r.semantic_tags:
+            from annotation.usas import model_status
+            st = model_status()
+            lang = r.language if r.source != "vertical" else None
+            if lang is not None and not st[lang][0]:
+                raise ValueError(f"Cannot add semantic tags: {st[lang][1]}")
+            cmd.append("--semantic-tags")
+            if "--n-process" not in cmd:
+                cmd += ["--n-process", str(settings.load()["n_process"] or auto_processes())]
         if partial.exists():
             shutil.rmtree(partial)
         if urls:
@@ -896,6 +909,26 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         d = corpus_dir(r.corpus)
         job = jobs.submit("invindex", f"Inverted index for “{_name(d, r.corpus)}”",
                           [*python_cmd(), "-m", "app.invindex", str(d)], corpus=r.corpus)
+        return job.summary()
+
+    @router.post("/api/manage/semtags")
+    def semtags(r: CorpusJobReq, request: Request):
+        """Add USAS semantic tags (the sem attribute) to a corpus (annotation/usas.py)."""
+        guard(request)
+        d = corpus_dir(r.corpus)
+        meta = json.loads((d / "index" / "meta.json").read_text(encoding="utf-8"))
+        from annotation.usas import MODELS, model_status
+        lang = meta.get("language")
+        if lang not in MODELS:
+            raise ValueError("Semantic tags exist for English and French corpora only"
+                             + ("" if lang else ": this corpus's language is not known"))
+        ok, msg = model_status()[lang]
+        if not ok:
+            raise ValueError(f"Cannot add semantic tags: {msg}")
+        n = settings.load()["n_process"] or auto_processes()
+        job = jobs.submit("semtags", f"Semantic tags (USAS) for “{_name(d, r.corpus)}”",
+                          [*python_cmd(), "-m", "annotation.usas", str(d / "index"), "--n-process", str(n)],
+                          corpus=r.corpus)
         return job.summary()
 
     @router.post("/api/manage/compare")

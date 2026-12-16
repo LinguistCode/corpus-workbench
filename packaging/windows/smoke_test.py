@@ -140,7 +140,8 @@ def main():
                 time.sleep(0.5)
         print(f"Started in {time.time() - t:.1f} s", flush=True)
         check(st["desktop"] and st["enabled"], "desktop mode with corpus management")
-        check(st["models"] == {"spacy": True, "en": True, "fr": True}, "spaCy and both models bundled")
+        check(st["models"] == {"spacy": True, "en": True, "fr": True, "usas": {"en": True, "fr": True}},
+              "spaCy, both models and the PyMUSAS models bundled")
         corpora = {c["id"]: c for c in app.ok("/api/corpora")["corpora"]}
         demo = corpora.get("us-presidents-demo")
         check(demo is not None and demo["docs"] == 83 and demo["inverted_index"], "demo corpus copied on first start")
@@ -166,6 +167,10 @@ def main():
         check({a["name"] for a in info["doc_attrs"]} >= {"president", "party", "year", "date"}, "metadata attributes")
         k = app.ok("/api/kwic", {"corpus": "presidents-en", "query": "God-fearing", "qtype": "word"})
         check(k["total"] == 1, "hyphenated word kept whole")
+        j = app.job("/api/manage/semtags", {"corpus": "presidents-en"})
+        check(j["status"] == "done", f"semantic tags with 2 processes {j['error'] or ''}")
+        k = app.ok("/api/kwic", {"corpus": "presidents-en", "query": '[sem="E5-"]', "qtype": "cql"})
+        check(k["total"] == 1, f"semantic tags searchable ({k['total']} hit for E5-: Fear; fear nothing is an expression)")
 
         fr = tmp / "fr"
         fr.mkdir()

@@ -110,7 +110,10 @@ def test_document_files_and_errors(tmp_path):
     with pytest.raises(zipfile.BadZipFile):
         documents.paragraphs(tmp_path / "b.DOCX")
     (tmp_path / "t.txt").write_bytes("﻿Line one\r\n\r\n  Line two \t \n".encode("utf-8"))
-    assert documents.paragraphs(tmp_path / "t.txt") == ["Line one", "Line two"]
+    assert documents.paragraphs(tmp_path / "t.txt") == ["Line one", "Line\u00a0two"]
+    # inside a line, a .txt keeps its white space as it is (spaCy indexes the runs), as before .docx etc.
+    (tmp_path / "u.txt").write_text("We  fear\tnothing.\n", encoding="utf-8")
+    assert documents.paragraphs(tmp_path / "u.txt") == ["We  fear\tnothing."]
 
 
 # --------------------------------------------------------------------------- HTML

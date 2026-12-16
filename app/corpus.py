@@ -284,6 +284,7 @@ class Corpus:
             "reannotated_from": self.meta.get("reannotated_from"),
             "tagset": self.meta.get("tagset"),
             "language": self.meta.get("language"),
+            "semantic_tags": self.meta.get("semantic_tags") if "sem" in self.attrs else None,
             "subcorpora": self.list_subcorpora(),
             "excluded": {"docs": int(self.excluded.sum()), "tokens": int(self.doc_len[self.excluded].sum()),
                          "units": {u: int(v[self.excluded].sum()) for u, v in self.unit_doc.items()}},
@@ -1150,7 +1151,9 @@ class Corpus:
             raise ValueError(f"Unknown sort {sort}")
         return np.lexsort(tuple(reversed(keys)))
 
-    def _tokens(self, a, b, attrs=("word", "lemma", "tag", "pos")):
+    def _tokens(self, a, b, attrs=None):
+        """[word, lemma, tag, pos, (sem,) ws] for each token of a..b-1."""
+        attrs = attrs or (("word", "lemma", "tag", "pos") + (("sem",) if "sem" in self._cols else ()))
         a, b = int(a), int(b)
         cols = [self._cols[x][a:b] for x in attrs]
         lexs = [self._lex[x] for x in attrs]

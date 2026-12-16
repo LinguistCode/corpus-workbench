@@ -22,6 +22,8 @@ corpus has an inverted index). For each corpus:
   confirmation. This cannot be undone.
 - **Fast search › Add** builds the inverted index of a corpus that does not have one (see
   [below](#fast-search)).
+- **Semantic tags › Add** adds USAS semantic tags to an English or French corpus (see
+  [Semantic tags](#semantic-tags-usas)).
 
 ## Preparing your texts
 
@@ -279,6 +281,76 @@ statistic computed on the corpus. **Compare two annotations** (see
   an opening bracket, before *'s* or *n't*; in French, a space before *; : ! ?* and inside
   *« »*, none after *l'* or *qu'*), and the form warns that it is only an approximation of the
   original.
+
+## Semantic tags (USAS)
+
+The UCREL Semantic Analysis System (USAS; [Rayson et al. 2004](references.md#rayson2004)) assigns
+each word a semantic field. Its tagset has 21 major discourse fields expanding into 232 category
+labels ([Archer, Wilson & Rayson 2002](references.md#archer2002)): *E5-* Fear/shock,
+*A5.1+* Evaluation: Good, *Z2* Geographical names, and so on. The application adds these tags with
+PyMUSAS ([Moore et al. 2026](references.md#moore2026)) and its rule-based models for English and
+French, as a sixth token attribute, `sem`. To add them:
+
+- to a new corpus: tick **Add semantic tags** before **Create the corpus** (files, web pages or
+  Sketch Engine import);
+- to an existing corpus: **Semantic tags › Add** in the list of corpora. The corpus is not
+  rebuilt: only `sem` is added to its index.
+
+The corpus's language must be English or French. Tagging reads the word form, the lemma and the
+Universal POS of each token, so it works with any annotation (spaCy, unitok + TreeTagger, Sketch
+Engine). It runs at roughly 20,000 tokens per second with 4 worker processes (spaCy's setting is
+used), i.e. about 8 minutes for 10 million tokens.
+
+**How a token is tagged.** The tagger looks each token up in the model's lexicon. The English model
+looks up the lemma, then the form, in single-word entries labelled with a Universal POS, and also
+has a lexicon of multi-word expressions (*in front of*, *fear nothing*); the French model has a
+single-word lexicon only. When several entries match, the longest expression wins, then an entry
+with the token's POS over one without, then the lemma over the form. All the tokens of a
+multi-word expression receive the expression's tag. Expressions never cross a sentence boundary.
+
+**What `sem` holds.** A lexicon entry lists the token's possible tags, most likely first; `sem` holds
+the first one only, without disambiguation in context (the other tags are discarded). Its values:
+
+| Value | Meaning |
+|---|---|
+| a USAS tag | `E5-`, `A5.1+`, `S2.1f`… |
+| a portmanteau tag | `W3/M4`: the word belongs to both categories (Geographical terms / Sailing, swimming) |
+| `+`, `-` | the positive or negative pole of a scale: `A5.1+` Good, `A5.1-` Bad; doubled and tripled for comparatives and superlatives (`A5.1+++` *best*) |
+| suffixes `m`, `f`, `n` | male, female, neuter (`Z1mf` personal name, male or female) |
+| suffixes `c`, `i`, `%`, `@` | potential antecedent of conceptual anaphor; semantic idiom; rarity markers 1 and 2 |
+| `Z99` | not in the lexicon (unmatched) |
+| `PUNCT`, `NUM` | punctuation; a number not in the lexicon |
+
+Tables and tooltips show the meaning of each tag (from UCREL's list of
+[subcategories](https://ucrel.lancs.ac.uk/usas/semtags_subcategories.txt)). A few tags of the
+English multi-word lexicon are not in that list (`Df`): they are shown as *not in the USAS tagset*.
+
+**Using the tags.** `sem` works everywhere an attribute is accepted:
+
+- in CQL: `[sem="E5-"]` (fear, shock), `[sem="A5\.1\+.*"]` (good, with any intensity or suffix),
+  `[sem="E5.*" & pos="ADJ"]`;
+- as the Show attribute of the concordance (**View › Show › word + semantic tag**), in sorting and frequency
+  breakdowns, word lists and collocations (collocates by semantic tag);
+- in [Keywords](keywords.md#key-semantic-domains), where **Items › semantic tags** gives key
+  semantic domains ([Rayson 2008](references.md#rayson2008)).
+
+**Corpus info** gives the tagger, the model and the share of unmatched tokens (`Z99`): about 1% on
+the demonstration corpus.
+
+> [!WARNING]
+> The tags are assigned without word sense disambiguation: *war* is always `G3` (Warfare), never
+> `S7.3` (Competition), and *come* always `M1` (Moving, coming and going). Precision is therefore
+> lower for polysemous words. Lexicon gaps also give systematic errors: the English lexicon has
+> entries for *that* as a conjunction, a determiner and an adverb, but not as a pronoun, so the
+> relative pronoun *that* falls back on the POS-free entry and is tagged `A13.3` (Degree:
+> Boosters). Some multi-word matches are spurious (*front of the house* is read as one expression
+> in *in front of the house*). Check the concordance of a tag before interpreting its frequency.
+
+> [!NOTE]
+> The models (pymusas-models 0.3.3, by the UCREL Research Centre, Lancaster University) are
+> distributed under the Creative Commons licence
+> [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use, with
+> attribution. PyMUSAS itself is under the Apache 2.0 licence.
 
 ## Tasks
 

@@ -64,6 +64,9 @@ def parse_args(argv=None):
                         "file has entities and no bare & < >, as in Corpus Workbench's export)")
     e.add_argument("--no-unescape", dest="unescape", action="store_const", const=False,
                    help="keep XML entities as they are")
+    p.add_argument("--semantic-tags", action="store_true",
+                   help="also add USAS semantic tags (sem) with PyMUSAS (English and French; annotation/usas.py)")
+    p.add_argument("--n-process", type=int, default=1, help="processes for --semantic-tags")
     p.add_argument("--no-inverted-index", action="store_true",
                    help="do not write the inverted index (see build_corpus.py --help)")
     return p.parse_args(argv)
@@ -130,6 +133,13 @@ def main(argv=None):
         # whether the file says where the spaces were (<g/>): needed to rebuild the text (reannotate.py)
         "spacing": "glue" if r.glue else "none",
     }, inverted_index=not a.no_inverted_index)
+    if a.semantic_tags:
+        from annotation.usas import add_after_build
+        try:
+            add_after_build(a.output, processes=a.n_process, inverted_index=not a.no_inverted_index,
+                            log=lambda m: print(m, flush=True))
+        except (ValueError, ImportError) as ex:
+            sys.exit(f"Semantic tags: {ex}")
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences "
           f"in {time.time() - t0:.0f}s -> {a.output}")

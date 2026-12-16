@@ -79,9 +79,12 @@ cannot use it. Nothing is sent over the internet.
 | `fr_core_news_sm` (French model) | 3.8.0 | LGPL-LR |
 | pywebview, pythonnet | 6.2.1, 3.2.1 | BSD-3-Clause, MIT |
 | pypdf (text of PDF documents) | 7.4.0 | BSD-3-Clause |
+| PyMUSAS (semantic tagger; [Moore et al. 2026](references.md#moore2026)) | 0.4.2 | Apache-2.0 |
+| `en_dual_none_contextual`, `fr_single_upos2usas_contextual` (PyMUSAS models, UCREL) | 0.3.3 | CC BY-NC-SA 4.0 |
 | Newsreader, Manrope, Fira Code (fonts) | 2026-12 | SIL Open Font License 1.1 |
 
 Each package's licence file is in its `*.dist-info` folder under `python\Lib\site-packages` in the
-installation folder; Python's is `python\LICENSE.txt`; the fonts' are in `app\static\fonts`.
+installation folder; Python's is `python\LICENSE.txt`; the PyMUSAS models' is
+`models\usas\<model>\NOTICE.txt`; the fonts' are in `app\static\fonts`.
 TreeTagger and unitok are not included: their licences do not allow it (see
 [Corpora](corpora.md#treetagger-and-unitok)).

@@ -72,6 +72,10 @@ language and the annotation:
   annotation described in [sketch-engine.md](sketch-engine.md). Available once both tools are
   set up (§5).
 
+**Add semantic tags** adds USAS semantic tags (the `sem` attribute) with PyMUSAS and its English
+and French models, included; the *Semantic tags › Add* button of the corpus list adds them to an
+existing corpus. See the manual, *Creating corpora › Semantic tags (USAS)*.
+
 Dates in file names (`1862-04-03_preface.txt`, `Balzac_1835.txt`) become `date` and `year`
 unless you untick the box. All of this works exactly as `build_corpus.py` (README §1–2), which the
 app runs for you.
@@ -143,8 +147,12 @@ folders instead and click **Save settings**.
 | `en_core_web_sm` | 3.8.0 | MIT |
 | `fr_core_news_sm` | 3.8.0 | LGPL-LR (Lesser General Public License for Linguistic Resources) |
 | pywebview, pythonnet | 6.2.1, 3.2.1 | BSD-3-Clause, MIT |
+| pypdf | 7.4.0 | BSD-3-Clause |
+| PyMUSAS | 0.4.2 | Apache-2.0 |
+| PyMUSAS models `en_dual_none_contextual`, `fr_single_upos2usas_contextual` (UCREL) | 0.3.3 | CC BY-NC-SA 4.0 (non-commercial use) |
 | Newsreader, Manrope, Fira Code (fonts) | Google Fonts, 2026-12 | SIL Open Font License 1.1 |
 
 Each package's licence file is in its `*.dist-info` folder under
-`python\Lib\site-packages`; Python's is `python\LICENSE.txt`; the fonts' are in
+`python\Lib\site-packages`; Python's is `python\LICENSE.txt`; the PyMUSAS models' is
+`models\usas\<model>\NOTICE.txt`; the fonts' are in
 `app\static\fonts`. How the installer is built: [packaging/README.md](../packaging/README.md).

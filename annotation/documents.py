@@ -44,11 +44,14 @@ def document_files(folder: Path) -> list[Path]:
 
 
 def paragraphs(path: Path) -> list[str]:
-    """The non-empty paragraphs of a document, whitespace runs collapsed to one space."""
+    """The non-empty paragraphs of a document. A .txt file gives its non-empty lines, stripped and
+    otherwise unchanged (as before other formats were read: an index of .txt files must not change);
+    the other formats have whitespace runs collapsed to one space and soft hyphens removed."""
     ext = Path(path).suffix.lower()
     if ext == ".txt":
-        raw = Path(path).read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    elif ext == ".docx":
+        text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+        return [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if ext == ".docx":
         raw = _docx(path)
     elif ext == ".pptx":
         raw = _pptx(path)

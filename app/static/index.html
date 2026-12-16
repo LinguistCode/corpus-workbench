@@ -216,7 +216,7 @@
           <div class="menu wide" id="menu-view" hidden>
             <div class="menu-form">
               <div class="seg" id="view-mode"><button type="button" data-v="kwic" class="on">KWIC</button><button type="button" data-v="sentence">Sentence</button></div>
-              <label>Show <select id="show-attr"><option value="word">word</option><option value="word/lemma">word + lemma</option><option value="word/tag">word + tag</option><option value="word/pos">word + POS</option></select></label>
+              <label>Show <select id="show-attr"><option value="word">word</option><option value="word/lemma">word + lemma</option><option value="word/tag">word + tag</option><option value="word/pos">word + POS</option><option value="word/sem" data-sem>word + semantic tag</option></select></label>
               <label>Context <input id="ctx" type="number" min="1" max="60" value="10"> tokens</label>
               <label>Lines per page <select id="page-size"><option>20</option><option selected>50</option><option>100</option><option>250</option></select></label>
             </div>
@@ -886,6 +886,7 @@
               </fieldset>
               <label class="check"><input type="checkbox" id="mg-hyphens" checked> Keep hyphenated words as one token (<i>God-fearing</i>), as Sketch Engine does</label>
             </div>
+            <label class="check"><input type="checkbox" id="mg-sem"> Add semantic tags (USAS, with PyMUSAS: English and French), as the attribute <code>sem</code></label>
             <label class="check" data-src="text vertical"><input type="checkbox" id="mg-dates" checked> Read dates and years in file names (<code>1862-04-03_preface.txt</code>, <code>Balzac_1835.txt</code>)</label>
             <div class="row"><button type="submit" class="btn primary" id="mg-go">Create the corpus</button></div>
             <p class="hint">Folder levels, dates in file names and the columns of the metadata table become document attributes; you can rename them and set their types afterwards in <a href="#info">Corpus info</a>. A new name creates a new corpus; an existing name asks before replacing it (its subcorpora are kept).</p>

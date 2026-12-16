@@ -43,7 +43,11 @@ Annotation needs spaCy and a model:
 ```bash
 pip install -r requirements-build.txt
 python -m spacy download en_core_web_sm      # or fr_core_news_sm, or a larger model
+python -m annotation.usas --install-models   # PyMUSAS models, for semantic tags (optional)
 ```
+
+The PyMUSAS models are unpacked into `models/usas/` rather than installed with pip: their packages
+require PyMUSAS < 0.4, whose dependencies conflict with spaCy 3.8's.
 
 ### From files or web pages: `build_corpus.py`
 
@@ -65,6 +69,7 @@ python build_corpus.py --input ~/corpus --data data --name "Nineteenth-century n
 | `--pipeline treetagger --language en|fr --treetagger DIR --unitok DIR` | annotate with unitok + TreeTagger and Sketch Engine's conventions instead of spaCy |
 | `--split-hyphens` | split hyphenated words as spaCy does by default (they are kept as one token otherwise, as in Sketch Engine) |
 | `--no-inverted-index` | do not write the inverted index (searches are then slower on large corpora, results identical) |
+| `--semantic-tags` | add USAS semantic tags (`sem`) after the build, with `--n-process` workers; see [Semantic tags](corpora.md#semantic-tags-usas) |
 
 Building again with an existing name replaces that corpus's index and keeps its subcorpora.
 
@@ -77,7 +82,8 @@ python import_vertical.py --input corpus.vert --data data --name "Presidents (Sk
 Options: `--columns` (default: detected; Sketch Engine exports are `word,tag,lempos`), `--tagset`
 (`auto`, `tt-en`, `tt-fr`, `freeling-fr`), `--metadata`, `--folder-attr`, `--doc-struct` (the
 structure that delimits documents, default `doc`), `--no-filename-dates`, `--unescape` /
-`--no-unescape` (decode XML entities or not; default: detected), `--no-inverted-index`. Column names
+`--no-unescape` (decode XML entities or not; default: detected), `--no-inverted-index`,
+`--semantic-tags` and `--n-process`. Column names
 for `--columns`: `word`, `tag`, `lemma`, `lempos`, `pos` (Universal POS, copied) and `_` (ignored). See [From Sketch Engine](corpora.md#from-sketch-engine).
 
 ### Comparing two annotations: `compare_indexes.py`
@@ -102,6 +108,16 @@ Rebuilds the text of each document of `--source` and annotates it again with `--
 and excluded documents are copied to it. Other options as for `build_corpus.py` (`--model`,
 `--n-process`, `--split-hyphens`, `--no-inverted-index`). See
 [Re-annotating a corpus](corpora.md#re-annotating-a-corpus).
+
+### Adding semantic tags later: `annotation.usas`
+
+```bash
+python -m annotation.usas data/corpora/<id>/index --n-process 4
+```
+
+Adds `sem` to an existing index (and to its inverted index, unless `--no-inverted-index`). The
+language is the corpus's (`--language en|fr` to override). See
+[Semantic tags](corpora.md#semantic-tags-usas).
 
 ### Adding the inverted index later
 

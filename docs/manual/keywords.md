@@ -32,7 +32,7 @@ single items or of n-grams and skip-grams (key n-grams).
 | Option | Values |
 |---|---|
 | **Based on** | *occurrences* (default): frequencies; *texts (dispersion)*: numbers of documents that contain the item ([Egbert & Biber 2019](references.md#egbert2019)) |
-| **Items** | word forms (lowercased; default), word forms (case-sensitive), lemmas |
+| **Items** | word forms (lowercased; default), word forms (case-sensitive), lemmas; semantic tags, when the corpus has them (see [Key semantic domains](#key-semantic-domains)) |
 | **N-gram size** | 1 = keywords (default); 2 to 6 = key n-grams (see [Key n-grams](#key-n-grams)) |
 | **Skipped tokens** | key n-grams only: 0 = contiguous (default); up to 1, 2 or 3 tokens in total between the items (skip-grams) |
 | **Show** | positive keywords (default), negative keywords, or both |
@@ -156,6 +156,34 @@ In the demo corpus, the trigrams of Obama against Bush (72,374 and 76,732 trigra
 2,061 tested) give 24 significant key trigrams: *all of you* (33 against 0), *the middle class*
 (24 against 0), *have a seat*, *make sure that* (86 against 31)… **P** opens the concordance of the
 n-gram in the focus (see [Word list › The concordance of a row](word-list.md#the-concordance-of-a-row)).
+
+### Key semantic domains
+
+With **Items › semantic tags (key domains)** (corpora with USAS tags, see
+[Creating corpora › Semantic tags](corpora.md#semantic-tags-usas)), the items are the values of
+`sem`, and the test is the same: this is Rayson's key semantic domain analysis
+([Rayson 2008](references.md#rayson2008)), which compares the frequencies of semantic fields
+rather than of words, so that words too rare to be keywords on their own can make a field key
+together. A **Meaning** column gives the description of each tag.
+
+Two points of method:
+
+- Every token of a multi-word expression carries the expression's tag and counts as one
+  occurrence of it: the 56 occurrences of *tax relief* (`G1.1/I1.1`) in Bush's speeches count 112.
+  A count by expression would give smaller frequencies for tags frequent in multi-word
+  expressions.
+- Each token has one tag, the first of its lexicon entry, without disambiguation in context, and
+  tags are counted as strings: `A5.1+`, `A5.1++` and the portmanteau `A5.1+/A2.1` are three items.
+  Use the **Item filter** to restrict the list (`G.*` for the government and war fields).
+
+In the demo corpus, Bush against Obama (101,385 and 94,976 counted tokens, 583 tags tested) gives
+`Z2` Geographical names (2,382 against 1,334), `G3` Warfare (*war*, *military*, *weapons*; 428
+against 196), `S1.2.1-/S2mfc` (*enemy*, *enemies*; 108 against 8) and `G1.1/I1.1` (*tax relief*)
+among its key domains. Obama's first key domain is `A13.3` Degree: Boosters (1,406 against 892),
+but 768 of Obama's 1,406 tokens (and 430 of Bush's 892) are *that*, almost all the relative
+pronoun, which the English model tags `A13.3` because its lexicon has no pronoun entry for *that*
+(see the warning in [Semantic tags](corpora.md#semantic-tags-usas)). Open the concordance of a key
+domain before interpreting it.
 
 ## Reference corpora
 

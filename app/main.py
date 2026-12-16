@@ -72,6 +72,7 @@ class Registry:
                          "loaded": cid in self.loaded, "model": meta.get("model"),
                          "language": meta.get("language"), "legacy": d == self.data_dir,
                          "inverted_index": all((idx / f"{a}.inv.npy").exists() for a in meta.get("attrs", [])),
+                         "semantic_tags": "sem" in meta.get("attrs", []),
                          "bytes": sum(f.stat().st_size for f in idx.iterdir() if f.is_file())})
         rows.sort(key=lambda r: r["name"].casefold())
         return rows
@@ -376,6 +377,17 @@ def corpora():
 @app.get("/api/info")
 def info(corpus: str | None = None):
     return registry.get(corpus).info()
+
+
+@app.get("/api/semtags")
+def semtags(corpus: str | None = None):
+    """The meaning of each USAS semantic tag of the corpus (sem attribute), from UCREL's tagset."""
+    c = registry.get(corpus)
+    if "sem" not in c.attrs:
+        return {}
+    from annotation.usas import describe, tagset
+    table = tagset()
+    return {t: describe(t, table) for t in c.lexicon("sem")}
 
 
 @app.get("/api/schema")

@@ -409,12 +409,44 @@ function showKwicView() {
 // ------------------------------------------------------------------ concordance
 function tokSpan(t, show) {
   const [w, lemma, tag, pos] = t;
-  const s = el("span", { class: "tok", title: `${lemma} · ${tag} · ${pos}` }, w);
+  const sem = t.length > 5 ? t[4] : null;     // [word, lemma, tag, pos, (sem,) ws]
+  const s = el("span", { class: "tok", title: `${lemma} · ${tag} · ${pos}` + (sem ? ` · ${sem} ${semLabel(sem)}` : "") }, w);
   if (show !== "word") {
     const which = show.split("/")[1];
-    s.append(el("sub", {}, which === "lemma" ? lemma : which === "tag" ? tag : pos));
+    s.append(el("sub", {}, which === "lemma" ? lemma : which === "tag" ? tag : which === "sem" ? (sem || "") : pos));
   }
   return s;
+}
+
+// ------------------------------------------------------------------ USAS semantic tags (sem)
+const SEM_SELECTS = { "#ff-attr": "semantic tag", "#sort-attr": "semantic tag", "#f-attr": "semantic tag",
+  "#wl-attr": "semantic tags (USAS)", "#c-attr": "semantic tag (USAS)", "#kw-attr": "semantic tags (key domains)" };
+const hasSem = () => !!(S.info && S.info.attrs.includes("sem"));
+function semLabel(tag) {
+  if (!tag || !S.semLabels) return "";
+  return String(tag).split(" ").map(t => S.semLabels[t] || "").join(" | ");
+}
+async function semSetup() {
+  const on = hasSem();
+  for (const [id, label] of Object.entries(SEM_SELECTS)) {
+    const s = $(id);
+    if (!s) continue;
+    const opt = s.querySelector("option[value=sem]");
+    if (on && !opt) s.append(el("option", { value: "sem" }, label));
+    if (!on && opt) { if (s.value === "sem") s.selectedIndex = 0; opt.remove(); }
+  }
+  const show = $("#show-attr option[value='word/sem']");
+  if (show) { show.hidden = !on; if (!on && $("#show-attr").value === "word/sem") $("#show-attr").value = "word"; }
+  S.semLabels = null;
+  if (on) {
+    try { S.semLabels = await api("/api/semtags", null, null, { quiet: true }); } catch { S.semLabels = {}; }
+  }
+}
+// the meaning of a semantic tag, as a table column after the item's
+function semCol(attr, key) {
+  if (attr !== "sem") return [];
+  return [{ key: "_meaning", label: "Meaning", sortVal: r => semLabel(r[key]), fmt: r => semLabel(r[key]), csv: r => semLabel(r[key]),
+    title: "Description of the USAS tag (UCREL's tagset); + and − are the poles of a scale (++, +++: stronger); m, f, n: male, female, neuter; c: potential antecedent of conceptual anaphor" }];
 }
 function tokRun(tokens, show, trailing = false) {
   const frag = document.createDocumentFragment();
@@ -719,7 +751,8 @@ function renderFreq(res, by, attr) {
   } else {
     cols = [
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(r.value.split(" ").map(x => `[${attr}=="${quote(x)}"]`).join(" "), sub)) },
-      { key: "value", label: { lc: "word form", lemma: "lemma", tag: "tag", pos: "POS", word: "word" }[attr] || attr },
+      { key: "value", label: { lc: "word form", lemma: "lemma", tag: "tag", pos: "POS", word: "word", sem: "semantic tag" }[attr] || attr },
+      ...semCol(attr, "value"),
       { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
       { key: "pct", label: "% of hits", num: true, fmt: r => bar(r.pct, maxPct) },
       { key: "arf", label: "ARF", num: true, fmt: r => fmtNum(r.arf, 1), title: "Average reduced frequency (Savický & Hlaváčová 2002): frequency discounted for clustering in the searched text" },
@@ -769,6 +802,7 @@ async function runColl() {
     const cols = [
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(res.cql, sub, flt("pos", r)), () => concordanceFor(res.cql, sub, flt("neg", r))) },
       { key: "item", label: "Collocate" },
+      ...semCol(attr, "item"),
       { key: "f_ab", label: "Co-occ.", num: true, fmt: r => fmtInt(r.f_ab), title: span ? "Collocate tokens inside the node's spans, each counted once (O11; Evert 2008)" : "Co-occurrences in the range (window positions)" },
       { key: "f_b", label: "Candidate freq", num: true, fmt: r => fmtInt(r.f_b), title: "Frequency of the collocate in the (sub)corpus" },
       { key: "left", label: "L", num: true, fmt: r => fmtInt(r.left) },
@@ -1615,6 +1649,7 @@ function renderKw(res, body) {
   const cols = [
     { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(r.cql || `[${attr}=="${quote(r.item)}"]`, body.focus)) },
     { key: "item", label: "Item" },
+    ...semCol(attr, "item"),
     { key: "focus", label: "Freq focus", num: true, fmt: r => fmtInt(r.focus) },
     rfCol("pmw_focus", `${rfShort()} focus`, 1),
     { key: "arf_focus", label: "ARF focus", num: true, fmt: r => fmtNum(r.arf_focus, 1), title: "Average reduced frequency in the focus corpus (Savický & Hlaváčová 2002): low compared with the frequency = the item clusters in a few places" },
@@ -1628,7 +1663,7 @@ function renderKw(res, body) {
     { key: "bic", label: "BIC", num: true, fmt: r => fmtNum(r.bic, 1), title: "Wilson (2013): >2 positive, >6 strong, >10 very strong evidence" },
   ];
   if (res.basis === "texts") {
-    cols.splice(2, 5,
+    cols.splice(cols.findIndex(c => c.key === "focus"), 5,
       { key: "focus", label: "Docs focus", num: true, fmt: r => fmtInt(r.focus), title: "Documents of the focus that contain the item" },
       { key: "pct_focus", label: "% docs focus", num: true, fmt: r => fmtNum(r.pct_focus, 1) },
       { key: "ref", label: "Docs ref.", num: true, fmt: r => fmtInt(r.ref) },
@@ -1721,11 +1756,13 @@ async function loadInfo() {
   const ex = I.excluded || { docs: 0, tokens: 0 };
   $("#corpus-size").textContent = `${fmtInt(I.tokens - ex.tokens)} tokens` + (ex.docs ? ` · ${fmtInt(ex.docs)} docs excluded` : "");
   refreshSubcLists();
+  await semSetup();
   const by = $("#fr-by");
   const prev = by.value;
   by.replaceChildren(
     el("optgroup", { label: "Text types" }, I.doc_attrs.filter(a => !fineDate(a)).map(a => el("option", { value: "doc_attr:" + a.name }, a.label)), el("option", { value: "doc" }, "documents")),
-    el("optgroup", { label: "Node" }, [["lc", "word forms"], ["lemma", "lemmas"], ["tag", "tags"], ["pos", "POS"], ["word", "word forms (case)"]].map(([a, l]) => el("option", { value: "node:" + a }, l))));
+    el("optgroup", { label: "Node" }, [["lc", "word forms"], ["lemma", "lemmas"], ["tag", "tags"], ["pos", "POS"], ["word", "word forms (case)"],
+      ...(hasSem() ? [["sem", "semantic tags (USAS)"]] : [])].map(([a, l]) => el("option", { value: "node:" + a }, l))));
   if (prev && [...by.querySelectorAll("option")].some(o => o.value === prev)) by.value = prev;
   else if (I.default_group) by.value = "doc_attr:" + I.default_group;
   fillExamples();
@@ -1753,7 +1790,9 @@ async function loadInfo() {
     ...(corporaCard ? [corporaCard] : []),
     el("div", { class: "card pad info-about" },
       el("div", { class: "meta-grid" }, ...[["Corpus id", I.id], ["Annotation", /^[a-z]{2}_core_/.test(I.model || "") ? `spaCy ${I.model}` : (I.model || "–")], ["Index built", I.built || "–"], ["Hyphenated words", I.hyphenated_words],
-        ...(I.reannotated_from ? [["Re-annotated from", reannotatedFrom(I.reannotated_from)]] : [])]
+        ...(I.reannotated_from ? [["Re-annotated from", reannotatedFrom(I.reannotated_from)]] : []),
+        ...(I.semantic_tags ? [["Semantic tags (sem)", `USAS, ${I.semantic_tags.tagger}, model ${I.semantic_tags.model}` +
+          (I.semantic_tags.unmatched !== undefined ? `; ${fmtNum(100 * I.semantic_tags.unmatched, 1)}% of tokens unmatched (Z99)` : "")]] : [])]
         .flatMap(([k, v]) => [el("span", { class: "k" }, k), el("span", {}, String(v ?? "–"))])),
       el("p", { class: "hint" }, el("b", {}, "Words"), " = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). ",
         el("b", {}, "Letter-only words"), ` = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`)),

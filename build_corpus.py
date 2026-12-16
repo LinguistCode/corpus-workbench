@@ -84,6 +84,8 @@ def parse_args():
     p.add_argument("--split-hyphens", action="store_true",
                    help="split hyphenated words (God-fearing -> God - fearing) as spaCy does by default. "
                         "Without this option they stay one token, as in Sketch Engine.")
+    p.add_argument("--semantic-tags", action="store_true",
+                   help="also add USAS semantic tags (sem) with PyMUSAS (English and French; annotation/usas.py)")
     p.add_argument("--no-inverted-index", action="store_true",
                    help="do not write the inverted index (faster CQL queries; 4 bytes per token "
                         "and attribute on disk, not loaded in RAM). Build it later with "
@@ -246,6 +248,7 @@ def main():
                          a.split_hyphens)
     write_spacy_index(a.output, res, docs_meta, {"name": a.name, **source_meta(a)},
                       inverted_index=not a.no_inverted_index)
+    semantic_tags(a)
     report_unreadable()
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {len(files)} documents, {res['n_tokens']:,} tokens, {res['n_sentences']:,} sentences "
@@ -377,6 +380,16 @@ def source_meta(a) -> dict:
     return {}
 
 
+def semantic_tags(a):
+    if a.semantic_tags:
+        from annotation.usas import add_after_build
+        try:
+            add_after_build(a.output, processes=a.n_process, inverted_index=not a.no_inverted_index,
+                            log=lambda m: print(m, flush=True))
+        except (ValueError, ImportError) as ex:
+            sys.exit(f"Semantic tags: {ex}")
+
+
 def report_unreadable():
     if UNREADABLE:
         print(f"warning: {len(UNREADABLE)} file(s) could not be read and are empty documents: "
@@ -388,6 +401,7 @@ def build_treetagger(a, files, docs_meta):
     from annotation.treetagger import build
     b, extra = build([read_paragraphs(p) for p in files], docs_meta, a.language, a.treetagger, a.unitok)
     meta = b.write(a.output, {"name": a.name, **extra, **source_meta(a)}, inverted_index=not a.no_inverted_index)
+    semantic_tags(a)
     report_unreadable()
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences -> {a.output}")
