@@ -4,3 +4,4 @@ uvicorn>=0.29,<1
 numpy>=1.26,<3
 scipy>=1.11,<2
 python-multipart>=0.0.9,<1
+openpyxl>=3.1,<4      # Excel exports (app/xlsx.py)

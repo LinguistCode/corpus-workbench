@@ -1202,12 +1202,18 @@ class Corpus:
                 "all_hits": all_hits, "all_docs": all_docs, "sample": sample}
 
     def kwic_all(self, cql, sid=None, default_attr="word", sort="none", sort_attr="lc", ctx=8,
-                 flt=None, limit=200_000, sample=None):
+                 flt=None, limit=200_000, sample=None, counts=None):
         """(sample description or None, generator of (doc, position, left, node, right)). The query,
-        filter and sample are checked before the generator is returned, so errors come first."""
+        filter and sample are checked before the generator is returned, so errors come first.
+        counts, a dict if given, receives the number of hits of the query ("hits"), of those the
+        filter keeps ("filtered"), and of lines the generator yields ("lines", at most limit)."""
         s, e = self.hits(cql, sid, default_attr)
+        n_hits = len(s)
         s, e = self._apply_filter(s, e, flt)
+        n_filtered = len(s)
         s, e, info = self._apply_sample(s, e, sample)
+        if counts is not None:
+            counts.update(hits=int(n_hits), filtered=int(n_filtered), lines=int(min(len(s), limit)))
         return info, self._kwic_rows(s, e, sort, sort_attr, ctx, limit)
 
     def _kwic_rows(self, s, e, sort, sort_attr, ctx, limit):

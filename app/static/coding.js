@@ -27,7 +27,7 @@ async function loadProjects(selectId) {
   const want = selectId || store.get("code.proj." + S.corpus, null);
   const has = CD.projects.some(p => p.id === want);
   $("#cd-empty").hidden = CD.projects.length > 0 || !$("#cd-form").hidden;
-  for (const b of ["#cd-edit", "#cd-csv", "#cd-json", "#cd-del", "#cd-coder-add"]) $(b).disabled = !CD.projects.length;
+  for (const b of ["#cd-edit", "#cd-csv", "#cd-xlsx", "#cd-json", "#cd-del", "#cd-coder-add"]) $(b).disabled = !CD.projects.length;
   if (!CD.projects.length) { CD.proj = null; $("#cd-main").hidden = true; $("#cd-coder").replaceChildren(); return; }
   sel.value = has ? want : CD.projects[0].id;
   await openProject(sel.value);
@@ -563,6 +563,7 @@ async function codingNewFrom(cql, name) {
     try { await api(`/api/coding/${CD.proj.id}${cq()}`, null, "DELETE"); CD.proj = null; await loadProjects(); } catch (e) { showError(e.message); }
   });
   $("#cd-csv").addEventListener("click", () => { if (CD.proj) location.href = `/api/coding/${CD.proj.id}/export.csv${cq()}`; });
+  $("#cd-xlsx").addEventListener("click", () => { if (CD.proj) location.href = `/api/coding/${CD.proj.id}/export.xlsx${cq()}`; });
   $("#cd-json").addEventListener("click", () => { if (CD.proj) location.href = `/api/coding/${CD.proj.id}/project.json${cq()}`; });
   $("#cd-import").addEventListener("change", async e => {
     const f = e.target.files[0];

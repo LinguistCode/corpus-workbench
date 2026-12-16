@@ -153,7 +153,9 @@ def main():
         relaunched = f"http://127.0.0.1:{DEFAULT_PORT}"
         st = wait("relaunched app", lambda: (s := req(f"{relaunched}/api/manage", timeout=5)).get("desktop") and s, 180)
         print(f"relaunched: {st['version']} ({st['config_dir']})")
-        req(f"{relaunched}/api/manage/quit", {})
+        # the window sets the app's shutdown function a moment after the server answers (app/desktop.py):
+        # until then Quit is refused (403), so retry it
+        wait("relaunched app to accept Quit", lambda: req(f"{relaunched}/api/manage/quit", {}, timeout=5).get("quitting"), 60)
         wait("relaunched app to stop", lambda: not _answers(relaunched), 60)
         print("UPDATE TEST OK")
         return 0

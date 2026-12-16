@@ -1,7 +1,8 @@
 # Exporting
 
-Every results table has a **CSV** button (or **Download** in the concordance). In the Windows app,
-it opens a Save dialog; in a browser, the file goes to the browser's download folder.
+Every results table has a **CSV** button (or **Download** in the concordance). The concordance and
+coding projects can also be downloaded as Excel workbooks (see below). In the Windows app, a
+download opens a Save dialog; in a browser, the file goes to the browser's download folder.
 
 CSV files are UTF-8, comma-separated, with values containing commas, quotes or line breaks quoted
 (`"…"`, with inner quotes doubled). Some files start with lines beginning with `#` that record the
@@ -118,6 +119,27 @@ When the lines are a sample, a first line records it: the number of lines drawn 
 Cochran's parameters when used, the seed, the maximum per document, the query and the subcorpus,
 so that the sample can be drawn again.
 
+**Download › Excel (.xlsx)** writes `concordance.xlsx`, the same lines in the same order, in a
+workbook of two sheets:
+
+- **Concordance**: a first column `line` (the line's number in the export, 1 = first), then the
+  columns of the CSV. The left context is right-aligned and the node is bold and centred, so that
+  the nodes line up as in the KWIC view; the header row stays in place when scrolling and has
+  filter buttons. The values of number attributes (see [Metadata](metadata.md#types)) are numbers, so
+  that they sort and filter as numbers; other values, dates included, are text, exactly as in the
+  metadata.
+- **Parameters**: what is needed to report or repeat the search: the query as typed, its type and
+  its CQL, whether case was matched, the default attribute of a bare string, the corpus (name, id,
+  size, annotation model and tagset, date of the index), the subcorpus, the filter, the number of
+  hits (and of hits the filter keeps), the sample (as in the CSV's first line), the number of
+  lines exported, the sort, the context, what each column holds, and the date of the export and
+  the version of Corpus Workbench.
+
+Every text is stored as text: a token or context beginning with `=`, `+`, `-` or `@` is never
+read as a formula. Characters that an Excel file cannot hold (control characters other than tab and
+line break) are replaced by `�`. A workbook takes longer to write than a CSV file: in our tests,
+about 15 seconds for 200,000 lines, against under 2 seconds for the CSV.
+
 ## Tables
 
 | Page | File | Content |
@@ -151,6 +173,12 @@ sampled line:
 | `A:Sense`, `A:Agent`… | for each coder and each dimension, the category chosen (empty if not coded) |
 | `A:note` | the coder's note on the line |
 
+**Excel** writes the same rows to an Excel workbook (`<project>.xlsx`, sheet **Coding**), laid
+out as the concordance's, with the values of number attributes as numbers. Its sheet **Parameters**
+records the project's name, the query, the corpus and subcorpus, the filter, the number of hits,
+the sample, the coding scheme (each dimension with its categories), the coders and what each
+column holds.
+
 **Project** writes the whole project as JSON: query, subcorpus, filter, seed, sample size,
 Cochran's parameters if any, the coding scheme, the lines (positions and text), and every coder's
 codes. Keep it with your data: with the same corpus, it lets anyone check or extend the coding.
@@ -167,4 +195,5 @@ For a reproducible analysis, report with your results:
 - the options of the analysis (range, thresholds, statistics, counting model);
 - for samples and coding: the seed, the sample size and how it was chosen.
 
-The summary lines of each page give most of this; the CSV files record it in their first lines.
+The summary lines of each page give most of this; the CSV files record it in their first lines,
+the Excel workbooks in their **Parameters** sheet.
