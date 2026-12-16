@@ -1091,3 +1091,66 @@ def test_matrix_export_card(server, browser):
     page.wait_for_selector("#error:not([hidden])")
     ctx.close()
     assert not errors, errors
+
+
+def test_corpus_archive_and_table_tabs(browser, tmp_path):
+    """Corpora: the Archive button downloads the corpus; From an archive imports it (a task) as a
+    new corpus; From a table shows the table's columns and sends the chosen ones. Corpus info >
+    Export offers the archive too."""
+    import json as _json
+    data = tmp_path / "data"
+    write_index(data / "corpora" / "rand", random_docs(), "Random corpus")
+    table = tmp_path / "articles.csv"
+    table.write_text("id;year;text\na1;2001;First text.\na2;2002;Second text.\n", encoding="utf-8")
+    with serve(data) as server:
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+        page = ctx.new_page()
+        errors, sent = [], []
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.goto(server + "/#corpora")
+        page.wait_for_selector("#mg-table a:has-text('Archive')")
+        with page.expect_download() as dl:
+            page.click("#mg-table a:has-text('Archive')")
+        assert dl.value.suggested_filename == "random-corpus-archive.zip"
+        z = tmp_path / "rand.zip"
+        dl.value.save_as(z)
+        assert "corpus-workbench.json" in zipfile.ZipFile(z).namelist()
+        # From an archive
+        page.click("[data-mgtab=archive]")
+        assert page.is_visible("#mg-in-archive") and page.is_hidden("#mg-meta") and page.is_hidden("input[name=mg-lang]")
+        assert page.is_hidden("#mg-sem") and page.text_content("#mg-go") == "Import the corpus"
+        page.fill("#mg-in-archive", str(z))
+        page.wait_for_function("document.querySelector('#mg-inspect-archive').textContent.includes('61 documents')")
+        assert page.input_value("#mg-name") == "Random corpus"
+        page.fill("#mg-name", "Imported copy")
+        page.click("#mg-go")
+        page.wait_for_selector(".mg-job.done")
+        page.wait_for_selector("#mg-table td:has-text('Imported copy')")
+        assert (data / "corpora" / "imported-copy" / "index" / "meta.json").is_file()
+        # From a table (the build request is answered by a stub)
+        page.route("**/api/manage/build", lambda route: (sent.append(_json.loads(route.request.post_data)),
+                                                         route.fulfill(status=400, content_type="application/json",
+                                                                       body='{"detail": "stub"}')))
+        page.click("[data-mgtab=table]")
+        assert page.is_visible("#mg-in-table") and page.is_hidden("#mg-meta") and page.is_hidden("#mg-dates")
+        assert page.is_visible("input[name=mg-lang]") and page.text_content("#mg-go") == "Create the corpus"
+        page.fill("#mg-name", "")
+        page.fill("#mg-in-table", str(table))
+        page.wait_for_function("document.querySelector('#mg-inspect-table').textContent.includes('2 rows')")
+        assert "semicolon-separated" in page.text_content("#mg-inspect-table")
+        assert page.input_value("#mg-text-col") == "text" and page.input_value("#mg-id-col") == "id"
+        assert page.input_value("#mg-name") == "articles"
+        page.select_option("#mg-id-col", "")
+        page.click("#mg-go")
+        page.wait_for_function("() => document.body.textContent.includes('stub')")
+        assert sent[0]["source"] == "table" and sent[0]["input"] == str(table)
+        assert (sent[0]["text_column"], sent[0]["id_column"], sent[0]["metadata"], sent[0]["filename_dates"]) == \
+            ("text", "", None, False)
+        # Corpus info > Export
+        page.evaluate("location.hash = 'info'")
+        page.wait_for_selector("#ex-go")
+        page.select_option("#ex-format", "archive")
+        assert page.is_hidden("#ex-subc") and page.is_hidden("#ex-struct")
+        assert page.get_attribute("#ex-go", "href").startswith("/api/export/archive?corpus=")
+        ctx.close()
+    assert not errors, "\n".join(errors)

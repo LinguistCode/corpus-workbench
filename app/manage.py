@@ -46,6 +46,7 @@ SPACY_MODELS = {"en": "en_core_web_sm", "fr": "fr_core_news_sm"}
 TEXT_LANGS = {"en": "English", "fr": "French"}
 VERT_SUFFIXES = {".vert", ".vrt", ".vertical", ".txt", ".tsv"}
 PARTIAL = "index.partial"
+ARCHIVE_EXTRAS = "_corpus"             # an archive's schema, subcorpora... while it is imported
 TRASH = ".trash"                                        # deleted corpora, in the data folder
 LOG_LINES = 4000
 WINDOWS = os.name == "nt"
@@ -580,7 +581,7 @@ Annotation = Literal["spacy", "treetagger"]
 
 
 class BuildReq(BaseModel):
-    source: Literal["text", "vertical", "web"]
+    source: Literal["text", "vertical", "web", "table"]
     input: str = ""                        # web: the addresses, one per line
     name: str = Field(min_length=1, max_length=200)
     replace: str | None = None             # id of an existing corpus to replace
@@ -592,6 +593,9 @@ class BuildReq(BaseModel):
     language: Literal["en", "fr"] = "en"
     split_hyphens: bool = False
     semantic_tags: bool = False            # USAS tags (sem) after the build
+    # table only: None = guessed; id_column "" = the row numbers
+    text_column: str | None = None
+    id_column: str | None = None
     # web only
     depth: int = Field(0, ge=0, le=1)
     max_pages: int = Field(200, ge=1, le=5000)
@@ -601,8 +605,14 @@ class BuildReq(BaseModel):
 
 
 class InspectReq(BaseModel):
-    kind: Literal["text", "vertical", "csv"]
+    kind: Literal["text", "vertical", "csv", "table", "archive"]
     path: str
+
+
+class ImportArchiveReq(BaseModel):
+    path: str
+    name: str = Field(min_length=1, max_length=200)
+    inverted_index: bool = True
 
 
 class SettingsReq(BaseModel):
@@ -733,6 +743,12 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
             return inspect_text_folder(p)
         if r.kind == "vertical":
             return inspect_vertical(p)
+        if r.kind == "table":
+            from annotation.documents import inspect_table
+            return inspect_table(p)
+        if r.kind == "archive":
+            from .archive import inspect_archive
+            return inspect_archive(p)
         return inspect_csv(p)
 
     def pipeline_check(annotation: str, language: str, split_hyphens: bool = False) -> tuple[list[str], str]:
@@ -792,16 +808,24 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
                 raise ValueError("Give the addresses of the web pages, one per line")
             if r.metadata and r.metadata.strip():
                 raise ValueError("A metadata table cannot be used with web pages: their metadata come from the web")
-        if r.source in ("text", "web"):
+        if r.source == "table" and r.metadata and r.metadata.strip():
+            raise ValueError("A metadata table cannot be used with a table of documents: its columns are the metadata")
+        if r.source in ("text", "web", "table"):
             if r.source == "text":
                 info = inspect_text_folder(inp)
                 if not info["files"]:
                     raise ValueError(f"No documents (.txt, .docx, .pptx, .xlsx, .pdf, .html) in {inp} or its sub-folders")
+            if r.source == "table":
+                from annotation.documents import read_table
+                tab = read_table(inp, r.text_column or None, r.id_column)    # ValueError: 400 before the job
             opts, how = pipeline_check(r.annotation, r.language, r.split_hyphens)
             cmd = [*python_cmd(), str(ROOT / "build_corpus.py")]
             if r.source == "text":
                 cmd += ["--input", str(inp), "--folder-attr", r.folder_attr.strip() or "folder"]
                 title = f"Build “{name}” from {info['files']:,} files ({how})"
+            elif r.source == "table":
+                cmd += ["--table", str(inp), "--text-column", tab["text_column"], "--id-column", tab["id_column"] or ""]
+                title = f"Build “{name}” from {len(tab['docs']):,} rows of {inp.name} ({how})"
             else:
                 cmd += ["--urls", str(partial / "sources" / "urls.txt"), "--depth", str(r.depth),
                         "--max-pages", str(r.max_pages)]
@@ -824,7 +848,7 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
                 raise ValueError(f"{meta.name} has no `file` column: the first row must name the columns, "
                                  "one of them `file`")
             cmd += ["--metadata", str(meta)]
-        if not r.filename_dates:
+        if not r.filename_dates and r.source != "table":
             cmd.append("--no-filename-dates")
         if not r.inverted_index:
             cmd.append("--no-inverted-index")
@@ -843,6 +867,48 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
             (partial / "sources").mkdir(parents=True)
             (partial / "sources" / "urls.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
         job = jobs.submit("import" if r.source == "vertical" else "build", title, cmd, corpus=cid, partial=partial)
+        return job.summary()
+
+    @router.post("/api/manage/import-archive")
+    def import_archive(r: ImportArchiveReq, request: Request):
+        """Import a corpus archive (app/archive.py, corpus_archive.py) as a new corpus: the job checks
+        and extracts it into index.partial (the schema, subcorpora, excluded documents and coding
+        projects into index.partial/_corpus, moved beside the index once it is in place)."""
+        guard(request)
+        from .archive import inspect_archive
+        src = Path(r.path.strip().strip('"'))
+        info = inspect_archive(src)                  # ArchiveError (a ValueError): 400 before the job
+        name = r.name.strip()
+        if not name:
+            raise ValueError("Give the corpus a name")
+        cid = new_corpus_id(name)
+        partial = data_dir / "corpora" / cid / PARTIAL
+        if partial.exists():
+            shutil.rmtree(partial)
+        cmd = [*python_cmd(), str(ROOT / "corpus_archive.py"), "import", str(src), "--output", str(partial),
+               "--corpus-files", str(partial / ARCHIVE_EXTRAS), "--name", name]
+        if not r.inverted_index:
+            cmd.append("--no-inverted-index")
+
+        def after(job: Job):
+            d = data_dir / "corpora" / cid
+            extras = d / "index" / ARCHIVE_EXTRAS
+            moved = []
+            if extras.is_dir():
+                for p in sorted(extras.iterdir()):
+                    target = d / p.name
+                    if target.is_dir():
+                        shutil.rmtree(target)
+                    elif target.exists():
+                        target.unlink()
+                    _retry(lambda: os.replace(p, target))
+                    moved.append(p.name)
+                shutil.rmtree(extras, ignore_errors=True)
+            job.result = {"corpus": cid, "files": moved}
+
+        job = jobs.submit("import", f"Import “{name}” from the archive {src.name} "
+                                    f"({info['n_docs']:,} documents, {info['n_tokens']:,} tokens)",
+                          cmd, corpus=cid, partial=partial, after=after)
         return job.summary()
 
     @router.get("/api/manage/reannotate")

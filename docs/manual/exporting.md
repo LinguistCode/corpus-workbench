@@ -15,13 +15,15 @@ Relative frequencies are written in the base chosen in the top bar (per million,
 ## The corpus
 
 **Corpus info › Export the corpus** downloads the annotated corpus, or one subcorpus, for another
-tool. Excluded documents (see [Duplicates](duplicates.md)) are left out.
+tool. Excluded documents (see [Duplicates](duplicates.md)) are left out, except from the corpus
+archive.
 
 | Format | File | For |
 |---|---|---|
 | Vertical file | `<corpus>.vert` | Sketch Engine and NoSketch Engine, CQPweb (through `cwb-encode`), or a new import here |
 | XML, one file per document | `<corpus>-xml.zip` | #LancsBox ("XML with word elements") and other XML-aware tools |
 | Plain text, one file per document | `<corpus>-txt.zip` | any tool that annotates its own texts |
+| Corpus archive | `<corpus>-archive.zip` | Corpus Workbench on another computer |
 
 **Vertical file.** One token per line, its attributes in tab-separated columns: `word`, `tag`,
 `lemma` (Sketch Engine's order), then `pos` and any other attribute of the index (such as `sem`, see
@@ -40,6 +42,12 @@ attributes `word`, `tag`, `lemma`, `pos`… in this order and the structures `do
 attributes, e.g. `<w lemma="nation" tag="NNS" pos="NOUN">nations</w>`. Between two `<w>` elements
 the text is the original spacing (a space or nothing); each sentence starts a new line, unless it
 was glued to the previous one.
+
+**Corpus archive.** The whole corpus as it is in the application (all its documents, the excluded
+ones still marked as excluded), with its metadata schema, subcorpora and coding projects, to import
+with **Corpora › From an archive**; see [Creating corpora](corpora.md#from-an-archive) for its
+contents and the checks made on import. The same file is downloaded by **Archive** in the list of
+corpora.
 
 **Plain text.** The text rebuilt from the index, as for [re-annotation](corpora.md#re-annotating-a-corpus):
 one paragraph per line.

@@ -170,6 +170,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="sen1968"></a>Sen, Pranab Kumar. 1968. Estimates of the regression coefficient based on Kendall's tau. *Journal of the American Statistical Association* 63(324). 1379–1389.
 
+<a id="shafranovich2005"></a>Shafranovich, Yakov. 2005. *Common format and MIME type for comma-separated values (CSV) files*. RFC 4180. Internet Engineering Task Force. https://www.rfc-editor.org/rfc/rfc4180
+
 <a id="spearman1904"></a>Spearman, Charles. 1904. The proof and measurement of association between two things. *The American Journal of Psychology* 15(1). 72–101.
 
 <a id="theil1950"></a>Theil, Henri. 1950. A rank-invariant method of linear and polynomial regression analysis, I, II, III. *Proceedings of the Koninklijke Nederlandse Akademie van Wetenschappen* 53. 386–392, 521–525, 1397–1412.
