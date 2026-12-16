@@ -147,6 +147,14 @@ def main():
         check(demo is not None and demo["docs"] == 83 and demo["inverted_index"], "demo corpus copied on first start")
         k = app.ok("/api/kwic", {"corpus": "us-presidents-demo", "query": "terrorism", "qtype": "simple"})
         check(k["total"] > 0, f"demo corpus searchable ({k['total']} hits for terrorism)")
+        req = urllib.request.Request(app.base + "/api/kwic.xlsx", headers=H, method="POST", data=json.dumps(
+            {"corpus": "us-presidents-demo", "query": "terrorism", "qtype": "simple"}).encode("utf-8"))
+        with urllib.request.urlopen(req, timeout=60) as r:
+            book = r.read()
+        with zipfile.ZipFile(io.BytesIO(book)) as z:       # written by openpyxl, bundled with the app
+            wbx, sheet1 = z.read("xl/workbook.xml").decode("utf-8"), z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        check('name="Concordance"' in wbx and 'name="Parameters"' in wbx and sheet1.count("<row ") == k["total"] + 1,
+              "concordance exported as an Excel workbook")
         info = app.ok("/api/info?corpus=us-presidents-demo")
         check([s["name"] for s in info["subcorpora"]] == ["president: Bush", "president: Obama"], "demo subcorpora")
 

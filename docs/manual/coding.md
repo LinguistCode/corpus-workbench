@@ -141,6 +141,8 @@ on which the coders differ.
 - **CSV**: one row per line, with the line number, the file, the document's attributes, the
   position, the left context, the node, the right context, and for each coder one column per
   dimension and a note column (see [Exporting](exporting.md#coding-projects)).
+- **Excel**: the same rows in an Excel workbook, with a second sheet recording the query, the
+  sample and the coding scheme.
 - **Project**: the whole project as JSON (query, seed, sample, scheme, every coder's codes), to back
   it up, archive it with a publication, or send it to a second coder.
 

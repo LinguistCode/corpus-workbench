@@ -124,7 +124,8 @@ The view settings are remembered.
 
 ### Download
 
-Downloads all the lines (up to 200,000) as a CSV file: see [Exporting](exporting.md#concordance).
+Downloads all the lines (up to 200,000) as a **CSV** file or an **Excel** workbook (`.xlsx`): see
+[Exporting](exporting.md#concordance).
 
 ## The wider context
 

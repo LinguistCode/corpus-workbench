@@ -224,7 +224,13 @@
             </div>
           </div>
         </div>
-        <button type="button" data-act="csv" title="Download all lines as CSV"><i data-icon="download"></i><span>Download</span></button>
+        <div class="menu-wrap">
+          <button type="button" data-menu="download" title="Download all lines (up to 200,000)"><i data-icon="download"></i><span>Download</span></button>
+          <div class="menu" id="menu-download" hidden>
+            <button type="button" data-dl="csv" title="Comma-separated values, UTF-8">CSV</button>
+            <button type="button" data-dl="xlsx" title="An Excel workbook: the lines, and a sheet with the query and settings">Excel (.xlsx)</button>
+          </div>
+        </div>
       </div>
       <div class="card filter-panel" id="filter-panel" hidden>
         <div class="filter-form">
@@ -562,6 +568,7 @@
       <button type="button" class="btn small primary" id="cd-new">New project</button>
       <button type="button" class="btn small" id="cd-edit" disabled>Scheme &amp; sample</button>
       <button type="button" class="btn small" id="cd-csv" disabled><i data-icon="download"></i> CSV</button>
+      <button type="button" class="btn small" id="cd-xlsx" disabled title="An Excel workbook: the lines and codes, and a sheet with the query, sample and scheme"><i data-icon="download"></i> Excel</button>
       <button type="button" class="btn small" id="cd-json" disabled title="The whole project, to back it up or send it to a second coder"><i data-icon="download"></i> Project</button>
       <label class="btn small" title="Import a project file (a second coder's work is merged into the same project)">Import<input type="file" id="cd-import" accept=".json" hidden></label>
       <button type="button" class="btn small" id="cd-del" disabled>Delete</button>

@@ -12,6 +12,7 @@ import threading
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -23,6 +24,7 @@ from pydantic import BaseModel, Field
 from .coding import CodingStore
 from .lexicons import LexiconStore
 from .corpus import Corpus
+from . import xlsx
 from .cql import CQLError
 
 DATA_DIR = Path(os.environ.get("CORPUS_DATA", Path(__file__).resolve().parent.parent / "data"))
@@ -472,6 +474,97 @@ def kwic_csv(r: KwicReq):
 
     return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": 'attachment; filename="concordance.csv"'})
+
+
+def sort_note(sort: str, attr: str) -> str:
+    if sort in (None, "", "none"):
+        return "corpus order"
+    if sort == "random":
+        return "shuffled (always the same order: permutation with seed 12345)"
+    what = {"node": "node"}.get(sort) or (f"{sort[4:] or 1}. token to the left" if sort.startswith("left")
+                                          else f"{sort[5:] or 1}. token to the right")
+    return f"{what}, by {attr}"
+
+
+def filter_note(f: dict | None) -> str:
+    if not f:
+        return "none"
+    return (f"{'keep' if f.get('mode', 'pos') == 'pos' else 'remove'} lines with {f.get('attr', 'lemma')} matching "
+            f"/{f['value']}/{' (ignoring case)' if f.get('icase') else ''} within {f.get('left', 5)} tokens to the "
+            f"left and {f.get('right', 5)} to the right of the node")
+
+
+def corpus_params(c: Corpus, sid: str | None) -> list[tuple[str, object]]:
+    i = c.info()
+    return [("Corpus", f"{i['name']} ({i['id']})"),
+            ("Corpus size", f"{i['docs']:,} documents, {i['tokens']:,} tokens"),
+            ("Annotation", ", ".join(str(x) for x in (i.get("model"), i.get("tagset")) if x) or ""),
+            ("Index built", i.get("built") or ""),
+            ("Subcorpus", c.subcorpus_name(sid))]
+
+
+def export_stamp() -> list[tuple[str, object]]:
+    # datetime's %z, not time.strftime's (a time zone name on Windows)
+    return [("Exported", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S UTC%z")),
+            ("Software", f"Corpus Workbench {__version__}")]
+
+
+def xlsx_response(data: bytes, name: str) -> Response:
+    return Response(data, media_type=xlsx.MIME, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def as_number(v):
+    """A metadata value of a number attribute as a number for the sheet (text left as it is)."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return v
+    return int(x) if x.is_integer() and abs(x) < 2**53 else x
+
+
+def typed(a: dict, v):
+    return as_number(v) if a["type"] == "number" and v not in (None, "") else v
+
+
+KWIC_LIMIT = 200_000
+
+
+@app.post("/api/kwic.xlsx")
+def kwic_xlsx(r: KwicReq):
+    """The concordance as an Excel workbook: sheet Concordance (one row per line, as in the CSV, with
+    the line number first and the document attributes typed), sheet Parameters."""
+    c = registry.get(r.corpus)
+    attrs = c.info()["doc_attrs"]
+    counts = {}
+    smp, rows = c.kwic_all(r.cql(), r.subcorpus, r.default_attr, r.sort, r.sort_attr, r.ctx, r.flt(),
+                           limit=KWIC_LIMIT, sample=r.sample, counts=counts)
+
+    def lines():
+        for k, (d, pos, left, node, right) in enumerate(rows, 1):
+            m = c.docs[d]
+            yield [k, m.get("file", ""), *[typed(a, m.get(a["name"], "")) for a in attrs], pos, left, node, right]
+
+    cols = [xlsx.Column("line", 7), xlsx.Column("file", 28), *[xlsx.Column(a["name"], 14) for a in attrs],
+            xlsx.Column("position", 11), xlsx.Column("left", 60, "right"), xlsx.Column("node", 22, "center", True),
+            xlsx.Column("right", 60, "left")]
+    par = [("Query", r.query), ("Query type", r.qtype), ("CQL", r.cql()),
+           ("Match case", r.match_case), ("Default attribute", r.default_attr),
+           *corpus_params(c, r.subcorpus),
+           ("Filter", filter_note(r.flt())),
+           ("Hits", counts["hits"])]
+    if r.flt():
+        par.append(("Hits kept by the filter", counts["filtered"]))
+    par.append(("Sample", sample_note(smp) if smp else "none (all lines)"))
+    par += [("Lines exported", counts["lines"]),
+            ("Line limit", f"{KWIC_LIMIT:,} (the first ones in the sort order)"),
+            ("Sort", sort_note(r.sort, r.sort_attr)),
+            ("Context", f"{r.ctx} tokens on each side, within the document"),
+            ("Columns", "line: number in this export (1 = first); file and document attributes: metadata; "
+                        "position: the hit's first token in the corpus, counted from 0; left, node, right: "
+                        "left context, hit, right context"),
+            *export_stamp()]
+    data = xlsx.workbook([xlsx.Sheet("Concordance", cols, lines(), freeze="A2"), xlsx.parameters_sheet(par)])
+    return xlsx_response(data, "concordance.xlsx")
 
 
 @app.post("/api/sample-size")
@@ -1062,6 +1155,42 @@ def coding_export_csv(pid: str, corpus: str | None = None):
     fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "coding"
     return Response(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{fn}.csv"'})
+
+
+@app.get("/api/coding/{pid}/export.xlsx")
+def coding_export_xlsx(pid: str, corpus: str | None = None):
+    """The coding project as an Excel workbook: sheet Coding (the rows of the CSV), sheet Parameters."""
+    st = _store(corpus)
+    pr = st.load(pid)
+    head, *rows = st.export_rows(pr)
+    n_attrs = len(head) - 6 - len(pr["codes"]) * (len(pr["dimensions"]) + 1)   # line, file, attrs, position…
+    numeric = {a["name"] for a in st.c.info()["doc_attrs"] if a["type"] == "number"}
+    num = {i for i in range(2, 2 + n_attrs) if head[i] in numeric}
+    rows = ([as_number(v) if i in num and v not in (None, "") else v for i, v in enumerate(row)] for row in rows)
+    look = {"line": (7,), "file": (28,), "position": (11,), "left": (60, "right"), "node": (22, "center", True),
+            "right": (60, "left")}
+    cols = [xlsx.Column(h, *look.get(h, (14,))) for h in head]
+    coders = list(pr["codes"])
+    par = [("Project", pr["name"]), ("Query", pr.get("query_text") or pr["cql"]), ("Query type", pr.get("qtype") or ""),
+           ("CQL", pr["cql"]), ("Default attribute", pr.get("default_attr", "word")),
+           *corpus_params(st.c, pr.get("subcorpus")),
+           ("Filter", filter_note(pr.get("filter"))),
+           ("Hits", pr["total_hits"]),
+           ("Sample", f"{len(pr['lines'])} lines drawn from {pr['total_hits']} hits | seed {pr['seed']} | "
+                      f"max per document: {pr.get('max_per_doc') or 'no limit'}"
+                      + (f" | {cochran_note(pr['cochran'])}" if pr.get("cochran") else "")),
+           ("Context", "10 tokens on each side, within the document"),
+           ("Coding scheme", " | ".join(f"{d['name']}: " + ", ".join(x["name"] for x in d["categories"])
+                                        for d in pr["dimensions"])),
+           ("Coders", ", ".join(coders)),
+           ("Columns", "line: number in the sample (1 = first drawn); file and document attributes: metadata; "
+                       "position: the hit's first token in the corpus, counted from 0; left, node, right: left "
+                       "context, hit, right context; <coder>:<dimension>: the category chosen (empty if not "
+                       "coded); <coder>:note: the coder's note"),
+           ("Project created", pr.get("created") or ""), *export_stamp()]
+    data = xlsx.workbook([xlsx.Sheet("Coding", cols, rows), xlsx.parameters_sheet(par)])
+    fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "coding"
+    return xlsx_response(data, f"{fn}.xlsx")
 
 
 @app.get("/api/coding/{pid}/project.json")

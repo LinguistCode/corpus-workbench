@@ -1987,10 +1987,12 @@ function init() {
   $("#f-value").addEventListener("keydown", e => { if (e.key === "Enter") applyFilter(); });
   $("#f-cancel").addEventListener("click", () => { $("#filter-panel").hidden = true; });
   $("[data-act=coll]").addEventListener("click", () => setPage("coll"));
-  $("[data-act=csv]").addEventListener("click", async () => {
+  $$("[data-dl]").forEach(b => b.addEventListener("click", async () => {
+    closeMenus();
     if (!S.kwic) return;
-    try { download(await api("/api/kwic.csv", S.kwic.body), "concordance.csv"); } catch (e) { showError(e.message); }
-  });
+    const ext = b.dataset.dl;
+    try { download(await api(`/api/kwic.${ext}`, S.kwic.body), `concordance.${ext}`); } catch (e) { showError(e.message); }
+  }));
   // other tools
   $("#fr-run").addEventListener("click", runFreq);
   $("#fr-by").addEventListener("change", () => { $("#fr-zero-l").hidden = $("#fr-by").value !== "doc"; S.q.text.trim() && runFreq(); });

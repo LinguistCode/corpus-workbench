@@ -7,11 +7,13 @@ import contextlib
 import csv
 import importlib
 import io
+import json
 import os
 import re
 import socket
 import threading
 import time
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -354,6 +356,59 @@ def test_export_card(server, browser):
         page.click("#ex-go")
     assert dl.value.suggested_filename == "random-corpus-xml.zip"
     assert len(zipfile.ZipFile(dl.value.path()).namelist()) == 61
+    assert errors == []
+    ctx.close()
+
+
+def test_concordance_and_coding_excel_downloads(server, browser):
+    """Concordance > Download: a menu with CSV and Excel; the workbook holds the same lines as the
+    CSV, then the parameters. Coding > Excel downloads the project's workbook."""
+    from openpyxl import load_workbook
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.goto(server + "/#kwic")
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    hits = int(re.search(r"([\d,]+) hits?", page.text_content("#k-hits")).group(1).replace(",", ""))
+    assert page.is_hidden("#menu-download")
+    page.click("[data-menu=download]")
+    assert page.is_visible("#menu-download [data-dl=xlsx]")
+    with page.expect_download() as dl:
+        page.click("#menu-download [data-dl=csv]")
+    assert dl.value.suggested_filename == "concordance.csv" and page.is_hidden("#menu-download")
+    rows = list(csv.reader(io.StringIO(Path(dl.value.path()).read_text(encoding="utf-8"))))
+    page.click("[data-menu=download]")
+    with page.expect_download() as dl:
+        page.click("#menu-download [data-dl=xlsx]")
+    assert dl.value.suggested_filename == "concordance.xlsx" and page.is_hidden("#menu-download")
+    wb = load_workbook(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    assert wb.sheetnames == ["Concordance", "Parameters"]
+    sheet = [list(r) for r in wb["Concordance"].iter_rows(values_only=True)]
+    assert len(sheet) == len(rows) == hits + 1 and sheet[0] == ["line", *rows[0]]
+    assert [[v or "" for v in r[-3:]] for r in sheet[1:]] == [r[-3:] for r in rows[1:]]
+    par = dict(list(wb["Parameters"].iter_rows(values_only=True))[1:])
+    assert par["Query"] == "fear" and par["Hits"] == hits
+    # coding project: the Excel button
+    req = urllib.request.Request(server + "/api/coding", method="POST", headers={"Content-Type": "application/json",
+                                 "X-Corpus-App": "1"}, data=json.dumps({"query": "fear", "qtype": "simple",
+                                 "name": "Excel test", "sample_size": 5, "seed": 1,
+                                 "dimensions": [{"name": "Sense", "categories": [{"name": "x"}]}]}).encode())
+    pid = json.loads(urllib.request.urlopen(req).read())["id"]
+    page.evaluate("location.hash = 'code'")
+    page.wait_for_selector("#page-code.on")
+    page.select_option("#cd-proj", pid)
+    page.wait_for_function("() => !document.querySelector('#cd-xlsx').disabled")
+    with page.expect_download() as dl:
+        page.click("#cd-xlsx")
+    assert dl.value.suggested_filename == "Excel_test.xlsx"
+    wb = load_workbook(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    assert wb.sheetnames == ["Coding", "Parameters"] and wb["Coding"].max_row == 6
+    urllib.request.urlopen(urllib.request.Request(server + f"/api/coding/{pid}", method="DELETE",
+                                                  headers={"X-Corpus-App": "1"}))
     assert errors == []
     ctx.close()
 
