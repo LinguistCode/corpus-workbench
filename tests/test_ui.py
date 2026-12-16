@@ -335,6 +335,55 @@ def test_frequency_dispersion_plot_and_documents(server, browser):
     ctx.close()
 
 
+def test_frequency_progression_views(server, browser):
+    """Frequency > dispersion plot: cumulative and density views of several queries, their scale,
+    bandwidth, legend and CSV."""
+    import json as _json
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    page = ctx.new_page()
+    errors, sent = [], []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.on("request", lambda r: sent.append(_json.loads(r.post_data)) if r.url.endswith("/api/progression") else None)
+    page.goto(server + "/#kwic")
+    page.wait_for_load_state("networkidle")
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    page.evaluate("location.hash = 'freq'")
+    page.wait_for_selector("#fr-plot svg text.lab")
+    assert page.is_hidden("#fr-pq") and page.is_hidden("#fr-bw") and page.is_hidden("#fr-pcsv")
+    assert "1,000 equal parts" in page.text_content("#fr-plot-hint")
+    page.select_option("#fr-pview", "cumulative")
+    page.wait_for_selector("svg.prog-plot path")
+    assert page.text_content("#fr-plot-title") == "Progression: cumulative frequency"
+    assert page.locator("svg.prog-plot path").count() == 1 and page.is_visible("#fr-pq")
+    page.fill("#fr-pq", "hope\nwar")
+    page.click("#fr-pgo")
+    page.wait_for_function("document.querySelectorAll('svg.prog-plot path').length === 3")
+    assert sent[-1]["queries"] == ["hope", "war"] and sent[-1]["bandwidth"] is None and sent[-1]["query"] == "fear"
+    keys = page.eval_on_selector_all(".prog-key b", "bs => bs.map(b => b.textContent)")
+    assert keys == ["fear", "hope", "war"]
+    page.select_option("#fr-pscale", "share")          # redrawn without a new request
+    assert len(sent) == 2 and page.locator("svg.prog-plot line[stroke-dasharray]").count() == 1
+    with page.expect_download() as dl:
+        page.click("#fr-pcsv")
+    lines = Path(dl.value.path()).read_text(encoding="utf-8").splitlines()
+    assert lines[2] == 'position,"fear","hope","war"' and lines[3].startswith("0.0,0,0,0") and len(lines) == 3 + 1001
+    page.select_option("#fr-pview", "density")
+    page.wait_for_selector(".prog-key")
+    assert "Silverman's rule of thumb" in page.text_content(".prog-legend") and page.is_visible("#fr-bw")
+    page.fill("#fr-bw", "200")
+    page.press("#fr-bw", "Enter")
+    page.wait_for_function("document.querySelector('.prog-legend').textContent.includes('h = 200 tokens (given)')")
+    assert sent[-1]["bandwidth"] == 200
+    assert page.locator("svg.prog-plot line[stroke-dasharray]").count() == 3     # each query's mean rate
+    page.select_option("#fr-pview", "barcode")
+    page.wait_for_selector("#fr-plot svg text.lab")
+    assert errors == []
+    ctx.close()
+
+
 def test_export_card(server, browser):
     """Corpus info > Export: the link follows the choices; the files downloaded are the exports."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
@@ -1115,3 +1164,97 @@ def test_correspondence_analysis_page(server, browser):
     assert page.eval_on_selector("#cor-y", "s => s.disabled")
     page.close()
     assert not errors, errors
+
+
+def test_matrix_export_card(server, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(server + "/#info")
+    page.wait_for_selector("#mx-card")
+    page.select_option("#mx-by", "attr:speaker")
+    page.select_option("#mx-attr", "lc")
+    page.fill("#mx-max", "5")
+    page.select_option("#mx-values", "relative")
+    page.select_option("#mx-base", "10000")
+    page.select_option("#mx-layout", "parts_items")
+    page.select_option("#mx-fmt", "tsv")
+    with page.expect_download() as dl:
+        page.click("#mx-go")
+    z = zipfile.ZipFile(dl.value.path())
+    p = __import__("json").loads(z.read("parameters.json"))
+    assert (p["rows"], p["columns"], p["n_items"], p["relative_base"], p["layout"], p["format"]) == \
+        ("lc", "values of speaker", 5, 10000, "parts_items", "tsv")
+    wide = list(csv.reader(io.StringIO(z.read("matrix.tsv").decode()), delimiter="\t"))
+    assert [r[0] for r in wide[1:]] == ["A", "B", "C"] and len(wide[0]) == 6
+    # two subcorpora are needed; one ticked = an error message, no request
+    page.select_option("#mx-by", "__subc")
+    assert page.is_visible("#mx-subcs")
+    page.click("#mx-go")
+    page.wait_for_selector("#error:not([hidden])")
+    ctx.close()
+    assert not errors, errors
+
+
+def test_corpus_archive_and_table_tabs(browser, tmp_path):
+    """Corpora: the Archive button downloads the corpus; From an archive imports it (a task) as a
+    new corpus; From a table shows the table's columns and sends the chosen ones. Corpus info >
+    Export offers the archive too."""
+    import json as _json
+    data = tmp_path / "data"
+    write_index(data / "corpora" / "rand", random_docs(), "Random corpus")
+    table = tmp_path / "articles.csv"
+    table.write_text("id;year;text\na1;2001;First text.\na2;2002;Second text.\n", encoding="utf-8")
+    with serve(data) as server:
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+        page = ctx.new_page()
+        errors, sent = [], []
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.goto(server + "/#corpora")
+        page.wait_for_selector("#mg-table a:has-text('Archive')")
+        with page.expect_download() as dl:
+            page.click("#mg-table a:has-text('Archive')")
+        assert dl.value.suggested_filename == "random-corpus-archive.zip"
+        z = tmp_path / "rand.zip"
+        dl.value.save_as(z)
+        assert "corpus-workbench.json" in zipfile.ZipFile(z).namelist()
+        # From an archive
+        page.click("[data-mgtab=archive]")
+        assert page.is_visible("#mg-in-archive") and page.is_hidden("#mg-meta") and page.is_hidden("input[name=mg-lang]")
+        assert page.is_hidden("#mg-sem") and page.text_content("#mg-go") == "Import the corpus"
+        page.fill("#mg-in-archive", str(z))
+        page.wait_for_function("document.querySelector('#mg-inspect-archive').textContent.includes('61 documents')")
+        assert page.input_value("#mg-name") == "Random corpus"
+        page.fill("#mg-name", "Imported copy")
+        page.click("#mg-go")
+        page.wait_for_selector(".mg-job.done")
+        page.wait_for_selector("#mg-table td:has-text('Imported copy')")
+        assert (data / "corpora" / "imported-copy" / "index" / "meta.json").is_file()
+        # From a table (the build request is answered by a stub)
+        page.route("**/api/manage/build", lambda route: (sent.append(_json.loads(route.request.post_data)),
+                                                         route.fulfill(status=400, content_type="application/json",
+                                                                       body='{"detail": "stub"}')))
+        page.click("[data-mgtab=table]")
+        assert page.is_visible("#mg-in-table") and page.is_hidden("#mg-meta") and page.is_hidden("#mg-dates")
+        assert page.is_visible("input[name=mg-lang]") and page.text_content("#mg-go") == "Create the corpus"
+        page.fill("#mg-name", "")
+        page.fill("#mg-in-table", str(table))
+        page.wait_for_function("document.querySelector('#mg-inspect-table').textContent.includes('2 rows')")
+        assert "semicolon-separated" in page.text_content("#mg-inspect-table")
+        assert page.input_value("#mg-text-col") == "text" and page.input_value("#mg-id-col") == "id"
+        assert page.input_value("#mg-name") == "articles"
+        page.select_option("#mg-id-col", "")
+        page.click("#mg-go")
+        page.wait_for_function("() => document.body.textContent.includes('stub')")
+        assert sent[0]["source"] == "table" and sent[0]["input"] == str(table)
+        assert (sent[0]["text_column"], sent[0]["id_column"], sent[0]["metadata"], sent[0]["filename_dates"]) == \
+            ("text", "", None, False)
+        # Corpus info > Export
+        page.evaluate("location.hash = 'info'")
+        page.wait_for_selector("#ex-go")
+        page.select_option("#ex-format", "archive")
+        assert page.is_hidden("#ex-subc") and page.is_hidden("#ex-struct")
+        assert page.get_attribute("#ex-go", "href").startswith("/api/export/archive?corpus=")
+        ctx.close()
+    assert not errors, "\n".join(errors)

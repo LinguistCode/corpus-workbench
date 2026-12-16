@@ -716,8 +716,7 @@ function renderFreq(res, by, attr) {
   const plot = res.plot;
   $("#fr-plot-card").hidden = !(plot && sm.total);
   if (plot && sm.total) {
-    $("#fr-plot-title").textContent = by === "doc_attr" ? `Dispersion plot by ${attrLabel(attr)}` : "Dispersion plot";
-    $("#fr-plot").replaceChildren(dispPlot(plot));
+    freqPlot(plot, by, attr);
   }
   if (by === "doc" && sm.docs_total > sm.docs_listed) card("Documents listed", `${fmtInt(sm.docs_listed)} / ${fmtInt(sm.docs_total)}`, "Only the documents with the most hits are listed");
   const maxPm = Math.max(1e-9, ...res.rows.map(r => r.pm || 0));
@@ -1801,6 +1800,7 @@ async function loadInfo() {
       el("p", { class: "hint" }, el("b", {}, "Words"), " = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). ",
         el("b", {}, "Letter-only words"), ` = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`)),
     exportCard(),
+    matrixCard(),
     el("div", { class: "info-tables" }, ...Object.entries(I.sizes).map(([attr, rows]) => el("div", { class: "card table-card" },
       el("table", { class: "data" }, el("thead", {}, el("tr", {}, el("th", {}, attrLabel(attr)), el("th", { class: "num" }, "Documents"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "%"))),
         el("tbody", {}, rows.map(r => el("tr", {}, el("td", {}, r.value || "(none)"), el("td", { class: "num" }, fmtInt(r.docs)),
@@ -1813,6 +1813,7 @@ const EXPORT_FORMATS = {
   vert: ["Vertical file (.vert)", "One token per line: word, tag, lemma, then the other attributes; <doc>, <p>, <s> and <g/> (no space). For Sketch Engine, NoSketch Engine, CQPweb (cwb-encode) or a re-import here."],
   xml: ["XML, one file per document (.zip)", "<text> with the metadata, <p>, <s>, and one <w lemma tag pos …> element per token. For #LancsBox (XML with word elements) and other XML-aware tools."],
   txt: ["Plain text, one file per document (.zip)", "The running text rebuilt from the index, one paragraph per line, without annotation."],
+  archive: ["Corpus archive (.zip)", "The whole corpus as it is here: annotation, metadata schema, subcorpora, excluded documents (still excluded) and coding projects, to import into Corpus Workbench on another computer (Corpora › From an archive)."],
 };
 function exportCard() {
   const I = S.info;
@@ -1821,9 +1822,12 @@ function exportCard() {
   const struct = el("select", { id: "ex-struct", title: "Name of the document structure: doc (Sketch Engine) or text (CQPweb)" }, el("option", { value: "doc" }, "<doc>"), el("option", { value: "text" }, "<text>"));
   const help = el("p", { class: "hint", id: "ex-help" });
   const link = el("a", { class: "btn primary", id: "ex-go", download: "" }, "Download");
+  const note = el("p", { class: "hint" }, "Excluded documents are left out. Spaces are kept inside paragraphs; a line break inside a sentence becomes a space.");
   const upd = () => {
     help.textContent = EXPORT_FORMATS[fmt.value][1];
     struct.closest("label").hidden = fmt.value !== "vert";
+    sub.closest("label").hidden = note.hidden = fmt.value === "archive";
+    if (fmt.value === "archive") { link.href = "/api/export/archive?" + new URLSearchParams({ corpus: S.corpus }); return; }
     const q = new URLSearchParams({ corpus: S.corpus, format: fmt.value });
     if (sub.value) q.set("subcorpus", sub.value);
     if (fmt.value === "vert") q.set("struct", struct.value);
@@ -1831,7 +1835,7 @@ function exportCard() {
   };
   const card = el("div", { class: "card pad info-export" }, el("h2", {}, "Export the corpus"),
     el("div", { class: "row-inline" }, el("label", {}, "Documents ", sub), el("label", {}, "Format ", fmt), el("label", {}, "Structure ", struct), link),
-    help, el("p", { class: "hint" }, "Excluded documents are left out. Spaces are kept inside paragraphs; a line break inside a sentence becomes a space."));
+    help, note);
   [sub, fmt, struct].forEach(x => x.addEventListener("change", upd));
   upd();
   return card;
@@ -1995,6 +1999,7 @@ function init() {
   }));
   // other tools
   $("#fr-run").addEventListener("click", runFreq);
+  pgBind();
   $("#fr-by").addEventListener("change", () => { $("#fr-zero-l").hidden = $("#fr-by").value !== "doc"; S.q.text.trim() && runFreq(); });
   $("#fr-zero").addEventListener("change", () => S.q.text.trim() && runFreq());
   $("#c-run").addEventListener("click", runColl);

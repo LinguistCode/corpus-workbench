@@ -79,6 +79,32 @@ in 35.
 
 ![Dispersion plot of freedom by president](../../app/static/manual/img/frequency-plot.webp)
 
+**Progression.** **View**, above the plot, switches from this barcode to two views of the
+progression of the query through the whole selection, like the *progression* graphs of TXM. The
+documents searched (the subcorpus, and any `within <doc …/>` of the query) are laid end to end in
+the order of the index, as for ARF, and $x$ is the position of a hit's first token among the
+selection's $N$ tokens of the counting unit. **Other queries**, one per line and of the same query
+type as the query bar (up to 7), are drawn with it, each in its colour, after **Draw**. The
+concordance's filter, if any, applies to the query of the query bar only. Thin grey lines mark the
+document starts (at most 300 documents), and **CSV** downloads the curves.
+
+- **Cumulative frequency**: the number of hits before each position, $F(x) = \#\{i : p_i < x\}$, a
+  step that rises by one at each hit. With **Scale › % of each query's hits**, $100\,F(x)/f$: queries
+  of different frequencies can then be compared, and the dashed diagonal is an even spread
+  (hits in proportion to the text read). A steep stretch is a passage where the query is frequent, a
+  flat one a passage without it. In the demo corpus, Bush's speeches come first and end at token
+  114,978 (51.7% of the text): 237 of the 276 hits of *freedom* and 113 of the 115 of *terror* are
+  before that point.
+- **Density**: a smoothed estimate of the query's relative frequency at each position (see
+  [Density along the text](#density-along-the-text)), in the base of the top bar. The dashed line
+  in the same colour is the query's relative frequency in the whole selection, which is the mean of
+  its curve. The legend gives each bandwidth $h$; **Bandwidth** sets one $h$ (in tokens) for every
+  query, which is what curves to be compared should share. With the default bandwidth, *freedom*
+  ($h$ = 10,388 tokens) peaks at 3,744 per million in Bush's second term, three times its mean of
+  1,242.
+
+![Progression of freedom, terror and hope, cumulative frequency](../../app/static/manual/img/frequency-progression.webp)
+
 **Table by document.** The documents with at least one hit, most hits first (up to 1,000), with
 their first attributes, hits, relative frequency and size, and in **Dispersion** a small plot of
 the positions of the hits in the document, cut into 100 equal parts. With **documents without
@@ -150,6 +176,40 @@ $$\text{ARF} = \frac{1}{v}\sum_{i=1}^{f}\min(d_i, v)$$
 ARF equals $f$ when the occurrences are evenly spaced, and approaches 1 when they all occur
 together. It is the frequency measure that Sketch Engine shows as ARF.
 
+### Density along the text
+
+With the hits at $x_i = p_i + \tfrac{1}{2}$ (the middle of their token) in a text of length $N$,
+the estimate is a sum of Gaussian kernels of standard deviation $h$, reflected at both ends of the
+text ([Schuster 1985](references.md#schuster1985)) so that no hit loses part of its weight beyond
+the start or the end, the reflections repeated so that this holds whatever $h$:
+
+$$\hat\lambda(x) = \sum_{i=1}^{f}\sum_{k\in\mathbb{Z}}\Big[\varphi_h(x - x_i - 2kN) + \varphi_h(x + x_i - 2kN)\Big], \qquad 0 \le x \le N$$
+
+with $\varphi_h$ the normal density of mean 0 and standard deviation $h$. $\hat\lambda$ is a number
+of hits per token, and $\int_0^N \hat\lambda(x)\,dx = f$; the plot shows $10^6\,\hat\lambda(x)$
+(rescaled to the base of the top bar), whose mean over the text is the relative frequency
+$10^6 f / N$. Without the reflection, the curve would fall to half its value at the two ends of
+the text.
+
+The default bandwidth is Silverman's rule of thumb ([Silverman 1986](references.md#silverman1986),
+eq. 3.31, p. 48), computed on each query's positions, as R's `bw.nrd0` (the default of
+`density()`):
+
+$$h = 0.9\,\min\!\left(s, \frac{IQR}{1.34}\right) f^{-1/5}$$
+
+with $s$ the standard deviation of the $x_i$ (denominator $f - 1$) and $IQR$ their interquartile
+range (quartiles interpolated linearly); when the $IQR$ is 0, $s$ is used. The rule is derived for
+positions that are roughly normally distributed: for a query that clusters in several passages,
+a smaller bandwidth set by hand shows them better. There is no density below 2 hits.
+
+The sum is computed on a grid of $\min(N, 262{,}144)$ points: the hits are shared between the two
+nearest grid points (linear binning, [Wand 1994](references.md#wand1994)), and the grid, extended
+by its mirror image, is convolved with the Gaussian through its Fourier transform, which adds up
+all the reflections at once. Up to 262,144 tokens there is one grid point per token and the result
+is the exact sum; beyond, $h$ is at least 3 grid steps ($N$ / 87,381 tokens), which keeps the error
+of the binning below 1% of the curve's maximum (the legend says when a bandwidth was raised to
+that minimum). The curve is drawn at 1,000 points.
+
 ## Limits and pitfalls
 
 - χ² and G are descriptive here (see the warning above).
@@ -163,3 +223,6 @@ together. It is the frequency measure that Sketch Engine shows as ARF.
   shares of the lane's text, so lanes of different sizes have parts of different lengths: compare
   the shape of the lanes, not the number of marks.
 - An expected frequency below 5 makes the χ² approximation unreliable (the card warns).
+- The progression views depend on the order of the documents too, and on their sizes: a long
+  document takes more of the $x$ axis. The density is descriptive (it comes with no test), and its
+  shape depends on $h$: compare curves drawn with the same bandwidth.

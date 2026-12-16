@@ -11,18 +11,20 @@ query and settings; tell your spreadsheet or statistics software to treat them a
 UTF-8 files correctly through *Data › From Text/CSV*.
 
 Relative frequencies are written in the base chosen in the top bar (per million, per 100,000 or per
-10,000), and the column names say which.
+10,000), and the column names say which; a lexical matrix has its own choice of base.
 
 ## The corpus
 
 **Corpus info › Export the corpus** downloads the annotated corpus, or one subcorpus, for another
-tool. Excluded documents (see [Duplicates](duplicates.md)) are left out.
+tool. Excluded documents (see [Duplicates](duplicates.md)) are left out, except from the corpus
+archive.
 
 | Format | File | For |
 |---|---|---|
 | Vertical file | `<corpus>.vert` | Sketch Engine and NoSketch Engine, CQPweb (through `cwb-encode`), or a new import here |
 | XML, one file per document | `<corpus>-xml.zip` | #LancsBox ("XML with word elements") and other XML-aware tools |
 | Plain text, one file per document | `<corpus>-txt.zip` | any tool that annotates its own texts |
+| Corpus archive | `<corpus>-archive.zip` | Corpus Workbench on another computer |
 
 **Vertical file.** One token per line, its attributes in tab-separated columns: `word`, `tag`,
 `lemma` (Sketch Engine's order), then `pos` and any other attribute of the index (such as `sem`, see
@@ -42,6 +44,12 @@ attributes, e.g. `<w lemma="nation" tag="NNS" pos="NOUN">nations</w>`. Between t
 the text is the original spacing (a space or nothing); each sentence starts a new line, unless it
 was glued to the previous one.
 
+**Corpus archive.** The whole corpus as it is in the application (all its documents, the excluded
+ones still marked as excluded), with its metadata schema, subcorpora and coding projects, to import
+with **Corpora › From an archive**; see [Creating corpora](corpora.md#from-an-archive) for its
+contents and the checks made on import. The same file is downloaded by **Archive** in the list of
+corpora.
+
 **Plain text.** The text rebuilt from the index, as for [re-annotation](corpora.md#re-annotating-a-corpus):
 one paragraph per line.
 
@@ -50,6 +58,50 @@ there was a space between two tokens; a line break inside a sentence (a run of s
 in the source text) becomes one space. A corpus exported as a vertical file and imported again
 (**Corpora › From Sketch Engine**) has the same tokens, tags, lemmas, POS, sentences, paragraphs and
 documents, and the metadata plus `id`; the columns, the escaping and the glue are detected.
+
+## Lexical matrices
+
+**Corpus info › Export a lexical matrix** downloads a table of counts with the items of the corpus
+(lemmas, word forms, POS, tags or semantic tags) on one side and parts of the corpus on the other:
+the values of a document attribute, each document, or chosen subcorpora. It is the table that
+[Correspondence analysis](correspondence-analysis.md) analyses, made for work in R or Python
+(stylometry, clustering, topic models, other multivariate methods) without re-annotating the corpus.
+
+![Export a lexical matrix](../../app/static/manual/img/matrix-export.webp)
+
+| Option | Meaning |
+|---|---|
+| **Documents** | the whole corpus or a subcorpus; excluded documents are left out |
+| **Columns** | the parts: the values of a document attribute (documents without a value form *(none)*), **each document**, or **chosen subcorpora** (tick at least two; overlapping subcorpora are allowed and flagged) |
+| **Rows** | the token attribute counted |
+| **Count** | which tokens are counted (default: words, without punctuation); the **size** of a part is its number of these tokens |
+| **Min. frequency**, **Min. parts** | an item is kept if its total frequency is at least this and it occurs in at least this many parts (default 1 and 1: every item) |
+| **Max. rows** | the most frequent items only, ties in alphabetical order (0 = all) |
+| **Item filter** | a regular expression that the whole item must match |
+| **Values** | in the wide table: raw counts or relative frequencies |
+| **Relative to** | the base of relative frequencies: per million, 100,000 or 10,000 (default: the base of the top bar), or a proportion |
+| **Layout** | items in rows and parts in columns (the *lexical table* of textometry), or parts in rows and items in columns (a *document-term matrix*) |
+| **Format** | CSV (comma) or TSV (tab) |
+
+The zip `<corpus>[-<subcorpus>]-<rows>-matrix.zip` holds:
+
+| File | Content |
+|---|---|
+| `matrix.csv` | the wide table; first column: the item (or the part), then one column per part (or item) |
+| `matrix_long.csv` | the long ("tidy") table, one line per non-zero cell: `item`, `part`, `f` (raw count), `part_size`, `relative` (in the chosen base); cells with $f = 0$ are not listed |
+| `parts.csv` | each part with its number of documents and its size; for documents, also the file name and the metadata |
+| `parameters.json` | every setting, the number of items kept and of items that passed the filters, the total of the table and the size of the parts, and the version of the workbench |
+| `README.txt` | the same in words, the definitions, and how to read the files in R and Python |
+
+With $f_{ij}$ the frequency of item $i$ in part $j$ and $N_j$ the size of part $j$ (every token of
+the counting unit, not only those of the exported rows), the relative frequency is
+$f_{ij}/N_j \times \text{base}$. With every item kept (min. frequency 1, no filter), each column of
+the raw table sums to $N_j$.
+
+To read the wide table with the items as row names, in R:
+`read.delim("matrix.csv", sep = ",", row.names = 1, check.names = FALSE, na.strings = character(0), encoding = "UTF-8")`;
+in Python: `pandas.read_csv("matrix.csv", index_col=0, keep_default_na=False)`. The
+`na.strings` and `keep_default_na` arguments keep items such as *NA* or *null* as text.
 
 ## Concordance
 

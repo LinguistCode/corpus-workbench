@@ -68,6 +68,8 @@ function mgActions(r, manage, busy) {
   const reset = () => box.replaceChildren(...buttons());
   const buttons = () => [
     r.id !== S.corpus ? el("button", { type: "button", class: "btn small", onclick: async () => { $("#corpus").value = r.id; await switchCorpus(r.id); setPage("dash"); } }, "Open") : "",
+    el("a", { class: "btn small", href: `/api/export/archive?corpus=${encodeURIComponent(r.id)}`, download: "",
+      title: "Download the corpus as a portable archive (.zip): annotation, metadata schema, subcorpora, excluded documents and coding projects, to import on another computer (From an archive)" }, "Archive"),
     manage ? el("button", { type: "button", class: "btn small", disabled: busy, onclick: () => {
       const inp = el("input", { value: r.name, "aria-label": "New name", class: "mg-rename" });
       const save = async () => {
@@ -240,7 +242,9 @@ function mgChange(a, b) {
   const sign = d >= 0 ? "+" : "−";
   return `${fmtInt(a)} → ${fmtInt(b)} (${sign}${fmtInt(Math.abs(d))}` + (a ? `, ${sign}${Math.abs(100 * d / a).toFixed(2)}%)` : ")");
 }
+const ARCHIVE_PARTS = { "schema.json": "metadata schema", "subcorpora.json": "subcorpora", "excluded.json": "excluded documents", coding: "coding projects" };
 function mgResultText(r) {
+  if (r.files) return r.files.length ? `Done, with its ${r.files.map(f => ARCHIVE_PARTS[f] || f).join(", ")}.` : "Done.";
   const o = r.old, n = r.new;
   return `Done. Tokens: ${mgChange(o.n_tokens, n.n_tokens)}; sentences: ${mgChange(o.n_sentences, n.n_sentences)}; documents: ${fmtInt(n.n_docs)}.`
     + (r.copied.length ? " Subcorpora and metadata settings copied." : "")
@@ -319,7 +323,7 @@ function mgSetTab(t) {
   MG.tab = t;
   $$("[data-mgtab]").forEach(b => { b.classList.toggle("on", b.dataset.mgtab === t); b.setAttribute("aria-selected", String(b.dataset.mgtab === t)); });
   $$("#mg-form [data-src]").forEach(d => { d.hidden = !d.dataset.src.split(" ").includes(t); });
-  $("#mg-go").textContent = t === "vertical" ? "Import the corpus" : "Create the corpus";
+  $("#mg-go").textContent = t === "vertical" || t === "archive" ? "Import the corpus" : "Create the corpus";
 }
 
 function mgInspect(kind, input, out) {
@@ -346,6 +350,22 @@ function mgInspect(kind, input, out) {
           (r.escaped ? "; XML entities (&amp; …) decoded" : "");
         if (!r.tagset && r.columns.includes("tag") && !r.columns.includes("pos")) o.classList.add("bad");
         if (!$("#mg-name").value) $("#mg-name").value = (path.split(/[\\/]/).filter(Boolean).pop() || "").replace(/\.(vert|vrt|vertical|txt|tsv)$/i, "");
+      } else if (kind === "table") {
+        const cols = r.columns;
+        o.textContent = `${fmtInt(r.rows)} row${r.rows === 1 ? "" : "s"} (${r.encoding === "cp1252" ? "Windows-1252" : "UTF-8"}, ${r.delimiter}-separated); columns: ${cols.join(", ")}` +
+          (r.empty_texts ? `. ${fmtInt(r.empty_texts)} row${r.empty_texts === 1 ? " has" : "s have"} no text and will be skipped` : "");
+        $("#mg-text-col").replaceChildren(...cols.map(c => el("option", { value: c }, c)));
+        $("#mg-text-col").value = r.text_column;
+        $("#mg-id-col").replaceChildren(el("option", { value: "" }, "row numbers"), ...cols.map(c => el("option", { value: c }, c)));
+        $("#mg-id-col").value = r.id_column || "";
+        if (!$("#mg-name").value) $("#mg-name").value = (path.split(/[\\/]/).filter(Boolean).pop() || "").replace(/\.(csv|tsv|tab|txt)$/i, "");
+      } else if (kind === "archive") {
+        const extra = [r.schema ? "metadata schema" : "", r.subcorpora ? "subcorpora" : "", r.excluded ? "excluded documents" : "",
+          r.coding_projects ? `${r.coding_projects} coding project${r.coding_projects > 1 ? "s" : ""}` : ""].filter(Boolean);
+        o.textContent = `“${r.name}”: ${fmtInt(r.n_docs)} documents, ${fmtInt(r.n_tokens)} tokens; attributes ${(r.attrs || []).join(", ")}` +
+          (r.language ? ` (${LANGS[r.language] || r.language})` : "") + (extra.length ? `; with its ${extra.join(", ")}` : "") +
+          `. Written by Corpus Workbench ${r.app_version || "?"}${r.created ? ` on ${r.created.slice(0, 10)}` : ""}; ${fmtBytes(r.bytes)} once unpacked.`;
+        if (!$("#mg-name").value) $("#mg-name").value = r.name || "";
       } else {
         o.textContent = r.has_file ? `${fmtInt(r.rows)} rows; columns: ${r.columns.join(", ")}`
           : `No "file" column (columns: ${r.columns.join(", ") || "none"}): the first row must name the columns, one of them "file".`;
@@ -358,27 +378,32 @@ function mgInspect(kind, input, out) {
 async function mgSubmit(replace) {
   showError("");
   const t = MG.tab;
+  if (t === "archive") return mgImportArchive();
   const body = {
     source: t,
-    input: ({ text: $("#mg-in-text"), web: $("#mg-in-web"), vertical: $("#mg-in-vert") })[t].value.trim(),
+    input: ({ text: $("#mg-in-text"), web: $("#mg-in-web"), vertical: $("#mg-in-vert"), table: $("#mg-in-table") })[t].value.trim(),
     name: $("#mg-name").value.trim(),
-    metadata: t === "web" ? null : $("#mg-meta").value.trim() || null,
-    folder_attr: t === "web" ? "" : (t === "text" ? $("#mg-folder-attr") : $("#mg-vfolder-attr")).value.trim(),
-    filename_dates: t !== "web" && $("#mg-dates").checked,
+    metadata: t === "web" || t === "table" ? null : $("#mg-meta").value.trim() || null,
+    folder_attr: t === "web" || t === "table" ? "" : (t === "text" ? $("#mg-folder-attr") : $("#mg-vfolder-attr")).value.trim(),
+    filename_dates: t !== "web" && t !== "table" && $("#mg-dates").checked,
   };
+  if (t === "table") {
+    body.text_column = $("#mg-text-col").value || null;
+    body.id_column = $("#mg-text-col").value ? $("#mg-id-col").value : null;
+  }
   if (t === "web") {
     body.depth = $("#mg-web-depth").checked ? 1 : 0;
     body.max_pages = +$("#mg-web-max").value || 200;
   }
   body.semantic_tags = $("#mg-sem").checked;
-  if (t === "text" || t === "web") {
+  if (t === "text" || t === "web" || t === "table") {
     body.language = $("input[name=mg-lang]:checked").value;
     body.annotation = $("input[name=mg-ann]:checked").value;
     body.split_hyphens = !$("#mg-hyphens").checked;
   } else {
     body.doc_struct = $("#mg-doc-struct").value.trim() || null;
   }
-  if (!body.input) { showError({ text: "Choose the folder of documents.", web: "Give the addresses of the web pages.", vertical: "Choose the vertical file." }[t]); return; }
+  if (!body.input) { showError({ text: "Choose the folder of documents.", web: "Give the addresses of the web pages.", vertical: "Choose the vertical file.", table: "Choose the table of documents." }[t]); return; }
   if (!body.name) { showError("Give the corpus a name."); return; }
   if (replace) body.replace = replace;
   $("#mg-replace")?.remove();
@@ -394,6 +419,17 @@ async function mgSubmit(replace) {
       $("#mg-go").closest(".row").after(box);
     } else showError(e.message);
   }
+}
+
+async function mgImportArchive() {
+  const path = $("#mg-in-archive").value.trim(), name = $("#mg-name").value.trim();
+  if (!path) { showError("Choose the corpus archive (.zip)."); return; }
+  if (!name) { showError("Give the corpus a name."); return; }
+  try {
+    await api("/api/manage/import-archive", { path, name });
+    await mgRefresh();
+    mgScrollToJobs();
+  } catch (e) { showError(e.detail && e.detail.message ? e.detail.message : e.message); }
 }
 
 // ------------------------------------------------------------------ settings
@@ -472,6 +508,8 @@ function mgInit() {
   $("#mg-form").addEventListener("submit", e => { e.preventDefault(); mgSubmit(null); });
   $("#mg-in-text").addEventListener("input", () => mgInspect("text", "#mg-in-text", "#mg-inspect-text"));
   $("#mg-in-vert").addEventListener("input", () => mgInspect("vertical", "#mg-in-vert", "#mg-inspect-vert"));
+  $("#mg-in-table").addEventListener("input", () => mgInspect("table", "#mg-in-table", "#mg-inspect-table"));
+  $("#mg-in-archive").addEventListener("input", () => mgInspect("archive", "#mg-in-archive", "#mg-inspect-archive"));
   $("#mg-web-depth").addEventListener("change", () => { $("#mg-web-max-l").hidden = !$("#mg-web-depth").checked; });
   $("#mg-meta").addEventListener("input", () => mgInspect("csv", "#mg-meta", "#mg-inspect-meta"));
   $$("input[name=mg-lang]").forEach(r => r.addEventListener("change", mgFillSettings));

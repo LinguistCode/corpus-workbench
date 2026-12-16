@@ -178,6 +178,15 @@ def frequency(s):
     s.top()
     s.p.select_option("#fr-by", "doc_attr:president")
     s.idle()
+    s.p.select_option("#fr-pview", "cumulative")
+    s.p.fill("#fr-pq", "terror\nhope")
+    s.p.click("#fr-pgo")
+    s.p.wait_for_function("document.querySelectorAll('svg.prog-plot path').length === 3")
+    s.idle()
+    s.shot("frequency-progression", "#fr-plot-card")
+    s.p.fill("#fr-pq", "")
+    s.p.select_option("#fr-pview", "barcode")
+    s.idle()
 
 
 def word_list(s):
@@ -356,6 +365,7 @@ def info(s):
     s.go("info")
     s.shot("corpus-info")
     s.shot("metadata-editor", "#info-meta")
+    s.shot("matrix-export", "#mx-card")
 
 
 def corpora(s):

@@ -228,6 +228,11 @@ class FreqReq(Q):
     limit: int = Field(1000, ge=1, le=20000)
 
 
+class ProgReq(Q):
+    queries: list[str] = Field(default_factory=list, max_length=7)   # more queries, same query type
+    bandwidth: float | None = Field(None, gt=0)                       # tokens; None: Silverman's rule
+
+
 class CollReq(Q):
     attr: str = "lemma"
     left: int = Field(5, ge=0, le=20)
@@ -318,6 +323,24 @@ class CaReq(BaseModel):
     cluster: str = "cols"         # cols | rows | none
     cluster_axes: int = Field(0, ge=0)
     k: int = Field(0, ge=0)
+
+
+class MatrixReq(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    attr: str = "lemma"
+    unit: str = "words"
+    group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
+    by_doc: bool = False
+    min_freq: int = Field(1, ge=1)
+    min_range: int = Field(1, ge=1)
+    max_rows: int = Field(0, ge=0)          # 0 = every item that passes the filters
+    item_regex: str = ""
+    values: str = "raw"                     # raw | relative (the wide table; the long one has both)
+    base: int = 1_000_000                   # relative frequencies per million, 100,000, 10,000 or 1
+    layout: str = "items_parts"             # items_parts | parts_items
+    fmt: str = "csv"                        # csv | tsv
 
 
 class TimeReq(Q):
@@ -588,6 +611,23 @@ def frequency(r: FreqReq):
     return res
 
 
+@app.post("/api/progression")
+def progression(r: ProgReq):
+    """Cumulative frequency and kernel density of one or more queries along the selection
+    (Corpus.progression), for the Frequency page's dispersion plot."""
+    extra = [q.strip() for q in r.queries if q.strip()]
+    cqls = [r.cql()]
+    for k, q in enumerate(extra, 2):
+        try:
+            cqls.append(Corpus.build_cql(q, r.qtype, r.match_case))
+        except CQLError as ex:
+            raise CQLError(f"Query {k} ({q}): {ex}") from None
+    res = registry.get(r.corpus).progression(cqls, r.subcorpus, r.default_attr, r.flt(), r.unit, r.bandwidth)
+    for item, q in zip(res["series"], [r.query, *extra]):
+        item["query"] = q
+    return res
+
+
 @app.post("/api/collocations")
 def collocations(r: CollReq):
     c = registry.get(r.corpus)
@@ -702,6 +742,59 @@ def export_corpus(corpus: str | None = None, subcorpus: str | None = None, forma
             tmp.close()
     return StreamingResponse(gen(), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{base}-{format}.zip"'})
+
+
+@app.get("/api/export/archive")
+def export_archive(corpus: str | None = None):
+    """The whole corpus as a portable archive (app/archive.py): index, schema, subcorpora, excluded
+    documents and coding projects, to import on another computer (Corpora page)."""
+    import tempfile
+    from . import archive, export
+    c = registry.get(corpus)
+    tmp = tempfile.TemporaryFile()
+    try:
+        archive.write_archive(c.data_dir, tmp)      # JSON files are replaced atomically: no lock needed
+    except Exception:
+        tmp.close()
+        raise
+    tmp.seek(0)
+    name = export.slug(c.meta.get("name") or c.cid) + "-archive.zip"
+
+    def gen():
+        try:
+            while chunk := tmp.read(1 << 20):
+                yield chunk
+        finally:
+            tmp.close()
+    return StreamingResponse(gen(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/api/export/matrix")
+def export_matrix(r: MatrixReq):
+    """A lexical matrix (items x parts) as a zip: wide and long tables, parts, parameters (app/matrix.py)."""
+    import tempfile
+    from . import export, matrix
+    c = registry.get(r.corpus)
+    sid = r.subcorpus if r.subcorpus and r.subcorpus != "all" else None
+    tmp = tempfile.TemporaryFile()
+    try:
+        matrix.write_zip(c, tmp, sid=sid, **r.model_dump(exclude={"corpus", "subcorpus"}))
+    except Exception:
+        tmp.close()
+        raise
+    tmp.seek(0)
+    sub = c._subc_entry(sid)["name"] if sid else ""
+    name = export.slug(c.meta.get("name") or c.cid) + (f"-{export.slug(sub)}" if sub else "") + f"-{export.slug(r.attr)}-matrix.zip"
+
+    def gen():
+        try:
+            while chunk := tmp.read(1 << 20):
+                yield chunk
+        finally:
+            tmp.close()
+    return StreamingResponse(gen(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/compare")

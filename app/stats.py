@@ -774,3 +774,47 @@ def agreement(a, b, k, n_boot=1000, seed=12345):
         if np.isfinite(als).sum() > n_boot / 2:
             out["alpha_ci"] = [float(np.nanpercentile(als, 2.5)), float(np.nanpercentile(als, 97.5))]
     return out
+
+
+# ------------------------------------------------------------------ progression (positions in a text)
+def bw_silverman(x) -> float | None:
+    """Silverman's rule of thumb for a Gaussian kernel (Silverman 1986, eq. 3.31, p. 48):
+    h = 0.9 min(s, IQR / 1.34) n^(-1/5), s the sample standard deviation (n - 1), IQR from the
+    linearly interpolated quartiles; as R's bw.nrd0, when the IQR is 0 the standard deviation
+    is used, then |x_1|, then 1. None below two observations."""
+    x = np.asarray(x, float)
+    n = len(x)
+    if n < 2:
+        return None
+    hi = float(np.std(x, ddof=1))
+    q1, q3 = np.percentile(x, [25, 75])
+    lo = min(hi, float(q3 - q1) / 1.34)
+    if not lo:
+        lo = hi or abs(float(x[0])) or 1.0
+    return 0.9 * lo * n ** -0.2
+
+
+def kde_reflected(x, length: float, h: float, m: int) -> np.ndarray:
+    """Kernel estimate of the intensity of points x in [0, length] (points per unit of length, so
+    that it integrates to len(x)) at the m grid points (j + 1/2) length / m: Gaussian kernel of
+    standard deviation h, reflected at both ends (Schuster 1985), the reflections repeated so that
+    no mass is lost however large h is. Computed by linear binning on the grid (Wand 1994) and a
+    circular convolution of the even extension (period 2 length) with the Fourier transform of
+    the Gaussian, which sums the kernel over all the reflections at once."""
+    x = np.asarray(x, float)
+    d = length / m
+    c = np.zeros(m)
+    if len(x):
+        g = x / d - 0.5                      # grid coordinates: point j is at (j + 1/2) d
+        g = np.clip(g, 0, m - 1)             # beyond the outer grid points: all on the edge point
+        j = np.minimum(np.floor(g).astype(np.int64), m - 2) if m > 1 else np.zeros(len(g), np.int64)
+        w = g - j
+        if m > 1:
+            np.add.at(c, j, 1 - w)
+            np.add.at(c, j + 1, w)
+        else:
+            c[0] = len(x)
+    e = np.concatenate([c, c[::-1]])         # the even extension, period 2 m grid steps
+    f = np.fft.rfftfreq(2 * m, d=d)          # cycles per unit of length
+    phi = np.exp(-0.5 * (2 * np.pi * f * h) ** 2)
+    return np.fft.irfft(np.fft.rfft(e) * phi, n=2 * m)[:m] / d

@@ -402,3 +402,137 @@ def test_web_build_job(client, sites):
     info = c.get("/api/info?corpus=web-pages").json()
     assert info["docs"] == 2
     assert (data / "corpora" / "web-pages" / "index" / "sources" / "urls.txt").read_text() == f"{s.base}/\n{s.base}/b.html\n"
+
+
+# --------------------------------------------------------------------------- tables of documents
+def _table(tmp_path, text, name="docs.csv", encoding="utf-8"):
+    p = tmp_path / name
+    p.write_bytes(text.encode(encoding))
+    return p
+
+
+@pytest.mark.parametrize("sep,name", [(",", "docs.csv"), (";", "docs.csv"), ("\t", "docs.csv"), ("\t", "docs.tsv")])
+def test_table_delimiters(tmp_path, sep, name):
+    rows = [["id", "author", "text"], ["a", "Hugo", "One, two; three."], ["b", "Sand", "Four."]]
+    import csv
+    import io
+    buf = io.StringIO()
+    csv.writer(buf, delimiter=sep, lineterminator="\r\n").writerows(rows)
+    t = documents.read_table(_table(tmp_path, buf.getvalue(), name))
+    assert t["delimiter"] == sep and t["text_column"] == "text" and t["id_column"] == "id"
+    assert [(d["name"], d["paragraphs"], d["meta"]) for d in t["docs"]] == [
+        ("a", ["One, two; three."], {"id": "a", "author": "Hugo"}), ("b", ["Four."], {"id": "b", "author": "Sand"})]
+
+
+def test_table_quotes_line_breaks_and_encodings(tmp_path):
+    # Excel's French "CSV (séparateur : point-virgule)": Windows-1252, ;, CRLF, quoted multi-line cells
+    text = ('Titre;Année;Contenu\r\n"Les Misérables";1862;"Première partie.\r\n\r\n  Fantine ; livre ""premier"".  "\r\n'
+            '\r\n"Indiana";1832;Un roman.\r\n')
+    p = _table(tmp_path, text, encoding="cp1252")
+    t = documents.read_table(p)
+    assert t["encoding"] == "cp1252" and t["delimiter"] == ";" and t["text_column"] == "Contenu"   # longest cells
+    assert t["id_column"] is None
+    assert [d["name"] for d in t["docs"]] == ["row0002", "row0004"]    # spreadsheet rows: header = 1, row 3 empty
+    assert t["docs"][0]["paragraphs"] == ["Première partie.", 'Fantine ; livre "premier".']
+    assert t["docs"][0]["meta"] == {"Titre": "Les Misérables", "Année": "1862"}
+    u = documents.read_table(_table(tmp_path, "﻿text,year\nÉté.,2001\n", "bom.csv"))
+    assert u["encoding"] == "utf-8" and u["columns"] == ["text", "year"] and u["docs"][0]["paragraphs"] == ["Été."]
+    info = documents.inspect_table(p)
+    assert info == {"columns": ["Titre", "Année", "Contenu"], "rows": 2, "empty_rows": 1, "encoding": "cp1252",
+                    "delimiter": "semicolon", "text_column": "Contenu", "id_column": None, "empty_texts": 0}
+
+
+def test_table_names_and_columns(tmp_path):
+    text = ("file,id,text,,id,note\n"
+            "a/b:c.txt,1,First.,x,1,\n"
+            "CON,2,Second.,,2,n\n"
+            "a/b:c.txt,3,,,3,\n"
+            "a/b:c,4,Fourth.,,4,\n")
+    p = _table(tmp_path, text)
+    t = documents.read_table(p)
+    assert t["columns"] == ["file", "id", "text", "column 4", "id (2)", "note"]
+    assert t["id_column"] == "id"          # `file` is not distinct, `id` is
+    assert [d["name"] for d in t["docs"]] == ["1", "2", "4"] and t["skipped"] == [4]
+    assert t["docs"][0]["meta"] == {"file (table)": "a/b:c.txt", "id": "1", "column 4": "x", "id (2)": "1"}
+    t = documents.read_table(p, id_column="file")
+    assert [d["name"] for d in t["docs"]] == ["a_b_c", "_CON", "a_b_c (2)"]
+    assert "file" not in t["docs"][0]["meta"] and "file (table)" not in t["docs"][0]["meta"]
+    t = documents.read_table(p, text_column="note", id_column="")
+    assert [d["name"] for d in t["docs"]] == ["row0003"] and t["docs"][0]["paragraphs"] == ["n"]
+    with pytest.raises(ValueError, match="No column named"):
+        documents.read_table(p, text_column="body")
+    with pytest.raises(ValueError, match="different columns"):
+        documents.read_table(p, text_column="id", id_column="id")
+    assert documents.doc_name(" x. ") == "x" and documents.doc_name("lpt1.txt") == "_lpt1.txt" and documents.doc_name("") == "_"
+
+
+def test_table_errors(tmp_path):
+    with pytest.raises(ValueError, match="single column"):
+        documents.read_table(_table(tmp_path, "text\nhello\n"))
+    with pytest.raises(ValueError, match=r"line 3: 4 cells for 3 columns"):
+        documents.read_table(_table(tmp_path, "id,year,text\na,1,ok\nb,2,one, two\n"))
+    with pytest.raises(ValueError, match="No row"):
+        documents.read_table(_table(tmp_path, "id;text\na;\nb; \n"))
+    with pytest.raises(ValueError, match="empty"):
+        documents.read_table(_table(tmp_path, ""))
+    with pytest.raises(ValueError, match="not found"):
+        documents.read_table(tmp_path / "nope.csv")
+    # trailing empty cells (Excel pads rows) and short rows are accepted
+    t = documents.read_table(_table(tmp_path, "id,text,year\na,Hi.,2001,,\nb,Yo.\n"))
+    assert [d["meta"] for d in t["docs"]] == [{"id": "a", "year": "2001"}, {"id": "b"}]
+
+
+@POSIX
+def test_build_from_table(tmp_path):
+    p = _table(tmp_path, 'id;date;text\nz;2001-01-20;"We fear nothing.\r\nSecond paragraph, café."\n;;\na;2009;Fear is here.\n',
+               encoding="cp1252")
+    out = tmp_path / "t" / "index"
+    r = run_build("--table", p, "--output", out, "--name", "Table", *TT)
+    assert r.returncode == 0, r.stderr
+    assert "2 documents read from docs.csv (cp1252, semicolon-separated" in r.stdout
+    docs = json.loads((out / "docs.json").read_text(encoding="utf-8"))
+    # the table's order, not the names' alphabetical order; dates from the columns only
+    assert docs == [{"file": "z.txt", "id": "z", "date": "2001-01-20", "year": "2001"},
+                    {"file": "a.txt", "id": "a", "date": "2009", "year": "2009"}]
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    assert meta["source"] == "table" and meta["table"] == "docs.csv" and meta["n_docs"] == 2
+    from annotation.reconstruct import IndexText
+    assert IndexText(out).text(0).split("\n") == ["We fear nothing.", "Second paragraph, café."]
+    assert run_build("--table", p, "--metadata", p, "--output", tmp_path / "x" / "index", *TT).returncode != 0
+    r = run_build("--table", p, "--text-column", "nope", "--output", tmp_path / "y" / "index", *TT)
+    assert r.returncode != 0 and "No column named 'nope'" in r.stderr
+
+
+@POSIX
+def test_table_build_job(client):
+    c, data, tmp = client
+    c.put("/api/manage/settings", json={"treetagger": str(FAKE / "treetagger"), "unitok": str(FAKE / "unitok")},
+          headers=H)
+    p = _table(tmp, "name\tbody\tyear\nfirst\tThe first text.\t2001\nsecond\tThe second one.\t2002\n", "docs.tsv")
+    info = c.post("/api/manage/inspect", json={"kind": "table", "path": str(p)}, headers=H).json()
+    assert info["delimiter"] == "tab" and info["text_column"] == "body" and info["id_column"] is None
+    r = c.post("/api/manage/build", json={"source": "table", "input": str(p), "name": "Tab", "annotation": "treetagger",
+                                          "text_column": "body", "id_column": "name"}, headers=H)
+    assert r.status_code == 200, r.text
+    j = wait(c, r.json())
+    assert j["status"] == "done", j["log"]
+    assert "2 rows of docs.tsv" in j["title"]
+    docs = json.loads((data / "corpora" / "tab" / "index" / "docs.json").read_text(encoding="utf-8"))
+    assert [(d["file"], d["year"]) for d in docs] == [("first.txt", "2001"), ("second.txt", "2002")]
+    for body, msg in (({"text_column": "nope"}, "No column named"), ({"metadata": str(p)}, "columns are the metadata")):
+        r = c.post("/api/manage/build", json={"source": "table", "input": str(p), "name": "T2", **body}, headers=H)
+        assert r.status_code == 400 and msg in r.json()["detail"], r.text
+
+
+@pytest.mark.skipif(importlib.util.find_spec("spacy") is None or importlib.util.find_spec("en_core_web_sm") is None,
+                    reason="spaCy or en_core_web_sm not installed")
+def test_table_build_job_spacy(client):
+    c, data, tmp = client
+    p = _table(tmp, 'author,text\nHugo,"The God-fearing people.\n\nThey fear nothing."\nSand,We will win.\n', "t.csv")
+    j = wait(c, c.post("/api/manage/build", json={"source": "table", "input": str(p), "name": "Spacy table"},
+                       headers=H).json())
+    assert j["status"] == "done", j["log"]
+    info = c.get("/api/info?corpus=spacy-table").json()
+    assert info["docs"] == 2 and info["sentences"] == 3
+    docs = json.loads((data / "corpora" / "spacy-table" / "index" / "docs.json").read_text(encoding="utf-8"))
+    assert docs == [{"file": "row0002.txt", "author": "Hugo"}, {"file": "row0003.txt", "author": "Sand"}]

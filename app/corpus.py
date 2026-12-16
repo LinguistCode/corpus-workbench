@@ -1301,6 +1301,75 @@ class Corpus:
             lanes.append(lane_info)
         return {"bins": bins, "unit": unit, "lanes": lanes}
 
+    PROG_GRID = 1000         # points of a progression curve
+    PROG_EXACT = 5000        # up to this many hits, the cumulative curve is drawn from the positions
+    PROG_KDE_GRID = 1 << 18  # grid of the kernel estimate (one point per token in a shorter text)
+    PROG_MIN_H = 3           # smallest bandwidth, in grid steps (linear binning error below 1%)
+    PROG_MAX_QUERIES = 8
+
+    def progression(self, cqls, sid=None, default_attr="word", flt=None, unit="tokens", bandwidth=None):
+        """Progression of one or more queries through the selection (the documents of the subcorpus
+        searched by the first query, laid end to end in corpus order, as for ARF): x = position of a
+        hit's first token among the unit's N tokens. The concordance filter applies to the first
+        query only. For each query:
+          - the cumulative frequency F(x) = number of hits before position x: the sorted positions
+            (up to PROG_EXACT hits) or F at the PROG_GRID + 1 points k N / PROG_GRID;
+          - a kernel estimate of the rate of hits along the text (stats.kde_reflected: Gaussian
+            kernel reflected at both ends), per million tokens of the unit, at the PROG_GRID
+            points (k + 1/2) N / PROG_GRID; its mean over the text is the query's relative
+            frequency. Bandwidth: `bandwidth` tokens for every query, else Silverman's rule of
+            thumb on each query's positions (stats.bw_silverman); never below PROG_MIN_H grid steps
+            (3 tokens up to 262,144 tokens, N / 87,381 beyond)."""
+        if not cqls:
+            raise ValueError("No query")
+        if len(cqls) > self.PROG_MAX_QUERIES:
+            raise ValueError(f"At most {self.PROG_MAX_QUERIES} queries at once")
+        dm = self.query_doc_mask(cqls[0], sid, default_attr)
+        rank, n_pos = self._unit_rank(dm, unit)
+        size = int(self.udoc(unit)[dm].sum())
+        g = self.PROG_GRID
+        m = max(1, min(self.PROG_KDE_GRID, n_pos))
+        step = n_pos / m if n_pos else 1.0
+        series = []
+        for k, cql in enumerate(cqls):
+            try:
+                s, e = self.hits(cql, sid, default_attr)
+            except CQLError as ex:
+                raise CQLError(f"Query {k + 1} ({cql}): {ex}") from None
+            if k == 0:
+                s, e = self._apply_filter(s, e, flt)
+            s = s[dm[self.doc_id[s]]] if len(s) else s
+            pos = np.sort(rank[s]).astype(np.int64)
+            n = int(len(pos))
+            item = {"cql": cql, "hits": n, "pm": n / size * 1e6 if size else 0.0}
+            if n <= self.PROG_EXACT:
+                item["positions"] = pos.tolist()
+            else:
+                item["cumulative"] = np.searchsorted(pos, np.arange(g + 1) * n_pos / g, side="left").tolist()
+            dens = None
+            if n_pos:
+                x = pos + 0.5                       # token p covers [p, p + 1)
+                h0 = float(bandwidth) if bandwidth else stats.bw_silverman(x)
+                if h0 is not None:
+                    h = max(h0, self.PROG_MIN_H * step)
+                    lam = stats.kde_reflected(x, n_pos, h, m)       # hits per token of the x axis
+                    xs = (np.arange(g) + 0.5) * n_pos / g
+                    grid = (np.arange(m) + 0.5) * step
+                    # per million tokens of the unit, scaled so that the mean is n / size (the
+                    # x axis counts a hyphenated word once, `size` once per part for "alpha")
+                    vals = np.interp(xs, grid, lam) * 1e6 * (n_pos / size if size else 0)
+                    dens = {"bandwidth": h, "rule": "fixed" if bandwidth else "silverman",
+                            "requested": h0, "clamped": h > h0, "values": vals.tolist()}
+            item["density"] = dens
+            series.append(item)
+        out = {"unit": unit, "size": n_pos, "unit_size": size, "docs": int(dm.sum()), "grid": g,
+               "kde_grid": m, "kernel": "gaussian", "series": series}
+        if dm.sum() <= 300:
+            um = self.unit_masks[unit]
+            per_doc = self.doc_len if um is None else np.bincount(self.doc_id[um], minlength=self.n_docs)
+            out["doc_starts"] = sorted(set(np.cumsum(per_doc[dm])[:-1].tolist()))
+        return out
+
     def frequency(self, cql, sid=None, default_attr="word", by="doc_attr", attr=None, flt=None, limit=1000,
                   unit="tokens", zero_docs=False):
         """by: "doc_attr" (one row per value of the document attribute attr), "doc" (one row per
@@ -2668,55 +2737,58 @@ class Corpus:
                 "expected": expected}
 
     # ------------------------------------------------------------------ lexical tables, CA
-    def part_masks(self, sid=None, group_attr=None, group_subcorpora=None, by_doc=False, max_parts=MAX_PARTS):
+    def parts(self, sid=None, group_attr=None, group_subcorpora=None, by_doc=False, max_parts=MAX_PARTS):
         """Parts of the selection that make the columns of a lexical table: the values of a
-        document attribute, chosen subcorpora (which may overlap), or each document.
-        Returns (labels, document masks)."""
+        document attribute, each document, or chosen subcorpora (which may overlap).
+        Returns (labels, code, masks): when the parts do not overlap, code[d] is the part of
+        document d (-1: none) and masks is None; otherwise code is None and masks lists the
+        document mask of each part. max_parts None = no limit."""
         base = self.doc_mask(sid)
         if by_doc:
             idx = np.flatnonzero(base)
-            if len(idx) > max_parts:
+            if max_parts is not None and len(idx) > max_parts:
                 raise ValueError(f"{len(idx)} documents: too many columns (max {max_parts}). "
                                  "Choose a subcorpus or group the documents by an attribute.")
+            if len(idx) < 2:
+                raise ValueError("At least two documents are needed")
             labels, seen = [], {}
             for d in idx:
                 name = re.split(r"[\\/]", str(self.docs[d].get("file", d)))[-1]
                 name = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name) or str(d)
                 seen[name] = seen.get(name, 0) + 1
                 labels.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
-            masks = []
-            for d in idx:
-                m = np.zeros(self.n_docs, bool)
-                m[d] = True
-                masks.append(m)
-            if len(masks) < 2:
-                raise ValueError("At least two documents are needed")
-            return labels, masks
-        groups = self._doc_groups(base, group_attr, group_subcorpora, max_groups=max_parts)
-        return [g[0] for g in groups], [g[1] for g in groups]
+            code = np.full(self.n_docs, -1, np.int64)
+            code[idx] = np.arange(len(idx))
+            return labels, code, None
+        groups = self._doc_groups(base, group_attr, group_subcorpora,
+                                  max_groups=max_parts if max_parts is not None else 10 ** 9)
+        labels, masks = [g[0] for g in groups], [g[1] for g in groups]
+        if (np.sum(masks, axis=0) > 1).any():
+            return labels, None, masks
+        code = np.full(self.n_docs, -1, np.int64)
+        for j, m in enumerate(masks):
+            code[m] = j
+        return labels, code, None
 
     def contingency(self, sid=None, attr="lemma", unit="words", group_attr=None, group_subcorpora=None,
                     by_doc=False, max_parts=MAX_PARTS):
         """Lexical table: occurrences of every `attr` item (rows, lexicon ids) in each part
         (columns), counting the tokens of `unit` only. Returns a dict with "matrix" (scipy.sparse
-        CSR, items x parts, int64), "labels", "sizes" (tokens of the unit per part), "docs" and
-        "overlap" (True when a document belongs to several parts: then the columns are not a
-        partition and some tokens are counted more than once)."""
+        CSR, items x parts, int64), "labels", "sizes" (tokens of the unit per part), "docs",
+        "doc_ids" (the document of each column when by_doc) and "overlap" (True when a document
+        belongs to several parts: then the columns are not a partition and some tokens are counted
+        more than once)."""
         from scipy import sparse
         if attr not in self.attrs:
             raise ValueError(f"Unknown attribute {attr}")
         if unit not in self.unit_masks:
             raise ValueError(f"Unknown counting unit {unit}")
-        labels, masks = self.part_masks(sid, group_attr, group_subcorpora, by_doc, max_parts)
-        V, P = len(self._lex[attr]), len(masks)
-        member = np.sum(masks, axis=0)
-        overlap = bool((member > 1).any())
+        labels, code_doc, masks = self.parts(sid, group_attr, group_subcorpora, by_doc, max_parts)
+        V, P = len(self._lex[attr]), len(labels)
         um = self.unit_masks[unit]
         col = self._cols[attr]
-        if not overlap:
-            code_doc = np.full(self.n_docs, -1, np.int64)
-            for j, m in enumerate(masks):
-                code_doc[m] = j
+        udoc = self.udoc(unit)
+        if code_doc is not None:
             code = code_doc[self.doc_id]
             sel = code >= 0
             if um is not None:
@@ -2728,6 +2800,9 @@ class Corpus:
             else:
                 k, cnt = np.unique(key, return_counts=True)
                 M = sparse.csr_matrix((cnt, (k % V, k // V)), shape=(V, P))
+            inpart = code_doc >= 0
+            sizes = np.bincount(code_doc[inpart], weights=udoc[inpart], minlength=P).astype(np.int64).tolist()
+            docs = np.bincount(code_doc[inpart], minlength=P).tolist()
         else:
             cols = []
             for m in masks:
@@ -2736,10 +2811,25 @@ class Corpus:
                     t &= um
                 cols.append(sparse.csr_matrix(np.bincount(col[t], minlength=V)[:, None]))
             M = sparse.hstack(cols, format="csr")
+            sizes = [int(udoc[m].sum()) for m in masks]
+            docs = [int(m.sum()) for m in masks]
         M = M.astype(np.int64)
-        sizes = [int(self.udoc(unit)[m].sum()) for m in masks]
-        return {"matrix": M, "labels": labels, "sizes": sizes, "docs": [int(m.sum()) for m in masks],
-                "overlap": overlap, "attr": attr, "unit": unit}
+        doc_ids = np.flatnonzero(code_doc >= 0)[np.argsort(code_doc[code_doc >= 0], kind="stable")].tolist() \
+            if by_doc else None
+        return {"matrix": M, "labels": labels, "sizes": sizes, "docs": docs, "doc_ids": doc_ids,
+                "overlap": masks is not None, "attr": attr, "unit": unit}
+
+    def item_order(self, attr, f, ok, item_regex="", max_rows=0):
+        """Ids of the items with ok[i] (and matching item_regex), most frequent first (ties in
+        alphabetical order), at most max_rows of them (0 = all). Returns (ids, number before the cut)."""
+        cand = np.flatnonzero(ok)
+        rx = ngrams.compile_filter(item_regex)
+        if rx is not None:
+            lex = self._lex[attr]
+            cand = cand[np.fromiter((rx.fullmatch(lex[i]) is not None for i in cand), bool, len(cand))]
+        n = len(cand)
+        cand = cand[np.lexsort((self.rank(attr)[cand], -f[cand]))]
+        return (cand[:int(max_rows)] if max_rows else cand), n
 
     CA_CLUSTER = ("cols", "rows", "none")
 
@@ -2778,13 +2868,7 @@ class Corpus:
         sup_ids = np.array([idx[it] for it in sup_items], np.int64)
         ok = f >= max(1, int(min_freq))
         ok[sup_ids] = False
-        rx = ngrams.compile_filter(item_regex)
-        cand = np.flatnonzero(ok)
-        if rx is not None:
-            cand = cand[np.fromiter((rx.fullmatch(lex[i]) is not None for i in cand), bool, len(cand))]
-        n_cand = len(cand)
-        rank = self.rank(attr)
-        cand = cand[np.lexsort((rank[cand], -f[cand]))][:max(2, int(max_rows))]
+        cand, n_cand = self.item_order(attr, f, ok, item_regex, max(2, int(max_rows)))
         if len(cand) < 2:
             raise ValueError(f"Only {len(cand)} item(s) with frequency >= {min_freq}: lower the threshold")
         T = Ma[cand].toarray().astype(float)

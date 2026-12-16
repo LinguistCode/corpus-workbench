@@ -140,6 +140,7 @@ class Bridge:
         "vertical": ("Vertical files (*.vert;*.vrt;*.vertical;*.txt;*.tsv)", "All files (*.*)"),
         "vertical-file": ("Vertical files (*.vert;*.vrt;*.vertical;*.txt;*.tsv)", "All files (*.*)"),
         "csv": ("CSV files (*.csv;*.tsv;*.txt)", "All files (*.*)"),
+        "archive": ("Corpus archives (*.zip)", "All files (*.*)"),
     }
 
     def __init__(self):
@@ -240,9 +241,9 @@ def main(argv=None):
         server.should_exit = True
         stop.set()
 
-    if a.server_only:
-        # before the server answers: a Quit sent as soon as it does must not be refused
-        server_app.app.state.shutdown = stop_server
+    # before the server answers: a Quit sent as soon as it does must not be refused (the window,
+    # once shown, replaces this with closing itself)
+    server_app.app.state.shutdown = stop_server
     th = threading.Thread(target=server.run, name="server", daemon=True)
     th.start()
     t0 = time.time()
@@ -270,8 +271,8 @@ def main(argv=None):
         return run_at_exit(at_exit)
 
     code = 0
-    shown = False
-    if not a.browser:
+    shown = stop.is_set()                 # quit before the window opened: open nothing
+    if not a.browser and not shown:
         try:
             code, shown = run_window(url, cfg, server_app, stop_server, a.self_test)
         except Exception:  # noqa: BLE001 - no usable web view: fall back to the browser

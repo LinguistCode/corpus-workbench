@@ -6,8 +6,11 @@ Each file is one document: .txt (UTF-8), .docx, .pptx, .xlsx, .pdf, .html or .ht
 annotation/documents.py for what is read in each format). With --urls instead of --input, the
 pages listed in a file (one address per line) are downloaded, and with --depth 1 the pages they
 link to on the same site (annotation/web.py); their text and a metadata table (url, site,
-title, date, lang, depth, fetched) are kept in <output>/sources/pages. Metadata comes from three
-sources, merged in this order (later wins):
+title, date, lang, depth, fetched) are kept in <output>/sources/pages. With --table, the documents
+are the rows of a CSV or TSV table: one column holds the text, the other columns are the
+documents' metadata (annotation/documents.py, read_table); the texts and the metadata are kept
+in <output>/sources/table, and the documents keep the table's order. Otherwise metadata comes
+from three sources, merged in this order (later wins):
   1. the sub-folders the file sits in     -> attributes named by --folder-attr
                                             (one name per level: author,work)
   2. a date found in the file name         -> `date` (YYYY-MM-DD) and `year`
@@ -55,6 +58,11 @@ def parse_args():
     src.add_argument("--input", type=Path, help="folder of documents (.txt, .docx, .pptx, .xlsx, .pdf, .html; "
                                                 "searched recursively)")
     src.add_argument("--urls", type=Path, help="text file with the addresses of web pages, one per line")
+    src.add_argument("--table", type=Path, help="CSV or TSV table: one row per document, a column of text, "
+                                                "the other columns as metadata")
+    p.add_argument("--text-column", help="with --table: the column holding the text (default: guessed)")
+    p.add_argument("--id-column", help="with --table: the column naming the documents (default: guessed; "
+                                       "an empty value: the row numbers)")
     p.add_argument("--depth", type=int, choices=(0, 1), default=0,
                    help="with --urls: 1 also downloads the pages they link to on the same site")
     p.add_argument("--max-pages", type=int, default=200, help="with --urls: at most this many pages (default 200)")
@@ -213,6 +221,39 @@ def fetch_web_pages(a):
     print(f"{len(pages)} page(s) downloaded, kept in {folder}", flush=True)
 
 
+def read_table_source(a):
+    """--table: write each row's text to <output>/sources/table/<name>.txt and the other columns to
+    metadata.csv there; the documents are read from there, in the table's order."""
+    from annotation.documents import read_table
+    if a.metadata:
+        sys.exit("--metadata cannot be used with --table (the table's columns are the metadata)")
+    try:
+        t = read_table(a.table, a.text_column, a.id_column)
+    except ValueError as ex:
+        sys.exit(str(ex))
+    folder = a.output / "sources" / "table"
+    folder.mkdir(parents=True, exist_ok=True)
+    keys = list(dict.fromkeys(k for d in t["docs"] for k in d["meta"]))
+    files = []
+    with open(folder / "metadata.csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["file", *keys])
+        for d in t["docs"]:
+            p = folder / f"{d['name']}.txt"
+            p.write_text("\n".join(d["paragraphs"]) + "\n", encoding="utf-8")
+            files.append(p)
+            w.writerow([p.name, *(d["meta"].get(k, "") for k in keys)])
+    a.input, a.metadata, a.folder_attr, a.no_filename_dates = folder, folder / "metadata.csv", "", True
+    sep = {"\t": "tab", ";": "semicolon", ",": "comma"}[t["delimiter"]]
+    print(f"{len(files)} documents read from {a.table.name} ({t['encoding']}, {sep}-separated; text: column "
+          f"{t['text_column']!r}; names: " + (f"column {t['id_column']!r}" if t["id_column"] else "row numbers") + ")",
+          flush=True)
+    if t["skipped"]:
+        print(f"warning: {len(t['skipped'])} row(s) without text skipped (rows "
+              f"{', '.join(map(str, t['skipped'][:10]))}{' ...' if len(t['skipped']) > 10 else ''})", file=sys.stderr)
+    return files
+
+
 def main():
     a = parse_args()
     if a.pipeline == "treetagger":
@@ -231,7 +272,7 @@ def main():
     if a.urls:
         fetch_web_pages(a)
     from annotation.documents import SUFFIXES, document_files
-    files = document_files(a.input)
+    files = read_table_source(a) if a.table else document_files(a.input)
     if not files:
         sys.exit(f"No documents ({', '.join(SUFFIXES)}) found under {a.input}")
     csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
@@ -377,6 +418,8 @@ def source_meta(a) -> dict:
     """meta.json: where the documents came from."""
     if a.urls:
         return {"source": "web", "web_depth": a.depth}
+    if a.table:
+        return {"source": "table", "table": a.table.name}
     return {}
 
 

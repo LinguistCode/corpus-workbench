@@ -2,9 +2,10 @@
 
 A corpus is a set of documents, each made of tokens annotated with a lemma, a fine-grained tag and
 a Universal part of speech, and divided into sentences. The application creates corpora on the
-**Corpora** page, in three ways: by annotating document files (plain text, Word, PowerPoint, Excel,
-PDF, HTML), by annotating web pages downloaded for the purpose, or by importing a corpus annotated
-by Sketch Engine.
+**Corpora** page, in five ways: by annotating document files (plain text, Word, PowerPoint, Excel,
+PDF, HTML), by annotating web pages downloaded for the purpose, by annotating the rows of a table
+(CSV or TSV), by importing a corpus annotated by Sketch Engine, or by importing a corpus archive
+written by Corpus Workbench on another computer.
 
 ![The Corpora page](../../app/static/manual/img/corpora.webp)
 
@@ -15,6 +16,8 @@ The table at the top lists your corpora: number of tokens and documents, annotat
 corpus has an inverted index). For each corpus:
 
 - **Open** makes it the current corpus (the corpus selector in the top bar does the same).
+- **Archive** downloads the corpus as one `.zip` file, to import it on another computer (see
+  [From an archive](#from-an-archive)).
 - **Rename** changes the name shown in the application. The folder on disk keeps its name.
 - **Re-annotate…** annotates the corpus again with the other pipeline (spaCy, or unitok +
   TreeTagger), as a new corpus (see [Re-annotating a corpus](#re-annotating-a-corpus)).
@@ -189,6 +192,63 @@ For French, Sketch Engine's current corpora are tagged with FreeLing
 tagset is a different tagset, and only an import from Sketch Engine gives Sketch Engine's French
 tags and lemmas.
 
+## From a table
+
+When the documents are the rows of a table (survey answers, articles exported from a press
+database, posts collected by a script), the table itself can be the source: one row per document,
+one column holding its text, the other columns holding its metadata.
+
+```
+id;author;year;text
+a1;Hugo;1862;"First paragraph.
+Second paragraph; with a semicolon."
+a2;Sand;1832;A short text.
+```
+
+1. Choose the tab **From a table**.
+2. **Table of documents**: **Browse…** to a CSV or TSV file. The line below shows its number of rows,
+   its encoding, its separator, its columns, and how many rows have no text.
+3. **Text column**: proposed is the column named `text`, `texte`, `content`, `contenu` or `body`
+   (case ignored), or else the column whose cells are the longest on average.
+4. **Document names**: proposed is a column named `file`, `filename`, `id`, `doc`, `doc_id` or
+   `document` whose values are all filled in and all different; otherwise **row numbers**.
+5. **Corpus name**, **Language**, **Annotation** and **Keep hyphenated words as one token**, as for
+   files; then **Create the corpus**.
+
+**How the table is read.**
+
+- **Encoding.** UTF-8, with or without a byte-order mark; a file that is not valid UTF-8 is read as
+  Windows-1252, the encoding of Excel's *CSV* format on Western European versions of Windows
+  (Excel's *CSV UTF-8* format is UTF-8).
+- **Separator.** A `.tsv` or `.tab` file is tab-separated. Otherwise the separator is the tab, the
+  semicolon or the comma, whichever splits the first 50 rows into as many cells as the first row,
+  with the most columns. Excel uses the semicolon where the comma is the decimal separator (French
+  versions, for example).
+- **Quotes.** As in RFC 4180 ([Shafranovich 2005](references.md#shafranovich2005)): a cell that
+  contains the separator, a double quote or a line break is enclosed in double quotes, and a double
+  quote inside it is doubled. Spreadsheet programs write cells this way.
+- **Columns.** The first row names the columns. An empty name becomes `column 4` (its position);
+  a repeated name becomes `id (2)`. A row with more filled cells than there are columns is an error,
+  reported with its line number: a cell that contains the separator is probably not in quotes.
+  Missing cells at the end of a row are empty.
+- **Text.** The paragraphs of a document are the non-empty lines of its text cell, without spaces
+  at their ends, as for a `.txt` file. Rows whose text cell is empty are skipped; the task's log gives
+  their row numbers. Entirely empty rows are ignored.
+- **Metadata.** Every other column becomes a document attribute, the names column included; empty
+  cells are ignored. A `date` column in the form YYYY, YYYY-MM or YYYY-MM-DD also sets `year`. Dates
+  are not read from document names. A column named `file` that is not the names column is renamed
+  `file (table)`, since `file` is the document's file name.
+- **Names.** Characters that file names cannot contain (`< > : " / \ | ? *`) become `_`; a name that
+  Windows reserves for a device (`CON`, `NUL`, `COM1`…) gets a leading `_`; a repeated name gets
+  ` (2)`, ` (3)`… (case is ignored when comparing names). Row numbers are a spreadsheet's: the first
+  row (the column names) is row 1, so the first document is `row0002`. The `file` attribute is the
+  name followed by `.txt`.
+- **Order.** The documents keep the table's order.
+
+Each text and a metadata table are written to the corpus's folder (`index/sources/table`), and the
+corpus is built from them as from files. A separate metadata table cannot be added: the table's
+columns are the metadata.
+
 ## From Sketch Engine
 
 If your corpus is in Sketch Engine, you can download it with its tokens, tags and lemmas
@@ -225,6 +285,53 @@ document.
 > (*America's* is one token tagged `NPZ` with lemma *America*), and in French the lemmas of
 > contracted forms contain `+` (*du* → *de+le*). In CQL, `+` is a regular-expression operator, so
 > search such lemmas with `[lemma=="de+le"]` (literal comparison).
+
+## From an archive
+
+A **corpus archive** is a whole corpus in one `.zip` file: its index (tokens, annotation,
+sentences, paragraphs, documents and their metadata), its metadata schema, its subcorpora, its
+excluded documents and its coding projects. It moves a corpus to another computer, or keeps it as
+it was analysed, for example with a publication. Download it with **Archive** in the list of corpora,
+or with **Corpus info › Export the corpus › Corpus archive**.
+
+To import an archive:
+
+1. Choose the tab **From an archive**.
+2. **Corpus archive**: **Browse…** to the `.zip` file. The line below shows the corpus's name, its
+   numbers of documents and tokens, its attributes and language, what it contains besides the
+   index, the version of Corpus Workbench that wrote it, and its size once unpacked.
+3. **Corpus name**: filled in with the archive's corpus name. It must not be the name of an existing
+   corpus: an import never replaces a corpus.
+4. Click **Import the corpus**. The import runs as a task (see [Tasks](#tasks)).
+
+The corpus is not annotated again: its tokens, tags, lemmas, sentences and document numbers are
+those of the original, so its queries give the same results, and its coding projects, whose lines
+are token positions, remain valid. The inverted index (see [Fast search](#fast-search)) is not in
+the archive: the import computes it again. The pages of a corpus built from the web and the texts of
+a corpus built from a table (`index/sources`) are not in the archive either.
+
+**Checks.** An archive is a file that may come from someone else, so nothing in it is used before
+it has been checked:
+
+- the archive holds a manifest (`corpus-workbench.json`) that lists every file with its size and
+  SHA-256 checksum, and the version numbers of its layout (*archive format*) and of the index
+  (*index format*). An archive whose formats are newer than this version of Corpus Workbench reads
+  is refused, with a message to update the application. This version writes and reads archive
+  format 1 and index format 1;
+- every name in the archive must be a relative path to one of the files listed above: absolute
+  paths, drive letters, backslashes, `..` (which would write outside the corpus's folder, the attack
+  known as *zip slip*), symbolic links, encrypted files, repeated names and files that the manifest
+  does not list are refused, and every file of the manifest must be present;
+- the files must fit on the disk; each file is read no further than its size in the manifest (an
+  archive that unpacks to far more than it declares, a *zip bomb*, cannot fill the disk), and its
+  size and checksum must match the manifest's;
+- the index must be consistent: one value per token in each attribute, values within the
+  attribute's list of values, documents that cover all the tokens, metadata for each document.
+  Numeric arrays are read without Python's *pickle* format, so a file cannot run code.
+
+If a check fails, the task stops with the reason and nothing is added. The imported corpus's
+`meta.json` records the archive's file name, the version that wrote it, the dates of writing and
+import, and the corpus's original name.
 
 ## Re-annotating a corpus
 
