@@ -349,6 +349,40 @@ def test_export_card(server, browser):
     ctx.close()
 
 
+def test_web_pages_tab(server, browser):
+    """Corpora > From web pages: its fields, and the request it sends (answered here by a stub)."""
+    import json as _json
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    errors, sent = [], []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+
+    def stub(route):
+        sent.append(_json.loads(route.request.post_data))
+        route.fulfill(status=400, content_type="application/json", body='{"detail": "stub"}')
+    page.route("**/api/manage/build", stub)
+    page.goto(server + "/#corpora")
+    page.wait_for_selector("[data-mgtab=web]")
+    assert page.text_content("[data-mgtab=text]") == "From files"
+    page.click("[data-mgtab=web]")
+    assert page.is_visible("#mg-in-web") and page.is_hidden("#mg-in-text") and page.is_hidden("#mg-meta")
+    assert page.is_hidden("#mg-dates") and page.is_visible("input[name=mg-lang]") and page.is_hidden("#mg-web-max")
+    page.check("#mg-web-depth")
+    assert page.is_visible("#mg-web-max")
+    page.fill("#mg-in-web", "https://example.org/a\nexample.org/b")
+    page.fill("#mg-web-max", "30")
+    page.fill("#mg-name", "Web test")
+    page.click("#mg-go")
+    page.wait_for_function("() => document.body.textContent.includes('stub')")
+    assert sent == [{"source": "web", "input": "https://example.org/a\nexample.org/b", "name": "Web test",
+                     "metadata": None, "folder_attr": "", "filename_dates": False, "depth": 1, "max_pages": 30,
+                     "language": "en", "annotation": "spacy", "split_hyphens": False, "corpus": "rand"}]
+    page.click("[data-mgtab=text]")
+    assert page.is_visible("#mg-meta") and page.is_visible("#mg-dates") and page.is_hidden("#mg-in-web")
+    assert errors == []
+    ctx.close()
+
+
 def test_relative_frequency_base(server, browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     page = ctx.new_page()

@@ -45,7 +45,7 @@ pip install -r requirements-build.txt
 python -m spacy download en_core_web_sm      # or fr_core_news_sm, or a larger model
 ```
 
-### From text files: `build_corpus.py`
+### From files or web pages: `build_corpus.py`
 
 ```bash
 python build_corpus.py --input ~/corpus --data data --name "Nineteenth-century novels" \
@@ -54,7 +54,8 @@ python build_corpus.py --input ~/corpus --data data --name "Nineteenth-century n
 
 | Option | Meaning |
 |---|---|
-| `--input` | folder of `.txt` files (searched recursively), one file per document |
+| `--input` | folder of documents (`.txt`, `.docx`, `.pptx`, `.xlsx`, `.pdf`, `.html`; searched recursively), one file per document |
+| `--urls FILE`, `--depth 0\|1`, `--max-pages N`, `--delay S` | instead of `--input`: the web pages listed in FILE (one address per line, `#` for comments), with depth 1 the pages they link to on the same site, at most N pages (200), S seconds between two requests to a site (1); see [From web pages](corpora.md#from-web-pages) |
 | `--data` | the app's data folder; the corpus goes to `data/corpora/<id>/` |
 | `--name`, `--id` | display name, and folder name (default: derived from the name) |
 | `--folder-attr` | attribute names of the sub-folder levels (`author,work`) |

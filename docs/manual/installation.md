@@ -78,6 +78,7 @@ cannot use it. Nothing is sent over the internet.
 | `en_core_web_sm` (English model) | 3.8.0 | MIT |
 | `fr_core_news_sm` (French model) | 3.8.0 | LGPL-LR |
 | pywebview, pythonnet | 6.2.1, 3.2.1 | BSD-3-Clause, MIT |
+| pypdf (text of PDF documents) | 7.4.0 | BSD-3-Clause |
 | Newsreader, Manrope, Fira Code (fonts) | 2026-12 | SIL Open Font License 1.1 |
 
 Each package's licence file is in its `*.dist-info` folder under `python\Lib\site-packages` in the

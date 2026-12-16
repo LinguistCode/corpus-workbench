@@ -1,2 +1,3 @@
 numpy>=1.26
 spacy>=3.7,<4
+pypdf>=5,<8           # text of PDF documents (annotation/documents.py)

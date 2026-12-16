@@ -53,7 +53,9 @@ between the Windows app and a server deployment.
 
 ## 4. Creating corpora (the Corpora page)
 
-**From text files.** One `.txt` file per document, UTF-8, in a folder and its sub-folders.
+**From files.** One file per document, in a folder and its sub-folders: `.txt` (UTF-8),
+`.docx`, `.pptx`, `.xlsx`, `.pdf` (with a text layer) or `.html`. **From web pages**: a list of
+addresses, optionally with the pages they link to on the same site (depth 1).
 Give the folder (**Browse…** opens the Windows folder dialog; the line below shows how many files
 were found), optionally the names of the sub-folder levels (e.g. `author,work` for
 `hugo\miserables\ch01.txt`) and a metadata table (CSV with a `file` column), a name, the

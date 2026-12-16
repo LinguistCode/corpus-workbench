@@ -310,8 +310,8 @@ async function mgReannSubmit() {
 function mgSetTab(t) {
   MG.tab = t;
   $$("[data-mgtab]").forEach(b => { b.classList.toggle("on", b.dataset.mgtab === t); b.setAttribute("aria-selected", String(b.dataset.mgtab === t)); });
-  $$("#mg-form [data-src]").forEach(d => { d.hidden = d.dataset.src !== t; });
-  $("#mg-go").textContent = t === "text" ? "Create the corpus" : "Import the corpus";
+  $$("#mg-form [data-src]").forEach(d => { d.hidden = !d.dataset.src.split(" ").includes(t); });
+  $("#mg-go").textContent = t === "vertical" ? "Import the corpus" : "Create the corpus";
 }
 
 function mgInspect(kind, input, out) {
@@ -324,9 +324,10 @@ function mgInspect(kind, input, out) {
     try {
       const r = await api("/api/manage/inspect", { kind, path }, null, { quiet: true });
       if (kind === "text") {
-        o.textContent = r.files ? `${fmtInt(r.files)} text files (${fmtBytes(r.bytes)})` + (r.depth ? `, in up to ${r.depth} sub-folder level${r.depth > 1 ? "s" : ""}` : "") +
+        const types = Object.entries(r.types || {}).map(([k, n]) => `${fmtInt(n)} .${k}`).join(", ");
+        o.textContent = r.files ? `${fmtInt(r.files)} file${r.files > 1 ? "s" : ""} (${types}; ${fmtBytes(r.bytes)})` + (r.depth ? `, in up to ${r.depth} sub-folder level${r.depth > 1 ? "s" : ""}` : "") +
           (r.dated ? `; ${fmtInt(r.dated)} with a date or year in the name` : "") + (r.examples.length ? `. e.g. ${r.examples[0]}` : "")
-          : "No .txt files in this folder or its sub-folders.";
+          : "No documents (.txt, .docx, .pptx, .xlsx, .pdf, .html) in this folder or its sub-folders.";
         if (!r.files) o.classList.add("bad");
         if (r.depth && !$("#mg-folder-attr").value) $("#mg-folder-attr").placeholder = `${r.depth} level${r.depth > 1 ? "s" : ""}: e.g. ${["author", "work", "part", "section"].slice(0, r.depth).join(",")}`;
         if (!$("#mg-name").value) $("#mg-name").value = path.split(/[\\/]/).filter(Boolean).pop() || "";
@@ -351,20 +352,24 @@ async function mgSubmit(replace) {
   const t = MG.tab;
   const body = {
     source: t,
-    input: (t === "text" ? $("#mg-in-text") : $("#mg-in-vert")).value.trim(),
+    input: ({ text: $("#mg-in-text"), web: $("#mg-in-web"), vertical: $("#mg-in-vert") })[t].value.trim(),
     name: $("#mg-name").value.trim(),
-    metadata: $("#mg-meta").value.trim() || null,
-    folder_attr: (t === "text" ? $("#mg-folder-attr") : $("#mg-vfolder-attr")).value.trim(),
-    filename_dates: $("#mg-dates").checked,
+    metadata: t === "web" ? null : $("#mg-meta").value.trim() || null,
+    folder_attr: t === "web" ? "" : (t === "text" ? $("#mg-folder-attr") : $("#mg-vfolder-attr")).value.trim(),
+    filename_dates: t !== "web" && $("#mg-dates").checked,
   };
-  if (t === "text") {
+  if (t === "web") {
+    body.depth = $("#mg-web-depth").checked ? 1 : 0;
+    body.max_pages = +$("#mg-web-max").value || 200;
+  }
+  if (t === "text" || t === "web") {
     body.language = $("input[name=mg-lang]:checked").value;
     body.annotation = $("input[name=mg-ann]:checked").value;
     body.split_hyphens = !$("#mg-hyphens").checked;
   } else {
     body.doc_struct = $("#mg-doc-struct").value.trim() || null;
   }
-  if (!body.input) { showError(t === "text" ? "Choose the folder of text files." : "Choose the vertical file."); return; }
+  if (!body.input) { showError({ text: "Choose the folder of documents.", web: "Give the addresses of the web pages.", vertical: "Choose the vertical file." }[t]); return; }
   if (!body.name) { showError("Give the corpus a name."); return; }
   if (replace) body.replace = replace;
   $("#mg-replace")?.remove();
@@ -458,6 +463,7 @@ function mgInit() {
   $("#mg-form").addEventListener("submit", e => { e.preventDefault(); mgSubmit(null); });
   $("#mg-in-text").addEventListener("input", () => mgInspect("text", "#mg-in-text", "#mg-inspect-text"));
   $("#mg-in-vert").addEventListener("input", () => mgInspect("vertical", "#mg-in-vert", "#mg-inspect-vert"));
+  $("#mg-web-depth").addEventListener("change", () => { $("#mg-web-max-l").hidden = !$("#mg-web-depth").checked; });
   $("#mg-meta").addEventListener("input", () => mgInspect("csv", "#mg-meta", "#mg-inspect-meta"));
   $$("input[name=mg-lang]").forEach(r => r.addEventListener("change", mgFillSettings));
   $$("#page-corpora .browse").forEach(b => b.addEventListener("click", () => mgBrowse(b)));

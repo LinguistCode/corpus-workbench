@@ -245,6 +245,7 @@ td.empty { text-align: center; color: var(--on-surface-variant); padding: 30px; 
 .twocol > div > .card + .card { margin-top: 12px; }
 label.block { display: block; margin-bottom: 14px; font-weight: 600; font-size: .9em; }
 label.block input { width: 100%; margin-top: 4px; font-weight: 400; }
+label.block textarea { width: 100%; margin-top: 4px; font-weight: 400; display: block; resize: vertical; font-family: var(--font-mono); font-size: .95em; }
 .field { margin-bottom: 14px; }
 .field .name { font-weight: 700; font-size: .78em; text-transform: uppercase; letter-spacing: .08em; color: var(--on-surface-variant); margin-bottom: 6px; }
 .vchips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 170px; overflow: auto; }
