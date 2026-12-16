@@ -22,6 +22,7 @@ async function mgRefresh() {
   $("#mg-first").hidden = S.corpora.length > 0 || !!(st.misplaced || []).length;
   mgRenderMisplaced();
   mgFillSettings();
+  if (typeof upRender === "function") upRender();
   mgReannFill();
   mgRenderTable();
   mgFillCompare();

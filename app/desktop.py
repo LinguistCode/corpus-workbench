@@ -228,6 +228,7 @@ def main(argv=None):
 
     from app import main as server_app
 
+    server_app.app.state.at_exit = at_exit = []       # e.g. start an update's installer (app/updater.py)
     server = uvicorn.Server(uvicorn.Config(server_app.app, host="127.0.0.1", port=port, log_config=None,
                                            log_level="info", access_log=False))
     stop = threading.Event()
@@ -266,7 +267,7 @@ def main(argv=None):
         stop_server()
         th.join(15)
         log.info("stopped")
-        return 0
+        return run_at_exit(at_exit)
 
     code = 0
     shown = False
@@ -288,7 +289,21 @@ def main(argv=None):
     stop_server()
     th.join(15)
     log.info("stopped")
-    return code
+    return run_at_exit(at_exit) or code
+
+
+def run_at_exit(funcs) -> int:
+    """After the server has stopped: start an update's installer, if one was asked for."""
+    for f in funcs:
+        try:
+            f()
+            log.info("started at exit: %s", f)
+        except Exception as ex:  # noqa: BLE001
+            log.error("at exit:\n%s", traceback.format_exc())
+            message_box(f"The update could not be started: {ex}\n\nDownload the installer from "
+                        "https://github.com/LinguistCode/corpus-workbench/releases instead.", error=True)
+            return 1
+    return 0
 
 
 def run_window(url: str, cfg: Path, server_app, stop_server, self_test: bool):

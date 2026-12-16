@@ -2,7 +2,8 @@
 ;   ISCC /DAppVersion=1.0.0 /DSourceDir=<build>\app /DOutputDir=<build> installer.iss
 ; Per-user install (no administrator rights), in %LOCALAPPDATA%\Programs\Corpus Workbench.
 ; The user's data (%LOCALAPPDATA%\CorpusWorkbench) is not touched by installing, updating or
-; uninstalling.
+; uninstalling. The app updates itself by running this installer with
+;   /SILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /CLOSEAPPLICATIONS /RELAUNCH=1 /LOG=<file>
 
 #define AppName "Corpus Workbench"
 #ifndef AppVersion
@@ -68,6 +69,14 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\python\pythonw.exe"; Paramete
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "-E -s -X utf8 ""{app}\CorpusWorkbench.pyw"""; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; an update started from the app (app/updater.py: /SILENT /RELAUNCH=1) starts the new version
+Filename: "{app}\python\pythonw.exe"; Parameters: "-E -s -X utf8 ""{app}\CorpusWorkbench.pyw"""; WorkingDir: "{app}"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
 
 [UninstallDelete]
 ; byte-code caches written at run time

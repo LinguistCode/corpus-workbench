@@ -18,6 +18,7 @@
     <span class="dim" id="corpus-size"></span>
   </label>
   <span class="grow"></span>
+  <a class="update-pill" id="update-pill" href="#corpora" hidden title="A newer version of Corpus Workbench is available: see Updates on the Corpora page"></a>
   <label class="subc-chip" title="All searches, frequencies and collocations use this subcorpus">
     <i data-icon="subc"></i><span class="dim">Subcorpus</span>
     <select id="subc" aria-label="Subcorpus"></select>
@@ -927,6 +928,24 @@
               <button type="button" class="btn" id="mg-quit" hidden>Quit the app</button></div>
             <p class="hint" id="mg-version"></p>
           </div>
+          <div class="card pad mg-update" id="mg-update">
+            <h2>Updates</h2>
+            <p class="hint" id="up-msg" role="status"></p>
+            <div id="up-release" hidden>
+              <p class="up-title"><b id="up-title"></b> <span class="dim" id="up-date"></span></p>
+              <details id="up-notes-box"><summary>What is new</summary><div class="up-notes" id="up-notes"></div></details>
+            </div>
+            <div class="cd-progress up-progress" id="up-progress" hidden><span class="bar"><span id="up-bar"></span></span><span id="up-pct"></span></div>
+            <div class="row">
+              <button type="button" class="btn primary" id="up-get" hidden>Download the update</button>
+              <button type="button" class="btn primary" id="up-install" hidden>Install and restart</button>
+              <button type="button" class="btn" id="up-cancel" hidden>Cancel</button>
+              <button type="button" class="btn" id="up-check">Check for updates</button>
+              <a class="btn" id="up-page" target="_blank" rel="noopener" hidden>Release page</a>
+            </div>
+            <p class="hint" id="up-how"></p>
+            <label class="check" data-desktop hidden><input type="checkbox" id="up-auto"> Check for updates when the app starts</label>
+          </div>
           <details class="card pad mg-advanced">
             <summary>Compare two annotations</summary>
             <p class="hint">Token, tag, lemma and sentence agreement between a corpus and another annotation of the same texts (another corpus, or a Sketch Engine vertical file), as <code>compare_indexes.py</code>.</p>
@@ -969,5 +988,6 @@
 <script src="/static/patterns.js"></script>
 <script src="/static/lexthes.js"></script>
 <script src="/static/manage.js"></script>
+<script src="/static/update.js"></script>
 </body>
 </html>
