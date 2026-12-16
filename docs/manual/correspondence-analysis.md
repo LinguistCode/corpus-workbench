@@ -184,4 +184,6 @@ and the Ward hierarchy, partition and suggested number of clusters of HCPC agree
 **CSV** saves `correspondence_analysis.csv`: the settings, the eigenvalues, then every active and
 supplementary column and row with its frequency, mass, inertia, and its coordinates, contributions
 (%) and squared cosines on the first 10 axes, and its cluster. See also
-[Exporting](exporting.md#tables).
+[Exporting](exporting.md#tables). The table itself, with every item if you wish, can be exported for
+R or Python from **Corpus info › Export a lexical matrix** (see
+[Exporting › Lexical matrices](exporting.md#lexical-matrices)).

@@ -1060,3 +1060,34 @@ def test_correspondence_analysis_page(server, browser):
     assert page.eval_on_selector("#cor-y", "s => s.disabled")
     page.close()
     assert not errors, errors
+
+
+def test_matrix_export_card(server, browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(server + "/#info")
+    page.wait_for_selector("#mx-card")
+    page.select_option("#mx-by", "attr:speaker")
+    page.select_option("#mx-attr", "lc")
+    page.fill("#mx-max", "5")
+    page.select_option("#mx-values", "relative")
+    page.select_option("#mx-base", "10000")
+    page.select_option("#mx-layout", "parts_items")
+    page.select_option("#mx-fmt", "tsv")
+    with page.expect_download() as dl:
+        page.click("#mx-go")
+    z = zipfile.ZipFile(dl.value.path())
+    p = __import__("json").loads(z.read("parameters.json"))
+    assert (p["rows"], p["columns"], p["n_items"], p["relative_base"], p["layout"], p["format"]) == \
+        ("lc", "values of speaker", 5, 10000, "parts_items", "tsv")
+    wide = list(csv.reader(io.StringIO(z.read("matrix.tsv").decode()), delimiter="\t"))
+    assert [r[0] for r in wide[1:]] == ["A", "B", "C"] and len(wide[0]) == 6
+    # two subcorpora are needed; one ticked = an error message, no request
+    page.select_option("#mx-by", "__subc")
+    assert page.is_visible("#mx-subcs")
+    page.click("#mx-go")
+    page.wait_for_selector("#error:not([hidden])")
+    ctx.close()
+    assert not errors, errors
