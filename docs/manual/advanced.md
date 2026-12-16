@@ -88,6 +88,19 @@ Aligns the tokens of two annotations of the same texts and reports token, tag, l
 agreement, with the most frequent differences (`--top N`). See
 [Comparing two annotations](corpora.md#comparing-two-annotations).
 
+### Re-annotating a corpus: `reannotate.py`
+
+```bash
+python reannotate.py --source data/corpora/my-corpus --data data --name "My corpus (TreeTagger)" \
+    --pipeline treetagger --language en --treetagger C:\TreeTagger --unitok D:\tools\unitok-4.0
+```
+
+Rebuilds the text of each document of `--source` and annotates it again with `--pipeline spacy` or
+`--pipeline treetagger`, as a new corpus; with `--data`, the source's metadata settings, subcorpora
+and excluded documents are copied to it. Other options as for `build_corpus.py` (`--model`,
+`--n-process`, `--split-hyphens`, `--no-inverted-index`). See
+[Re-annotating a corpus](corpora.md#re-annotating-a-corpus).
+
 ### Adding the inverted index later
 
 ```bash

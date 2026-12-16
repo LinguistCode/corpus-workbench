@@ -273,6 +273,7 @@ class Corpus:
             "sizes": sizes,
             "built": self.meta.get("built"),
             "model": self.meta.get("model"),
+            "reannotated_from": self.meta.get("reannotated_from"),
             "tagset": self.meta.get("tagset"),
             "language": self.meta.get("language"),
             "subcorpora": self.list_subcorpora(),

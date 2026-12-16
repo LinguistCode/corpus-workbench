@@ -60,6 +60,7 @@ class Report:
     bad_lines: int = 0
     lempos_unsplit: int = 0
     outside_struct: int = 0      # documents made of tokens outside the --doc-struct structure
+    glue: int = 0                # <g/> marks: without any, the spacing of the text is unknown
     examples: list = field(default_factory=list)
 
     def warn(self, msg):
@@ -185,6 +186,7 @@ class VerticalReader:
                 closing, name, attrs, selfclosing = m.group(1), m.group(2), m.group(3), m.group(4)
                 if name == "g":
                     glue = True
+                    self.report.glue += 1
                 elif name in self.doc_structs:
                     if closing:
                         if stack and stack[-1][0] == name:

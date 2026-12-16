@@ -163,6 +163,9 @@ class Job:
     cmd: list[str]
     corpus: str | None = None              # corpus id the job writes (build, import, invindex)
     partial: Path | None = None            # index.partial to promote on success
+    source: str | None = None              # corpus id the job reads (reannotate): not deletable meanwhile
+    after: Callable[["Job"], None] | None = None   # run after a successful job (and promotion)
+    result: dict | None = None             # set by `after`, shown in the interface
     status: str = "queued"                 # queued | running | done | failed | cancelled
     log: collections.deque = field(default_factory=lambda: collections.deque(maxlen=LOG_LINES))
     n_lines: int = 0                       # lines received in all (log keeps the last LOG_LINES)
@@ -182,7 +185,7 @@ class Job:
                 "status": self.status, "progress": self.progress, "stage": self.stage, "error": self.error,
                 "created": self.created, "started": self.started, "ended": self.ended,
                 "elapsed": round(((self.ended or now) - self.started), 1) if self.started else None,
-                "n_lines": self.n_lines}
+                "n_lines": self.n_lines, "source": self.source, "result": self.result}
 
 
 class JobManager:
@@ -221,14 +224,16 @@ class JobManager:
 
     # -- API
     def submit(self, kind: str, title: str, cmd: list[str], corpus: str | None = None,
-               partial: Path | None = None) -> Job:
+               partial: Path | None = None, source: str | None = None,
+               after: Callable[[Job], None] | None = None) -> Job:
         with self.cv:
             if self.closed:
                 raise HTTPException(503, "The app is shutting down")
             busy = {j.corpus for j in self.jobs.values() if j.status in ("queued", "running") and j.corpus}
             if corpus and corpus in busy:
                 raise HTTPException(409, f"A job for corpus '{corpus}' is already queued or running")
-            job = Job(id=str(next(self.counter)), kind=kind, title=title, cmd=cmd, corpus=corpus, partial=partial)
+            job = Job(id=str(next(self.counter)), kind=kind, title=title, cmd=cmd, corpus=corpus, partial=partial,
+                      source=source, after=after)
             self.jobs[job.id] = job
             self.queue.append(job)
             if self.worker is None or not self.worker.is_alive():
@@ -244,7 +249,9 @@ class JobManager:
         return job
 
     def busy_corpora(self) -> set[str]:
-        return {j.corpus for j in self.jobs.values() if j.status in ("queued", "running") and j.corpus}
+        """Corpora that a queued or running job writes or reads."""
+        active = [j for j in self.jobs.values() if j.status in ("queued", "running")]
+        return {c for j in active for c in (j.corpus, j.source) if c}
 
     def cancel(self, jid: str) -> Job:
         job = self.get(jid)
@@ -338,6 +345,8 @@ class JobManager:
             return
         if job.partial is not None:
             self._promote(job)
+        if job.after is not None:
+            job.after(job)
         if job.corpus:
             self.on_corpus_changed(job.corpus)
         job.status, job.progress, job.stage = "done", 1.0, "Done"
@@ -602,6 +611,15 @@ class RelocateReq(BaseModel):
     path: str | None = None                # one item of status()["misplaced"]; None: all of them
 
 
+class ReannotateReq(BaseModel):
+    corpus: str                            # the source corpus (not changed)
+    name: str = Field(min_length=1, max_length=200)
+    annotation: Annotation
+    language: Literal["en", "fr"] | None = None     # default: the source corpus's language
+    split_hyphens: bool = False
+    inverted_index: bool = True
+
+
 class CompareReq(BaseModel):
     corpus: str
     reference: str                         # vertical file, or another corpus id
@@ -701,10 +719,38 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
             return inspect_vertical(p)
         return inspect_csv(p)
 
+    def pipeline_check(annotation: str, language: str, split_hyphens: bool = False) -> tuple[list[str], str]:
+        """Command-line options of build_corpus.py / reannotate.py for an annotation pipeline, and
+        its description; ValueError when the pipeline cannot run here."""
+        s = settings.load()
+        if annotation == "spacy":
+            if not installed_models()[language]:
+                raise ValueError(f"The spaCy model {SPACY_MODELS[language]} is not installed")
+            opts = ["--model", SPACY_MODELS[language], "--n-process", str(s["n_process"] or auto_processes())]
+            if split_hyphens:
+                opts.append("--split-hyphens")
+            return opts, f"spaCy {SPACY_MODELS[language]}"
+        tt, ut = check_treetagger(s["treetagger"]), check_unitok(s["unitok"])
+        if not tt["ok"] or language not in tt["languages"]:
+            raise ValueError(f"TreeTagger is not set up for {TEXT_LANGS[language]}: "
+                             f"{tt['message']}. See Settings on the Corpora page.")
+        if not ut["ok"]:
+            raise ValueError(f"unitok is not set up: {ut['message']}. See Settings on the Corpora page.")
+        return (["--pipeline", "treetagger", "--language", language, "--treetagger", s["treetagger"],
+                 "--unitok", s["unitok"]], f"unitok + TreeTagger ({TEXT_LANGS[language]})")
+
+    def new_corpus_id(name: str) -> str:
+        cid = slugify(name)
+        if (data_dir / "corpora" / cid / "index" / "meta.json").exists():
+            raise HTTPException(409, {"message": f"A corpus with the folder name '{cid}' already exists. "
+                                                 "Choose another name.", "exists": cid})
+        if cid in jobs.busy_corpora():
+            raise HTTPException(409, f"A job for corpus '{cid}' is already queued or running")
+        return cid
+
     @router.post("/api/manage/build")
     def build(r: BuildReq, request: Request):
         guard(request)
-        s = settings.load()
         inp = Path(r.input.strip().strip('"'))
         name = r.name.strip()
         if not name:
@@ -724,25 +770,8 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
                 raise ValueError(f"No .txt files in {inp} or its sub-folders")
             cmd = [*python_cmd(), str(ROOT / "build_corpus.py"), "--input", str(inp),
                    "--output", str(partial), "--name", name, "--folder-attr", r.folder_attr.strip() or "folder"]
-            if r.annotation == "spacy":
-                m = installed_models()
-                if not m[r.language]:
-                    raise ValueError(f"The spaCy model {SPACY_MODELS[r.language]} is not installed")
-                n = s["n_process"] or auto_processes()
-                cmd += ["--model", SPACY_MODELS[r.language], "--n-process", str(n)]
-                if r.split_hyphens:
-                    cmd.append("--split-hyphens")
-                how = f"spaCy {SPACY_MODELS[r.language]}"
-            else:
-                tt, ut = check_treetagger(s["treetagger"]), check_unitok(s["unitok"])
-                if not tt["ok"] or r.language not in tt["languages"]:
-                    raise ValueError(f"TreeTagger is not set up for {TEXT_LANGS[r.language]}: "
-                                     f"{tt['message']}. See Settings on the Corpora page.")
-                if not ut["ok"]:
-                    raise ValueError(f"unitok is not set up: {ut['message']}. See Settings on the Corpora page.")
-                cmd += ["--pipeline", "treetagger", "--language", r.language,
-                        "--treetagger", s["treetagger"], "--unitok", s["unitok"]]
-                how = f"unitok + TreeTagger ({TEXT_LANGS[r.language]})"
+            opts, how = pipeline_check(r.annotation, r.language, r.split_hyphens)
+            cmd += opts
             title = f"Build “{name}” from {info['files']:,} text files ({how})"
         else:
             if not vertical_paths(inp):
@@ -767,6 +796,67 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         if partial.exists():
             shutil.rmtree(partial)
         job = jobs.submit("build" if r.source == "text" else "import", title, cmd, corpus=cid, partial=partial)
+        return job.summary()
+
+    @router.get("/api/manage/reannotate")
+    def reannotate_preview(corpus: str):
+        """What re-annotating a corpus involves: its current annotation, whether its text can be
+        rebuilt exactly, the start of the rebuilt text, and the suggested pipeline and name."""
+        from annotation.reconstruct import preview
+        d = corpus_dir(corpus)
+        meta = json.loads((d / "index" / "meta.json").read_text(encoding="utf-8"))
+        current = meta.get("annotation") or ("spacy" if "spacy_version" in meta else "other")
+        target = "treetagger" if current == "spacy" else "spacy"
+        p = preview(d / "index")
+        name = meta.get("name", corpus)
+        return {**p, "corpus": corpus, "name": name, "model": meta.get("model"), "current": current,
+                "n_tokens": meta.get("n_tokens"), "n_docs": meta.get("n_docs"),
+                "n_sentences": meta.get("n_sentences"), "suggested": target,
+                "suggested_name": f"{name} ({'TreeTagger' if target == 'treetagger' else 'spaCy'})",
+                "coding_projects": len(list((d / "coding").glob("*.json"))) if (d / "coding").is_dir() else 0}
+
+    @router.post("/api/manage/reannotate")
+    def reannotate(r: ReannotateReq, request: Request):
+        """Annotate a corpus again (reannotate.py) as a new corpus; on success, copy the source's
+        schema, subcorpora and excluded documents to it."""
+        guard(request)
+        src = corpus_dir(r.corpus)
+        meta = json.loads((src / "index" / "meta.json").read_text(encoding="utf-8"))
+        lang = r.language or meta.get("language")
+        if lang not in TEXT_LANGS:
+            raise ValueError("The corpus's language is not known: choose English or French")
+        name = r.name.strip()
+        if not name:
+            raise ValueError("Give the new corpus a name")
+        cid = new_corpus_id(name)
+        if cid == r.corpus:
+            raise HTTPException(409, "Choose a name different from the corpus's own")
+        opts, how = pipeline_check(r.annotation, lang, r.split_hyphens)
+        if r.annotation == "spacy":
+            opts = ["--pipeline", "spacy", "--language", lang, *opts]
+        partial = data_dir / "corpora" / cid / PARTIAL
+        if partial.exists():
+            shutil.rmtree(partial)
+        cmd = [*python_cmd(), str(ROOT / "reannotate.py"), "--source", str(src), "--output", str(partial),
+               "--name", name, *opts]
+        if not r.inverted_index:
+            cmd.append("--no-inverted-index")
+
+        def after(job: Job):
+            from reannotate import copy_corpus_files
+            new_dir = data_dir / "corpora" / cid
+            try:
+                copied = copy_corpus_files(src, new_dir)
+            except OSError as ex:
+                copied = []
+                job.log.append(f"warning: could not copy the schema and subcorpora: {ex}")
+            new = json.loads((new_dir / "index" / "meta.json").read_text(encoding="utf-8"))
+            keys = ("n_tokens", "n_sentences", "n_docs")
+            job.result = {"old": {k: meta.get(k) for k in keys}, "new": {k: new.get(k) for k in keys},
+                          "copied": copied, "text": new.get("reannotated_from", {}).get("text")}
+
+        job = jobs.submit("reannotate", f"Re-annotate “{_name(src, r.corpus)}” as “{name}” ({how})", cmd,
+                          corpus=cid, partial=partial, source=r.corpus, after=after)
         return job.summary()
 
     @router.post("/api/manage/invindex")
