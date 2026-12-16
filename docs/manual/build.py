@@ -308,6 +308,7 @@ PAGE = """<!DOCTYPE html>
 <p class="cover-kicker">Corpus Workbench {version}</p>
 <h1 class="cover-title">User manual</h1>
 <p class="cover-sub">Corpus queries, frequencies, collocations, keywords and text-level statistics for linguists</p>
+<p class="cover-author">Conceived and supervised by Aurélien Amet</p>
 </section>
 <nav class="print-toc print-only" aria-hidden="true">
 <p class="print-toc-title">Contents</p>

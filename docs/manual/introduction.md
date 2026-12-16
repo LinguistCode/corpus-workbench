@@ -9,6 +9,9 @@ This manual explains every tool of the application: what it does, when to use it
 step by step, what each option changes, how to read the results, the statistics behind them, and
 their limits. It is the same text in the application (the **Help** page) and in the PDF version.
 
+Corpus Workbench was conceived by **Aurélien Amet**, who also supervised the project: the choice of
+its tools, the statistical methods and their documentation.
+
 ## What the application does
 
 - **Corpora.** It annotates your own texts (one plain-text file per document) with tokens, lemmas,
