@@ -170,7 +170,8 @@ def main():
         j = app.job("/api/manage/semtags", {"corpus": "presidents-en"})
         check(j["status"] == "done", f"semantic tags with 2 processes {j['error'] or ''}")
         k = app.ok("/api/kwic", {"corpus": "presidents-en", "query": '[lc="fear" & sem="E5-"]', "qtype": "cql"})
-        check(k["total"] == 1, f"semantic tags searchable ({k['total']} hit for fear as E5-: Fear/shock)")
+        check(k["total"] == 2, f"semantic tags searchable ({k['total']} hits for fear as E5-: Fear/shock; "
+                               "the verb in 'fear nothing' and the noun in 'Fear is here')")
 
         fr = tmp / "fr"
         fr.mkdir()
