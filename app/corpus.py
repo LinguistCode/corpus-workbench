@@ -2662,55 +2662,58 @@ class Corpus:
                 "expected": expected}
 
     # ------------------------------------------------------------------ lexical tables, CA
-    def part_masks(self, sid=None, group_attr=None, group_subcorpora=None, by_doc=False, max_parts=MAX_PARTS):
+    def parts(self, sid=None, group_attr=None, group_subcorpora=None, by_doc=False, max_parts=MAX_PARTS):
         """Parts of the selection that make the columns of a lexical table: the values of a
-        document attribute, chosen subcorpora (which may overlap), or each document.
-        Returns (labels, document masks)."""
+        document attribute, each document, or chosen subcorpora (which may overlap).
+        Returns (labels, code, masks): when the parts do not overlap, code[d] is the part of
+        document d (-1: none) and masks is None; otherwise code is None and masks lists the
+        document mask of each part. max_parts None = no limit."""
         base = self.doc_mask(sid)
         if by_doc:
             idx = np.flatnonzero(base)
-            if len(idx) > max_parts:
+            if max_parts is not None and len(idx) > max_parts:
                 raise ValueError(f"{len(idx)} documents: too many columns (max {max_parts}). "
                                  "Choose a subcorpus or group the documents by an attribute.")
+            if len(idx) < 2:
+                raise ValueError("At least two documents are needed")
             labels, seen = [], {}
             for d in idx:
                 name = re.split(r"[\\/]", str(self.docs[d].get("file", d)))[-1]
                 name = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name) or str(d)
                 seen[name] = seen.get(name, 0) + 1
                 labels.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
-            masks = []
-            for d in idx:
-                m = np.zeros(self.n_docs, bool)
-                m[d] = True
-                masks.append(m)
-            if len(masks) < 2:
-                raise ValueError("At least two documents are needed")
-            return labels, masks
-        groups = self._doc_groups(base, group_attr, group_subcorpora, max_groups=max_parts)
-        return [g[0] for g in groups], [g[1] for g in groups]
+            code = np.full(self.n_docs, -1, np.int64)
+            code[idx] = np.arange(len(idx))
+            return labels, code, None
+        groups = self._doc_groups(base, group_attr, group_subcorpora,
+                                  max_groups=max_parts if max_parts is not None else 10 ** 9)
+        labels, masks = [g[0] for g in groups], [g[1] for g in groups]
+        if (np.sum(masks, axis=0) > 1).any():
+            return labels, None, masks
+        code = np.full(self.n_docs, -1, np.int64)
+        for j, m in enumerate(masks):
+            code[m] = j
+        return labels, code, None
 
     def contingency(self, sid=None, attr="lemma", unit="words", group_attr=None, group_subcorpora=None,
                     by_doc=False, max_parts=MAX_PARTS):
         """Lexical table: occurrences of every `attr` item (rows, lexicon ids) in each part
         (columns), counting the tokens of `unit` only. Returns a dict with "matrix" (scipy.sparse
-        CSR, items x parts, int64), "labels", "sizes" (tokens of the unit per part), "docs" and
-        "overlap" (True when a document belongs to several parts: then the columns are not a
-        partition and some tokens are counted more than once)."""
+        CSR, items x parts, int64), "labels", "sizes" (tokens of the unit per part), "docs",
+        "doc_ids" (the document of each column when by_doc) and "overlap" (True when a document
+        belongs to several parts: then the columns are not a partition and some tokens are counted
+        more than once)."""
         from scipy import sparse
         if attr not in self.attrs:
             raise ValueError(f"Unknown attribute {attr}")
         if unit not in self.unit_masks:
             raise ValueError(f"Unknown counting unit {unit}")
-        labels, masks = self.part_masks(sid, group_attr, group_subcorpora, by_doc, max_parts)
-        V, P = len(self._lex[attr]), len(masks)
-        member = np.sum(masks, axis=0)
-        overlap = bool((member > 1).any())
+        labels, code_doc, masks = self.parts(sid, group_attr, group_subcorpora, by_doc, max_parts)
+        V, P = len(self._lex[attr]), len(labels)
         um = self.unit_masks[unit]
         col = self._cols[attr]
-        if not overlap:
-            code_doc = np.full(self.n_docs, -1, np.int64)
-            for j, m in enumerate(masks):
-                code_doc[m] = j
+        udoc = self.udoc(unit)
+        if code_doc is not None:
             code = code_doc[self.doc_id]
             sel = code >= 0
             if um is not None:
@@ -2722,6 +2725,9 @@ class Corpus:
             else:
                 k, cnt = np.unique(key, return_counts=True)
                 M = sparse.csr_matrix((cnt, (k % V, k // V)), shape=(V, P))
+            inpart = code_doc >= 0
+            sizes = np.bincount(code_doc[inpart], weights=udoc[inpart], minlength=P).astype(np.int64).tolist()
+            docs = np.bincount(code_doc[inpart], minlength=P).tolist()
         else:
             cols = []
             for m in masks:
@@ -2730,10 +2736,25 @@ class Corpus:
                     t &= um
                 cols.append(sparse.csr_matrix(np.bincount(col[t], minlength=V)[:, None]))
             M = sparse.hstack(cols, format="csr")
+            sizes = [int(udoc[m].sum()) for m in masks]
+            docs = [int(m.sum()) for m in masks]
         M = M.astype(np.int64)
-        sizes = [int(self.udoc(unit)[m].sum()) for m in masks]
-        return {"matrix": M, "labels": labels, "sizes": sizes, "docs": [int(m.sum()) for m in masks],
-                "overlap": overlap, "attr": attr, "unit": unit}
+        doc_ids = np.flatnonzero(code_doc >= 0)[np.argsort(code_doc[code_doc >= 0], kind="stable")].tolist() \
+            if by_doc else None
+        return {"matrix": M, "labels": labels, "sizes": sizes, "docs": docs, "doc_ids": doc_ids,
+                "overlap": masks is not None, "attr": attr, "unit": unit}
+
+    def item_order(self, attr, f, ok, item_regex="", max_rows=0):
+        """Ids of the items with ok[i] (and matching item_regex), most frequent first (ties in
+        alphabetical order), at most max_rows of them (0 = all). Returns (ids, number before the cut)."""
+        cand = np.flatnonzero(ok)
+        rx = ngrams.compile_filter(item_regex)
+        if rx is not None:
+            lex = self._lex[attr]
+            cand = cand[np.fromiter((rx.fullmatch(lex[i]) is not None for i in cand), bool, len(cand))]
+        n = len(cand)
+        cand = cand[np.lexsort((self.rank(attr)[cand], -f[cand]))]
+        return (cand[:int(max_rows)] if max_rows else cand), n
 
     CA_CLUSTER = ("cols", "rows", "none")
 
@@ -2772,13 +2793,7 @@ class Corpus:
         sup_ids = np.array([idx[it] for it in sup_items], np.int64)
         ok = f >= max(1, int(min_freq))
         ok[sup_ids] = False
-        rx = ngrams.compile_filter(item_regex)
-        cand = np.flatnonzero(ok)
-        if rx is not None:
-            cand = cand[np.fromiter((rx.fullmatch(lex[i]) is not None for i in cand), bool, len(cand))]
-        n_cand = len(cand)
-        rank = self.rank(attr)
-        cand = cand[np.lexsort((rank[cand], -f[cand]))][:max(2, int(max_rows))]
+        cand, n_cand = self.item_order(attr, f, ok, item_regex, max(2, int(max_rows)))
         if len(cand) < 2:
             raise ValueError(f"Only {len(cand)} item(s) with frequency >= {min_freq}: lower the threshold")
         T = Ma[cand].toarray().astype(float)

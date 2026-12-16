@@ -12,7 +12,8 @@ info** page. This chapter also explains how to declare documents that are nested
 numbers, letter-only words), the number of documents and sentences, the annotation, the date of
 the build, whether hyphenated words were kept whole, and a table of documents and tokens for each
 value of each category attribute. If you have several corpora, a table lists them with a
-**Switch** button.
+**Switch** button. Two cards export the corpus for other tools and a lexical matrix for R or Python
+(see [Exporting](exporting.md#the-corpus)).
 
 ![Corpus info](../../app/static/manual/img/corpus-info.webp)
 

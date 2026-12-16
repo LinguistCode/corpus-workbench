@@ -318,6 +318,24 @@ class CaReq(BaseModel):
     k: int = Field(0, ge=0)
 
 
+class MatrixReq(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    attr: str = "lemma"
+    unit: str = "words"
+    group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
+    by_doc: bool = False
+    min_freq: int = Field(1, ge=1)
+    min_range: int = Field(1, ge=1)
+    max_rows: int = Field(0, ge=0)          # 0 = every item that passes the filters
+    item_regex: str = ""
+    values: str = "raw"                     # raw | relative (the wide table; the long one has both)
+    base: int = 1_000_000                   # relative frequencies per million, 100,000, 10,000 or 1
+    layout: str = "items_parts"             # items_parts | parts_items
+    fmt: str = "csv"                        # csv | tsv
+
+
 class TimeReq(Q):
     time_attr: str | None = None
     granularity: str = "year"     # year | quarter | month (for a date attribute)
@@ -609,6 +627,33 @@ def export_corpus(corpus: str | None = None, subcorpus: str | None = None, forma
             tmp.close()
     return StreamingResponse(gen(), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{base}-{format}.zip"'})
+
+
+@app.post("/api/export/matrix")
+def export_matrix(r: MatrixReq):
+    """A lexical matrix (items x parts) as a zip: wide and long tables, parts, parameters (app/matrix.py)."""
+    import tempfile
+    from . import export, matrix
+    c = registry.get(r.corpus)
+    sid = r.subcorpus if r.subcorpus and r.subcorpus != "all" else None
+    tmp = tempfile.TemporaryFile()
+    try:
+        matrix.write_zip(c, tmp, sid=sid, **r.model_dump(exclude={"corpus", "subcorpus"}))
+    except Exception:
+        tmp.close()
+        raise
+    tmp.seek(0)
+    sub = c._subc_entry(sid)["name"] if sid else ""
+    name = export.slug(c.meta.get("name") or c.cid) + (f"-{export.slug(sub)}" if sub else "") + f"-{export.slug(r.attr)}-matrix.zip"
+
+    def gen():
+        try:
+            while chunk := tmp.read(1 << 20):
+                yield chunk
+        finally:
+            tmp.close()
+    return StreamingResponse(gen(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/compare")

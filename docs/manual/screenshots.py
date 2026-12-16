@@ -356,6 +356,7 @@ def info(s):
     s.go("info")
     s.shot("corpus-info")
     s.shot("metadata-editor", "#info-meta")
+    s.shot("matrix-export", "#mx-card")
 
 
 def corpora(s):
