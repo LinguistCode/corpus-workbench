@@ -75,8 +75,9 @@ python import_vertical.py --input corpus.vert --data data --name "Presidents (Sk
 
 Options: `--columns` (default: detected; Sketch Engine exports are `word,tag,lempos`), `--tagset`
 (`auto`, `tt-en`, `tt-fr`, `freeling-fr`), `--metadata`, `--folder-attr`, `--doc-struct` (the
-structure that delimits documents, default `doc`), `--no-filename-dates`, `--unescape`,
-`--no-inverted-index`. See [From Sketch Engine](corpora.md#from-sketch-engine).
+structure that delimits documents, default `doc`), `--no-filename-dates`, `--unescape` /
+`--no-unescape` (decode XML entities or not; default: detected), `--no-inverted-index`. Column names
+for `--columns`: `word`, `tag`, `lemma`, `lempos`, `pos` (Universal POS, copied) and `_` (ignored). See [From Sketch Engine](corpora.md#from-sketch-engine).
 
 ### Comparing two annotations: `compare_indexes.py`
 

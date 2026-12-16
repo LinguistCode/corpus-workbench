@@ -153,7 +153,11 @@ Engine's.
 
 **What is copied, what is derived.** `word`, `tag` and `lemma` are copied (the lemma is the
 *lempos* column without its final `-x` suffix: `nation-n` → *nation*). `lc` is the lower-cased
-form. `pos` is derived from the tag with the same tables as the TreeTagger pipeline. `<s>`
+form. `pos` is derived from the tag with the same tables as the TreeTagger pipeline, unless a fourth
+column holds Universal POS tags only, as in Corpus Workbench's own vertical export
+([Exporting](exporting.md#the-corpus)): it is then copied. XML entities (`&amp;`, `&lt;`…) are
+decoded when the file contains them and no bare `&`, `<` or `>` (Sketch Engine's exports are not
+escaped). `<s>`
 structures are sentences; `<g/>` (glue) means no space between two tokens. When Sketch Engine put
 each file of an uploaded archive in an `<archive_file>` inside `<doc>`, each `<archive_file>` is a
 document.

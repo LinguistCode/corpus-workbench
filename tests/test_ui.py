@@ -12,6 +12,7 @@ import re
 import socket
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -319,6 +320,31 @@ def test_frequency_dispersion_plot_and_documents(server, browser):
     page.wait_for_function("n => document.querySelectorAll('#fr-table tbody tr').length === n", arg=docs)
     assert n_hits < docs
     assert page.locator("#fr-table svg.mini-disp").count() == n_hits         # no plot for a document without hits
+    assert errors == []
+    ctx.close()
+
+
+def test_export_card(server, browser):
+    """Corpus info > Export: the link follows the choices; the files downloaded are the exports."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.goto(server + "/#info")
+    page.wait_for_selector("#ex-go")
+    assert page.get_attribute("#ex-go", "href") == "/api/export?corpus=rand&format=vert&struct=doc"
+    assert page.is_visible("#ex-struct") and "Sketch Engine" in page.text_content("#ex-help")
+    with page.expect_download() as dl:
+        page.click("#ex-go")
+    assert dl.value.suggested_filename == "random-corpus.vert"
+    v = Path(dl.value.path()).read_text(encoding="utf-8")
+    assert v.startswith('<doc id="d1" file="A/2000_000.txt"') and v.count("<doc ") == 61
+    page.select_option("#ex-format", "xml")
+    assert page.is_hidden("#ex-struct") and "LancsBox" in page.text_content("#ex-help")
+    with page.expect_download() as dl:
+        page.click("#ex-go")
+    assert dl.value.suggested_filename == "random-corpus-xml.zip"
+    assert len(zipfile.ZipFile(dl.value.path()).namelist()) == 61
     assert errors == []
     ctx.close()
 

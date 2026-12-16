@@ -552,7 +552,7 @@ def inspect_vertical(path: Path) -> dict:
     top = sorted(sn["tags"], key=sn["tags"].get, reverse=True)[:12]
     return {"files": len(paths), "bytes": sum(p.stat().st_size for p in paths),
             "columns": parse_columns(None, sn), "tagset": sn["tagset"], "language": language_of(sn["tagset"]),
-            "top_tags": top}
+            "top_tags": top, "escaped": sn["escaped"]}
 
 
 def inspect_csv(path: Path) -> dict:

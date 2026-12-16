@@ -303,6 +303,9 @@ table.sc-doc-table tr.sc-excl td { cursor: default; color: var(--on-surface-vari
 .info-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .info-stats .stat { min-width: 0; }
 .info-about { margin-bottom: 16px; }
+.info-export { margin-bottom: 16px; }
+.info-export h2 { margin-top: 0; }
+a.btn { text-decoration: none; }
 .info-about .meta-grid { background: none; padding: 0; margin: 0 0 4px; max-width: 640px; font-size: .92em; gap: 4px 18px; }
 .info-corpora { margin-bottom: 16px; }
 .info-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; align-items: start; }

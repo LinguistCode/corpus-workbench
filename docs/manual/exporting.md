@@ -12,6 +12,44 @@ UTF-8 files correctly through *Data › From Text/CSV*.
 Relative frequencies are written in the base chosen in the top bar (per million, per 100,000 or per
 10,000), and the column names say which.
 
+## The corpus
+
+**Corpus info › Export the corpus** downloads the annotated corpus, or one subcorpus, for another
+tool. Excluded documents (see [Duplicates](duplicates.md)) are left out.
+
+| Format | File | For |
+|---|---|---|
+| Vertical file | `<corpus>.vert` | Sketch Engine and NoSketch Engine, CQPweb (through `cwb-encode`), or a new import here |
+| XML, one file per document | `<corpus>-xml.zip` | #LancsBox ("XML with word elements") and other XML-aware tools |
+| Plain text, one file per document | `<corpus>-txt.zip` | any tool that annotates its own texts |
+
+**Vertical file.** One token per line, its attributes in tab-separated columns: `word`, `tag`,
+`lemma` (Sketch Engine's order), then `pos` and any other attribute of the index (such as `sem`, see
+[Creating corpora](corpora.md)); `lc` is derived from the word and is left out. Each document is a
+`<doc>` element (or `<text>`, CQPweb's name, chosen in **Structure**) whose attributes are `id`
+(`d1`, `d2`… in corpus order), the file name (`file`) and the metadata; a metadata name that is not
+a valid XML name is changed (`date of birth` → `date_of_birth`). Paragraphs are `<p>`, sentences
+`<s>`, and `<g/>` ("glue") stands between two tokens with no space between them, inside a sentence
+or between two sentences. `&`, `<` and `>` are written `&amp;`, `&lt;` and `&gt;` (and `"` in
+attributes `&quot;`), the escaping that `cwb-encode -x` decodes. In Sketch Engine, declare the
+attributes `word`, `tag`, `lemma`, `pos`… in this order and the structures `doc`, `p`, `s` and `g`.
+
+**XML.** One file per document, named after the document's file (`speeches/2001.txt` →
+`speeches/2001.xml`): a `<text>` element with the same attributes as `<doc>`, `<p>` and
+`<s n="1">` elements, and one `<w>` element per token, the word as its content and the annotation as
+attributes, e.g. `<w lemma="nation" tag="NNS" pos="NOUN">nations</w>`. Between two `<w>` elements
+the text is the original spacing (a space or nothing); each sentence starts a new line, unless it
+was glued to the previous one.
+
+**Plain text.** The text rebuilt from the index, as for [re-annotation](corpora.md#re-annotating-a-corpus):
+one paragraph per line.
+
+What the formats keep of the spacing: the vertical and XML files keep, inside each paragraph, whether
+there was a space between two tokens; a line break inside a sentence (a run of spaces or line breaks
+in the source text) becomes one space. A corpus exported as a vertical file and imported again
+(**Corpora › From Sketch Engine**) has the same tokens, tags, lemmas, POS, sentences, paragraphs and
+documents, and the metadata plus `id`; the columns, the escaping and the glue are detected.
+
 ## Concordance
 
 **Download** in the concordance toolbar writes `concordance.csv`: every line of the current

@@ -332,8 +332,10 @@ function mgInspect(kind, input, out) {
         if (!$("#mg-name").value) $("#mg-name").value = path.split(/[\\/]/).filter(Boolean).pop() || "";
       } else if (kind === "vertical") {
         o.textContent = `${r.files} file${r.files > 1 ? "s" : ""} (${fmtBytes(r.bytes)}); columns ${r.columns.join(", ")}; ` +
-          (r.tagset ? `tagset ${r.tagset}` + (r.language ? ` (${LANGS[r.language] || r.language})` : "") : `tagset not recognised (most frequent tags: ${r.top_tags.join(" ")})`);
-        if (!r.tagset && r.columns.includes("tag")) o.classList.add("bad");
+          (r.tagset ? `tagset ${r.tagset}` + (r.language ? ` (${LANGS[r.language] || r.language})` : "")
+            : r.columns.includes("pos") ? "POS column copied" : `tagset not recognised (most frequent tags: ${r.top_tags.join(" ")})`) +
+          (r.escaped ? "; XML entities (&amp; …) decoded" : "");
+        if (!r.tagset && r.columns.includes("tag") && !r.columns.includes("pos")) o.classList.add("bad");
         if (!$("#mg-name").value) $("#mg-name").value = (path.split(/[\\/]/).filter(Boolean).pop() || "").replace(/\.(vert|vrt|vertical|txt|tsv)$/i, "");
       } else {
         o.textContent = r.has_file ? `${fmtInt(r.rows)} rows; columns: ${r.columns.join(", ")}`

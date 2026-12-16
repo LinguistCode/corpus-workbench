@@ -553,6 +553,33 @@ def wordlist_csv(r: WordlistReq):
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@app.get("/api/export")
+def export_corpus(corpus: str | None = None, subcorpus: str | None = None, format: str = "vert", struct: str = "doc"):
+    """The corpus or a subcorpus as a vertical file, or a zip of XML or text files (app/export.py)."""
+    from . import export
+    c = registry.get(corpus)
+    if format not in export.FORMATS:
+        raise ValueError(f"Unknown export format {format}: use one of {', '.join(export.FORMATS)}")
+    if struct not in ("doc", "text"):
+        raise ValueError("struct must be doc or text")
+    sid = subcorpus if subcorpus and subcorpus != "all" else None
+    sub = c._subc_entry(sid)["name"] if sid else ""   # unknown subcorpus: 400 before the download starts
+    base = export.slug(c.meta.get("name") or c.cid) + (f"-{export.slug(sub)}" if sub else "")
+    if format == "vert":
+        return StreamingResponse(export.iter_vertical(c, sid, struct), media_type="text/plain; charset=utf-8",
+                                 headers={"Content-Disposition": f'attachment; filename="{base}.vert"'})
+    tmp = export.zip_tempfile(c, sid, format)
+
+    def gen():
+        try:
+            while chunk := tmp.read(1 << 20):
+                yield chunk
+        finally:
+            tmp.close()
+    return StreamingResponse(gen(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{base}-{format}.zip"'})
+
+
 @app.post("/api/compare")
 def compare(r: CompareReq):
     c = registry.get(r.corpus)
