@@ -217,3 +217,74 @@ def test_span_counting_in_every_collocation_view(random_corpus):
     assert any(p["collocates"] for p in f["periods"]) and f["classes"]
     with pytest.raises(ValueError):
         c.collocations('[lemma="fear"]', expected="other")
+
+
+def _brute_positions(c, s, unit):
+    """Position of each hit in its document, in the unit's tokens, by walking the document."""
+    um = c.unit_masks[unit]
+    out = []
+    for p in s.tolist():
+        d = int(c.doc_id[p])
+        ds = int(c.doc_starts[d])
+        kept = [q for q in range(ds, p + 1) if um is None or um[q]]
+        out.append(max(len(kept) - 1, 0))
+    return out
+
+
+@pytest.mark.parametrize("unit", ["tokens", "words"])
+def test_dispersion_plot_matches_brute_force(random_corpus, unit):
+    c = random_corpus
+    q = '[lemma="fear"] | [pos="NOUN"]'
+    r = c.frequency(q, by="doc_attr", attr="speaker", unit=unit)
+    s, _ = c.hits(q)
+    pos = _brute_positions(c, s, unit)
+    ud = c.udoc(unit)
+    plot = r["plot"]
+    B = plot["bins"]
+    assert [l["label"] for l in plot["lanes"]] == [x["value"] for x in r["rows"]]
+    for lane in plot["lanes"]:
+        docs = [d for d in range(c.n_docs) if c.docs[d].get("speaker", "") == lane["label"]]
+        off, o = {}, 0
+        for d in docs:
+            off[d] = o
+            o += int(ud[d])
+        assert lane["size"] == o and lane["docs"] == len(docs)
+        cnt = {}
+        for p, start in zip(pos, s.tolist()):
+            d = int(c.doc_id[start])
+            if d in off:
+                b = min((off[d] + p) * B // o, B - 1)
+                cnt[b] = cnt.get(b, 0) + 1
+        assert lane["bins"] == [[b, cnt[b]] for b in sorted(cnt)]
+        assert lane["hits"] == sum(cnt.values()) == next(x["hits"] for x in r["rows"] if x["value"] == lane["label"])
+        assert lane["doc_starts"] == sorted({off[d] * B // o for d in docs[1:]})
+    # documents: the bins of each document, and the whole selection as one lane
+    r = c.frequency(q, by="doc", unit=unit)
+    assert r["row_bins"] == c.ROW_BINS and len(r["plot"]["lanes"]) == 1
+    assert r["plot"]["lanes"][0]["hits"] == len(s) and r["plot"]["lanes"][0]["size"] == int(ud.sum())
+    for row in r["rows"]:
+        d = row["doc"]
+        cnt = {}
+        for p, start in zip(pos, s.tolist()):
+            if int(c.doc_id[start]) == d:
+                b = min(p * c.ROW_BINS // int(ud[d]), c.ROW_BINS - 1)
+                cnt[b] = cnt.get(b, 0) + 1
+        assert row["bins"] == [[b, cnt[b]] for b in sorted(cnt)]
+        assert sum(x[1] for x in row["bins"]) == row["hits"]
+
+
+def test_frequency_documents_without_hits(random_corpus):
+    import json
+    c = random_corpus
+    with_hits = c.frequency('[lemma="fear"]', by="doc")
+    every = c.frequency('[lemma="fear"]', by="doc", zero_docs=True)
+    json.dumps(every, allow_nan=False)
+    assert all(r["hits"] > 0 for r in with_hits["rows"])
+    assert len(every["rows"]) == every["summary"]["docs_total"] == c.n_docs
+    assert every["rows"][:len(with_hits["rows"])] == with_hits["rows"]           # documents with hits first
+    assert all(r["hits"] == 0 and r["pm"] == 0 and r["bins"] == [] for r in every["rows"][len(with_hits["rows"]):])
+    few = c.frequency('[lemma="fear"]', by="doc", zero_docs=True, limit=3)
+    assert len(few["rows"]) == few["summary"]["docs_listed"] == 3 and few["summary"]["docs_total"] == c.n_docs
+    none = c.frequency('[lemma="zzzz"]', by="doc", zero_docs=True)
+    assert none["summary"]["total"] == 0 and all(l["bins"] == [] for l in none["plot"]["lanes"])
+    json.dumps(none, allow_nan=False)

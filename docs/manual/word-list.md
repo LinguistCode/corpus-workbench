@@ -45,7 +45,7 @@ page (*key n-grams*).
 | **Count** | which tokens are listed and counted in the size $N$: all tokens, words (no punctuation; default), words without numbers, letters only. A token outside this choice is not listed, and an n-gram cannot contain it or skip over it. This setting is independent of the top bar |
 | **Min. frequency** | items or n-grams less frequent are not listed (default 1; at least 2 for n-grams) |
 | **Min. range** | items or n-grams found in fewer documents are not listed (default 1) |
-| **Sort by** | frequency (default), range, DP (most even first), ARF, or item (alphabetical). Ties are sorted by frequency, then alphabetically |
+| **Sort by** | frequency (default), range, DP (most even first), Juilland's D (most even first), ARF, or item (alphabetical). Ties are sorted by frequency, then alphabetically |
 | **Item filter** | a regular expression that the whole item must match; for an n-gram, the items separated by one space: `of .*` lists the n-grams that start with *of*, `.* fear .*` those with *fear* neither first nor last |
 
 The table shows 100 rows per page.
@@ -64,11 +64,12 @@ number of rows listed after the filters.
 | **per million** | $f / N \times 10^6$ (or per 100,000 or 10,000: see [Settings](settings.md#relative-frequencies)) |
 | **Range**, **Range %** | number and percentage of the documents in which it occurs |
 | **DP**, **DPnorm** | deviation of proportions over the documents: 0 = spread in proportion to document sizes, close to 1 = concentrated in a few documents (see [Frequency › Dispersion](frequency.md#dispersion)) |
+| **CV**, **D** | coefficient of variation of the relative frequencies in the documents, and Juilland's D: 1 = the same relative frequency in every document, 0 = all in one document (see [Frequency › Dispersion](frequency.md#dispersion)). The CSV also gives the standard deviation, per million |
 | **ARF** | average reduced frequency: the frequency discounted for clustering (see [Frequency › Average reduced frequency](frequency.md#average-reduced-frequency)) |
 
 In the demo corpus (198,146 words in 83 documents), *the* occurs 9,858 times, in every document,
-with DP = 0.095. *Freedom* occurs 269 times in 38 documents (DP = 0.525, ARF = 98.9): its uses
-gather in some speeches. Among the words seen at least 50 times, *iraqi* is the least evenly
+with DP = 0.095 and D = 0.971. *Freedom* occurs 269 times in 38 documents (DP = 0.525,
+D = 0.794, ARF = 98.9): its uses gather in some speeches. Among the words seen at least 50 times, *iraqi* is the least evenly
 spread (59 occurrences in 15 documents, DP = 0.847).
 
 ![Trigrams found in at least 10 documents](../../app/static/manual/img/word-list-ngrams.webp)
@@ -125,9 +126,13 @@ other documents each add their share $s_i$ and all the shares sum to 1:
 
 $$\sum_{i=1}^{p}\left|\frac{v_i}{f} - s_i\right| = 1 + \sum_{i:\,v_i > 0}\left(\left|\frac{v_i}{f} - s_i\right| - s_i\right)$$
 
+CV and Juilland's D ([Juilland & Chang-Rodríguez 1964](references.md#juilland1964)) are computed
+the same way: the relative frequency $r_i$ is 0 in the documents without the item, so its mean over
+the $p$ documents is $\sum_{i:\,v_i>0} r_i / p$ and its variance $\sum_{i:\,v_i>0} r_i^2 / p - \bar{r}^2$.
+
 ARF is that of [Savický & Hlaváčová (2002)](references.md#savicky2002), with the positions of the
 tokens of the choice; an n-gram is at the position of its first item. For a query that finds the
-same occurrences, **Frequency** gives the same DP and ARF when its **counted on** setting is the
+same occurrences, **Frequency** gives the same DP, CV, D and ARF when its **counted on** setting is the
 same (with *letters only*, Frequency counts each letter-only part of a hyphenated word in the
 document sizes, so its DP can differ slightly).
 

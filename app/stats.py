@@ -25,11 +25,18 @@ References
   statistiques lexicales et filtres linguistiques. Doctoral thesis, Universite Paris 7.  (MI3)
 - Evert, S. (2008). Corpora and collocations. In A. Ludeling & M. Kyto (eds), Corpus
   Linguistics: An International Handbook, vol. 2, 1212-1248. Berlin: Mouton de Gruyter.
+- Brezina, V., McEnery, T. & Wattam, S. (2015). Collocations in context: A new perspective on
+  collocation networks. International Journal of Corpus Linguistics 20(2), 139-173.
+- Gries, S. Th. (2013). 50-something years of work on collocations: What is or should be next...
+  International Journal of Corpus Linguistics 18(1), 137-166.   (Delta P)
 - Gries, S. Th. (2008). Dispersions and adjusted frequencies in corpora.
   International Journal of Corpus Linguistics 13(4), 403-437.
 - Lijffijt, J. & Gries, S. Th. (2012). Correction to Stefan Th. Gries'
   "Dispersions and adjusted frequencies in corpora". International Journal of
   Corpus Linguistics 17(1), 147-149.
+- Juilland, A. & Chang-Rodríguez, E. (1964). Frequency dictionary of Spanish words. The Hague:
+  Mouton.
+- Brezina, V. (2018). Statistics in corpus linguistics: A practical guide. Cambridge: CUP.
 """
 from __future__ import annotations
 
@@ -92,6 +99,43 @@ def keyness(a, b, c, d, sm_n=1.0):
 
 
 # --------------------------------------------------------------------- collocations
+def table_measures(o11, r1, c1, n, f_a, f_b, valid):
+    """The other association measures of Brezina, McEnery & Wattam (2015: appendix 1) and Brezina
+    (2018: ch. 3), from the 2×2 table [[o11, o12], [o21, o22]] with row sums r1 (node) and
+    r2 = n - r1, column sums c1 (collocate) and c2 = n - c1, and E11 = r1 c1 / n:
+    - MU = O11 / E11 (MI = log2 MU);
+    - MI2 = log2(O11² / E11);
+    - z = (O11 - E11) / sqrt(E11);
+    - Dice = 2 O11 / (f_a + f_b), the coefficient of which logDice is 14 + log2 (Rychly 2008);
+    - Log Ratio = log2((O11 / R1) / (O21 / R2)): relative frequency of the collocate in the node's
+      context against elsewhere, a zero O21 replaced by 0.5 as in Hardie (2014);
+    - MS (minimum sensitivity) = min(O11 / R1, O11 / C1);
+    - Delta P (Gries 2013): delta_p = P(collocate | node) - P(collocate | no node) = O11/R1 - O21/R2,
+      delta_p_rev = P(node | collocate) - P(node | no collocate) = O11/C1 - O12/C2.
+    Measures that need the cells o12, o21 are NaN where the table is invalid (valid = False)."""
+    o11 = np.asarray(o11, float)
+    c1 = np.asarray(c1, float)
+    r1 = np.asarray(r1, float)
+    n = float(n)
+    e11 = r1 * c1 / n
+    o12, o21 = r1 - o11, c1 - o11
+    r2, c2 = n - r1, n - c1
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mu = o11 / e11
+        mi2 = np.log2(o11 ** 2 / e11)
+        z = (o11 - e11) / np.sqrt(e11)
+        dice = 2 * o11 / (f_a + np.asarray(f_b, float))
+        lr = np.log2((np.where(o11 > 0, o11, 0.5) / r1) / (np.where(o21 > 0, o21, 0.5) / r2))
+        ms = np.minimum(o11 / r1, o11 / c1)
+        dp = o11 / r1 - o21 / r2
+        dp_rev = o11 / c1 - o12 / c2
+    bad = ~np.asarray(valid, bool)
+    for a in (lr, ms, dp, dp_rev):
+        a[bad] = np.nan
+    return {"mu": mu, "mi2": mi2, "z": z, "dice": dice, "log_ratio": lr, "ms": ms,
+            "delta_p": dp, "delta_p_rev": dp_rev}
+
+
 def association(f_ab, f_a, f_b, n):
     """Sketch Engine definitions: f_a node freq, f_b collocate freq, f_ab co-occurrences.
     T-score (Church et al. 1991), MI (Church & Hanks 1990), MI3, logDice (Rychly 2008) and the
@@ -114,7 +158,8 @@ def association(f_ab, f_a, f_b, n):
               - _xlogx(n - f_a) - _xlogx(n - f_b))
     valid = (f_ab <= f_a) & (f_ab <= f_b) & (n + f_ab - f_a - f_b >= 0)
     ll = np.where(valid, ll, np.nan)
-    return {"t": t, "mi": mi, "mi3": mi3, "logdice": logdice, "ll": ll}
+    return {"freq": f_ab, "t": t, "mi": mi, "mi3": mi3, "logdice": logdice, "ll": ll,
+            **table_measures(f_ab, np.full(f_ab.shape, f_a), f_b, n, f_a, f_b, valid)}
 
 
 def association_span(o11, r1, c1, n, f_a, f_b):
@@ -138,7 +183,35 @@ def association_span(o11, r1, c1, n, f_a, f_b):
     e12, e21 = r1 - e11, c1 * (n - r1) / n
     e22 = (n - r1) - e21
     ll = 2 * (_olog(o11, e11) + _olog(r1 - o11, e12) + _olog(c1 - o11, e21) + _olog(n - r1 - c1 + o11, e22))
-    return {"t": t, "mi": mi, "mi3": mi3, "logdice": logdice, "ll": ll}
+    return {"freq": o11, "t": t, "mi": mi, "mi3": mi3, "logdice": logdice, "ll": ll,
+            **table_measures(o11, np.full(o11.shape, r1), c1, n, f_a, f_b, np.ones(o11.shape, bool))}
+
+
+# Statistic IDs and names of the collocation parameters notation (CPN) of Brezina, McEnery & Wattam
+# (2015: table 3 and appendix 1). Every key is a measure returned by association() and
+# association_span(); Delta P is directional, so its name says which probability is conditioned.
+CPN_STATS = {
+    "freq": (1, "Freq"), "mu": (2, "MU"), "mi": (3, "MI"), "mi2": (4, "MI2"), "mi3": (5, "MI3"),
+    "ll": (6, "LL"), "z": (7, "Z"), "dice": (8, "Dice"), "logdice": (9, "LogDice"), "t": (10, "T"),
+    "log_ratio": (11, "Log ratio"), "ms": (12, "MS"),
+    "delta_p": (13, "Delta P collocate|node"), "delta_p_rev": (13, "Delta P node|collocate"),
+}
+
+
+def cpn(stat, expected, min_stat, left, right, min_fb, min_fab, filters=()):
+    """Collocation parameters notation (Brezina, McEnery & Wattam 2015), e.g.
+    "4a-MI2(3), L5-R5, C5-NC1; function words removed": statistic ID and name, the cut-off value
+    in brackets, the span, the minimum frequency of the collocate in the corpus (C) and of the
+    collocation (NC), then the filters. Version "a" = the expected frequency E11 = R1 C1 / N with
+    R1 = the node frequency, which is Sketch Engine counting; the span-based table of Evert (2008)
+    (R1 = tokens in the node's spans) is neither "a" nor Brezina et al.'s "b" (R1 times the window
+    size), so it gets no letter and is named in the filters. Freq has no version."""
+    sid, name = CPN_STATS[stat]
+    version = "" if stat == "freq" or expected == "span" else "a"
+    cut = "no cut-off" if min_stat is None else f"{min_stat:g}"
+    flt = list(filters) + (["span-based counting (Evert 2008)"] if expected == "span" else [])
+    return (f"{sid}{version}-{name}({cut}), L{left}-R{right}, C{min_fb}-NC{min_fab}; "
+            + (", ".join(flt) if flt else "no filter"))
 
 
 # --------------------------------------------------------------------- goodness of fit
@@ -169,7 +242,13 @@ def goodness_of_fit(observed, sizes):
 
 # --------------------------------------------------------------------- dispersion
 def dispersion(hits_per_part, part_sizes):
-    """Gries' DP and DPnorm over corpus parts (here: documents)."""
+    """Dispersion over corpus parts (here: documents). Parts of size 0 are left out.
+    - DP and DPnorm (Gries 2008; Lijffijt & Gries 2012).
+    - SD, CV and Juilland's D on the relative frequencies r_i = v_i / size_i of the parts, since
+      the parts differ in size (Gries 2008; Brezina 2018: ch. 2): SD is the population
+      standard deviation of the r_i (per million), CV = SD / mean(r_i), and
+      D = 1 - CV / sqrt(n - 1) (Juilland & Chang-Rodríguez 1964), with n the number of parts:
+      1 = the same relative frequency in every part, 0 = all the occurrences in one part."""
     v = np.asarray(hits_per_part, float)
     s = np.asarray(part_sizes, float)
     keep = s > 0
@@ -177,29 +256,47 @@ def dispersion(hits_per_part, part_sizes):
     total = v.sum()
     if total == 0 or len(v) < 2:
         return None
+    r = v / s
+    sd = r.std()
+    cv = sd / r.mean()
     s = s / s.sum()
     dp = 0.5 * np.abs(v / total - s).sum()
     dpnorm = dp / (1 - s.min())
     return {"dp": float(dp), "dp_norm": float(dpnorm),
-            "range": int((v > 0).sum()), "parts": int(len(v))}
+            "range": int((v > 0).sum()), "parts": int(len(v)),
+            "sd": float(sd * 1e6), "cv": float(cv), "juilland_d": float(1 - cv / np.sqrt(len(v) - 1))}
 
 
 def dp_sparse(item, part, count, f, sizes, parts):
-    """DP and DPnorm of many items at once, the same values as dispersion() item by item, from
-    the non-zero counts only. item, part, count: one entry per (item, part) where the item occurs;
-    f: frequency of each item (the sum of its counts); sizes: size of every part; parts: the
-    parts taken into account (a part of size 0 never is). With s_i the share of part i,
-    sum_i |v_i/f - s_i| = 1 + sum over the parts where v_i > 0 of (|v_i/f - s_i| - s_i),
-    since the parts without the item contribute s_i each and all the s_i sum to 1."""
+    """The measures of dispersion() for many items at once, from the non-zero counts only:
+    item, part, count: one entry per (item, part) where the item occurs; f: frequency of each item
+    (the sum of its counts); sizes: size of every part; parts: the parts taken into account (a
+    part of size 0 never is). Returns arrays dp, dp_norm, sd (per million), cv, juilland_d.
+    - DP: with s_i the share of part i, sum_i |v_i/f - s_i| = 1 + sum over the parts where
+      v_i > 0 of (|v_i/f - s_i| - s_i), since the parts without the item contribute s_i each and
+      all the s_i sum to 1.
+    - SD, CV, D: the relative frequencies r_i = v_i / size_i are 0 in the other parts, so
+      mean = sum(r_i) / n and SD² = sum(r_i²) / n - mean² over the n parts."""
     sz = np.where(np.asarray(parts, bool), np.asarray(sizes, float), 0.0)
     keep = sz > 0
+    n = int(keep.sum())
     s = sz / sz.sum()
     f = np.asarray(f, float)
-    sp = s[np.asarray(part)]
-    term = np.abs(np.asarray(count, float) / f[np.asarray(item)] - sp) - sp
+    item = np.asarray(item)
+    part = np.asarray(part)
+    count = np.asarray(count, float)
+    sp = s[part]
+    term = np.abs(count / f[item] - sp) - sp
     dp = 0.5 * (1.0 + np.bincount(item, weights=term, minlength=len(f)))
     dp = np.clip(dp, 0.0, 1.0)
-    return dp, dp / (1.0 - s[keep].min())
+    r = count / sz[part]
+    mean = np.bincount(item, weights=r, minlength=len(f)) / n
+    var = np.bincount(item, weights=r * r, minlength=len(f)) / n - mean * mean
+    sd = np.sqrt(np.clip(var, 0.0, None))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cv = sd / mean
+    d = np.clip(1.0 - cv / np.sqrt(n - 1), 0.0, 1.0)
+    return {"dp": dp, "dp_norm": dp / (1.0 - s[keep].min()), "sd": sd * 1e6, "cv": cv, "juilland_d": d}
 
 
 # --------------------------------------------------------------------- group comparisons

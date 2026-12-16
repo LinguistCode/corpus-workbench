@@ -51,6 +51,14 @@ def _fin(x):
     return x if np.isfinite(x) else None
 
 
+def _check_stat(stat):
+    if stat not in stats.CPN_STATS:
+        raise ValueError(f"Unknown association measure {stat}: use one of {', '.join(stats.CPN_STATS)}")
+
+
+_ATTR_UNITS = {"lemma": "lemmas", "lc": "lower-cased word forms", "word": "word forms", "tag": "tags", "pos": "POS tags"}
+
+
 def _num(v):
     try:
         return float(v)
@@ -1242,8 +1250,52 @@ class Corpus:
         return stats.arf_grouped(g, rank[starts], n)
 
     # ------------------------------------------------------------------ frequency
+    PLOT_BINS = 1000      # bins of a lane of the dispersion plot
+    ROW_BINS = 100        # bins of the plot of one document (by="doc")
+    MAX_LANES = 60
+
+    def _positions_in_docs(self, s, unit):
+        """Position of each hit (its first token) in its document, counted in the unit's tokens
+        (a token outside the unit gets the position of the previous kept token of the document)."""
+        rank, _ = self._unit_rank(np.ones(self.n_docs, bool), unit)
+        before = np.concatenate([[0], np.cumsum(self.udoc(unit))])
+        d = self.doc_id[s]
+        return d, np.maximum(rank[s] - before[d], 0)
+
+    def dispersion_plot(self, s, dm, unit, lane_of_doc, labels, bins=PLOT_BINS):
+        """Dispersion plot (the barcode plot of Whelk in #LancsBox X or the concordance plot of
+        AntConc): the documents of each lane laid end to end in corpus order, as one text of the
+        unit's tokens, cut into `bins` equal bins. lane_of_doc: lane of every document, -1 = none.
+        Each lane: label, size (tokens of the unit), hits, documents, the non-empty bins as
+        [bin, hits] and, for at most 300 documents, the bins where its documents start."""
+        ud = self.udoc(unit)
+        lane_of_doc = np.where(dm, lane_of_doc, -1)
+        off = np.zeros(self.n_docs, np.int64)
+        lanes = []
+        d, pos = self._positions_in_docs(s, unit)
+        lane = lane_of_doc[d]
+        for li, label in enumerate(labels):
+            idx = np.flatnonzero(lane_of_doc == li)
+            size = int(ud[idx].sum())
+            off[idx] = np.cumsum(ud[idx]) - ud[idx]
+            sel = lane == li
+            lane_info = {"label": label, "size": size, "hits": int(sel.sum()), "docs": int(len(idx)), "bins": []}
+            if size:
+                b = np.minimum((off[d[sel]] + pos[sel]) * bins // size, bins - 1)
+                cnt = np.bincount(b, minlength=bins)
+                nz = np.flatnonzero(cnt)
+                lane_info["bins"] = np.stack([nz, cnt[nz]], axis=1).tolist()
+                if len(idx) <= 300:
+                    lane_info["doc_starts"] = sorted(set((off[idx][1:] * bins // size).tolist()))
+            lanes.append(lane_info)
+        return {"bins": bins, "unit": unit, "lanes": lanes}
+
     def frequency(self, cql, sid=None, default_attr="word", by="doc_attr", attr=None, flt=None, limit=1000,
-                  unit="tokens"):
+                  unit="tokens", zero_docs=False):
+        """by: "doc_attr" (one row per value of the document attribute attr), "doc" (one row per
+        document, with the positions of its hits in ROW_BINS bins; zero_docs: list the documents
+        without hits too) or "node" (one row per matched form). "plot" is the dispersion plot of the
+        hits: one lane per value of attr (by doc_attr, at most MAX_LANES), else the whole selection."""
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
         dm = self.query_doc_mask(cql, sid, default_attr)
@@ -1257,6 +1309,9 @@ class Corpus:
             _, _, arf = self.arf_of(s, dm, unit)
             summary["arf"] = float(arf[0])
         rows, gof = [], None
+        plot = None
+        if by != "doc_attr":
+            plot = self.dispersion_plot(s, dm, unit, np.zeros(self.n_docs, np.int64), ["Whole selection"])
         if by == "doc_attr":
             a = attr or self.default_group_attr() or (self._doc_attrs[0]["name"] if self._doc_attrs else None)
             if a is None:
@@ -1271,6 +1326,10 @@ class Corpus:
                 c[2] += 1
                 c[3] += int(hits_per_doc[i] > 0)
             keys = sorted(cats, key=lambda v: (_num(v) if numeric and _num(v) is not None else 0, v))
+            if len(keys) <= self.MAX_LANES:
+                lane_of = {k: i for i, k in enumerate(keys)}
+                lod = np.array([lane_of.get(str(doc.get(a, "")), -1) for doc in self.docs], np.int64)
+                plot = self.dispersion_plot(s, dm, unit, lod, [k or "(none)" for k in keys])
             for k in keys:
                 h, sz, nd, nh = cats[k]
                 rows.append({"value": k or "(none)", "hits": h, "size": sz, "pm": h / sz * 1e6 if sz else 0,
@@ -1282,13 +1341,23 @@ class Corpus:
                     r["residual"] = res
         elif by == "doc":
             idx = np.flatnonzero(dm)
-            order = idx[np.argsort(-hits_per_doc[idx], kind="stable")]
-            for i in order[:limit]:
-                if hits_per_doc[i] == 0:
-                    break
+            if not zero_docs:
+                idx = idx[hits_per_doc[idx] > 0]
+            order = idx[np.argsort(-hits_per_doc[idx], kind="stable")][:limit]
+            d, pos = self._positions_in_docs(s, unit)
+            # bin of each hit in its own document, then the non-empty bins of each listed document
+            b = np.minimum(pos * self.ROW_BINS // np.maximum(ud[d], 1), self.ROW_BINS - 1)
+            key = np.unique(d * self.ROW_BINS + b, return_counts=True)
+            per_doc: dict[int, list] = {}
+            for k, c in zip(key[0].tolist(), key[1].tolist()):
+                per_doc.setdefault(k // self.ROW_BINS, []).append([k % self.ROW_BINS, c])
+            for i in order:
                 rows.append({"value": self.docs[i]["file"], "doc": int(i), "meta": self.docs[i],
                              "hits": int(hits_per_doc[i]), "size": int(ud[i]),
-                             "pm": hits_per_doc[i] / ud[i] * 1e6 if ud[i] else 0.0})
+                             "pm": hits_per_doc[i] / ud[i] * 1e6 if ud[i] else 0.0,
+                             "bins": per_doc.get(int(i), [])})
+            summary["docs_listed"] = int(len(order))
+            summary["docs_total"] = int(len(idx))
         elif by == "node":
             a = attr or "lc"
             col = self._cols[a]
@@ -1320,10 +1389,11 @@ class Corpus:
                 r["pct"] = r["hits"] / len(s) * 100 if len(s) else 0
         else:
             raise ValueError(f"Unknown frequency type {by}")
-        return {"summary": summary, "rows": rows, "gof": gof, "by": by, "attr": attr}
+        return {"summary": summary, "rows": rows, "gof": gof, "by": by, "attr": attr, "plot": plot,
+                "row_bins": self.ROW_BINS if by == "doc" else None}
 
     # ------------------------------------------------------------------ word lists and n-grams
-    WL_SORTS = ("freq", "range", "dp", "arf", "item")
+    WL_SORTS = ("freq", "range", "dp", "juilland_d", "arf", "item")
 
     def ngram_table(self, sid, attr="lc", unit="words", n=1, skip=0, within_s=True):
         """ngrams.table for a subcorpus, cached (see ngrams.py for the definitions)."""
@@ -1345,7 +1415,7 @@ class Corpus:
     def wordlist_order(self, sid=None, attr="lc", unit="words", n=1, skip=0, within_s=True, min_freq=1,
                        min_range=1, item_regex="", sort="freq"):
         """The table of ngram_table and the rows that pass the filters, in the order of `sort`:
-        frequency, range or ARF (largest first), DP (most even first) or item (alphabetical).
+        frequency, range, Juilland's D or ARF (largest first), DP (most even first) or item (alphabetical).
         Ties are broken by frequency, then alphabetically."""
         if sort not in self.WL_SORTS:
             raise ValueError(f"Unknown sort {sort}")
@@ -1375,12 +1445,13 @@ class Corpus:
         if sort == "item":
             o = np.argsort(alpha, kind="stable")
         else:
+            if sort in ("dp", "juilland_d") and t["dp"] is None:
+                raise ValueError("Dispersion needs at least two documents")
             if sort == "dp":
-                if t["dp"] is None:
-                    raise ValueError("DP needs at least two documents")
                 primary = t["dp"][idx]
             else:
-                primary = -{"freq": t["f"], "range": t["range"], "arf": t["arf"]}[sort][idx].astype(float)
+                primary = -{"freq": t["f"], "range": t["range"], "arf": t["arf"],
+                            "juilland_d": t["juilland_d"]}[sort][idx].astype(float)
             o = np.lexsort((alpha, -f, primary))
         res = idx[o]
         with self.lock:
@@ -1395,6 +1466,7 @@ class Corpus:
                "range_pct": float(t["range"][i] / t["parts"] * 100) if t["parts"] else 0.0,
                "dp": None if t["dp"] is None else float(t["dp"][i]),
                "dp_norm": None if t["dp_norm"] is None else float(t["dp_norm"][i]),
+               **{k: None if t[k] is None else _fin(t[k][i]) for k in ("sd", "cv", "juilland_d")},
                "arf": float(t["arf"][i])}
         items = [self._lex[t["attr"]][int(x)] for x in t["ids"][i]]
         row["cql"] = ngrams.ngram_cql(t["attr"], items, t["skip"], t["within_s"], t["unit"])
@@ -1434,19 +1506,30 @@ class Corpus:
 
     def collocations(self, cql, sid=None, default_attr="word", attr="lemma", left=5, right=5,
                      within_s=True, exclude_punct=True, min_fab=3, min_fb=3, sort="logdice",
-                     limit=200, flt=None, unit="tokens", expected="ske"):
+                     limit=200, flt=None, unit="tokens", expected="ske", min_stat=None):
         """expected: "ske" = Sketch Engine's definitions (f_AB = window positions, E = f_A f_B / N);
-        "span" = span-based contingency table of Evert (2008) (see _span_table, stats.association_span)."""
+        "span" = span-based contingency table of Evert (2008) (see _span_table, stats.association_span).
+        sort: a key of stats.CPN_STATS; min_stat: optional cut-off, collocates whose value of the
+        sort statistic is below it are left out. The result's "cpn" is the collocation parameters
+        notation of Brezina, McEnery & Wattam (2015) for these settings."""
         if expected not in ("ske", "span"):
             raise ValueError(f"Unknown expected-frequency model {expected}")
+        _check_stat(sort)
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
         col = self._cols[attr]
         V = len(self._lex[attr])
         f_a = len(s)
         n = int(self.udoc(unit)[self.doc_mask(sid)].sum())
+        flts = [_ATTR_UNITS.get(attr, attr)]
+        if within_s:
+            flts.append("within sentences")
+        if exclude_punct:
+            flts.append("punctuation excluded")
+        head = {"attr": attr, "sort": sort, "min_stat": min_stat, "expected": expected,
+                "cpn": stats.cpn(sort, expected, min_stat, left, right, min_fb, max(1, min_fab), flts)}
         if f_a == 0:
-            return {"f_a": 0, "n": n, "rows": []}
+            return {"f_a": 0, "n": n, "rows": [], "candidates": 0, **head}
         lcount = np.zeros(V, np.int64)
         rcount = np.zeros(V, np.int64)
         for side, offsets, base in (("l", range(1, left + 1), s), ("r", range(1, right + 1), e - 1)):
@@ -1467,7 +1550,7 @@ class Corpus:
                     rcount += cnt
         f_ab = lcount + rcount
         f_b = self._freqs(sid, attr, "tokens")
-        extra = {"expected": expected}
+        extra = {}
         if expected == "span":
             f_ab, r1, c1, n_s = self._span_table(s, e, attr, left, right, within_s, exclude_punct,
                                                  self._unit_tokens(self.doc_mask(sid), unit))
@@ -1477,16 +1560,18 @@ class Corpus:
             st = stats.association_span(f_ab[cand], r1, c1[cand], n_s, f_a, f_b[cand])
         else:
             st = stats.association(f_ab[cand], f_a, f_b[cand], n)
-        key = st.get(sort, st["logdice"])
-        order = np.argsort(-np.nan_to_num(key, nan=-np.inf), kind="stable")[:limit]
+        key = np.nan_to_num(st[sort], nan=-np.inf)
+        # without a cut-off, collocates whose statistic is undefined are listed last, as before
+        keep = np.flatnonzero(key >= min_stat) if min_stat is not None else np.arange(len(cand))
+        order = keep[np.argsort(-key[keep], kind="stable")[:limit]]
         lex = self._lex[attr]
         rows = []
         for j in order:
             i = cand[j]
             rows.append({"item": lex[i], "f_ab": int(f_ab[i]), "f_b": int(f_b[i]),
                          "left": int(lcount[i]), "right": int(rcount[i]),
-                         **{k: _fin(v[j]) for k, v in st.items()}})
-        return {"f_a": int(f_a), "n": n, "rows": rows, "attr": attr, **extra}
+                         **{k: _fin(v[j]) for k, v in st.items() if k != "freq"}})
+        return {"f_a": int(f_a), "n": n, "rows": rows, "candidates": int(len(keep)), **head, **extra}
 
     # ------------------------------------------------------------------ keywords
     def reference_lists(self):
@@ -2308,6 +2393,7 @@ class Corpus:
                     top_n=20, min_fab=3, min_node=10, frac=0.5, unit="tokens", expected="ske"):
         """Collocate fluctuation in the spirit of Usage Fluctuation Analysis (McEnery, Brezina & Baker 2019):
         the top collocates of the node in each period, and how much the set changes between adjacent periods."""
+        _check_stat(stat)
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
         ta = self.time_attrs()
@@ -2353,7 +2439,7 @@ class Corpus:
                 elif len(cand):
                     st = stats.association(fab[cand], len(ps), fb[cand], n)
                 if len(cand):
-                    sc = np.nan_to_num(st.get(stat, st["logdice"]), nan=-np.inf)
+                    sc = np.nan_to_num(st[stat], nan=-np.inf)
                     order = np.argsort(-sc, kind="stable")[:top_n]
                     order = order[np.isfinite(sc[order])]       # undefined scores are not ranked
                     info["collocates"] = [{"item": lex[cand[j]], "f_ab": int(fab[cand[j]]), "score": float(sc[j])}
@@ -2487,6 +2573,7 @@ class Corpus:
         """Collocates of one node in several groups of documents, side by side, and the collocates
         that are key for each group: co-occurrence counts of the group vs the other groups pooled,
         relative to the number of window positions in each (log-likelihood, Log Ratio)."""
+        _check_stat(sort)
         s, e = self.hits(cql, sid, default_attr)
         s, e = self._apply_filter(s, e, flt)
         base = self.query_doc_mask(cql, sid, default_attr)
@@ -2524,7 +2611,7 @@ class Corpus:
             if not len(c):
                 continue
             st = assoc(g, c)
-            key = np.nan_to_num(st.get(sort, st["logdice"]), nan=-np.inf)
+            key = np.nan_to_num(st[sort], nan=-np.inf)
             cand.update(int(i) for i in c[np.argsort(-key, kind="stable")[:top_n]])
         cand = np.array(sorted(cand), dtype=np.int64)
         rows = [{"item": lex[i], "groups": []} for i in cand]

@@ -62,6 +62,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="gries2008"></a>Gries, Stefan Th. 2008. Dispersions and adjusted frequencies in corpora. *International Journal of Corpus Linguistics* 13(4). 403–437.
 
+<a id="gries2013"></a>Gries, Stefan Th. 2013. 50-something years of work on collocations: What is or should be next… *International Journal of Corpus Linguistics* 18(1). 137–166.
+
 <a id="gries2015"></a>Gries, Stefan Th. 2015. The most under-used statistical method in corpus linguistics: Multi-level (and mixed-effects) models. *Corpora* 10(1). 95–125.
 
 <a id="guthrie2006"></a>Guthrie, David, Ben Allison, Wei Liu, Louise Guthrie & Yorick Wilks. 2006. A closer look at skip-gram modelling. In *Proceedings of the Fifth International Conference on Language Resources and Evaluation (LREC 2006)*. Genoa: European Language Resources Association.
@@ -79,6 +81,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 <a id="hurlbert1984"></a>Hurlbert, Stuart H. 1984. Pseudoreplication and the design of ecological field experiments. *Ecological Monographs* 54(2). 187–211.
 
 <a id="janssen1997"></a>Janssen, Arnold. 1997. Studentized permutation tests for non-i.i.d. hypotheses and the generalized Behrens–Fisher problem. *Statistics & Probability Letters* 36(1). 9–21.
+
+<a id="juilland1964"></a>Juilland, Alphonse & Eugenio Chang-Rodríguez. 1964. *Frequency dictionary of Spanish words*. The Hague: Mouton.
 
 <a id="kendall1938"></a>Kendall, Maurice G. 1938. A new measure of rank correlation. *Biometrika* 30(1–2). 81–93.
 

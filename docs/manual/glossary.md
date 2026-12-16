@@ -11,6 +11,12 @@ metadata). Token attributes are searched with CQL; document attributes define su
 A word that occurs near the node more often than its frequency alone predicts. See
 [Collocations](collocations.md).
 
+## Collocation parameters notation (CPN)
+
+A short code for the settings of a collocation analysis (statistic, cut-off, span, minimum
+frequencies, filters), proposed by [Brezina, McEnery & Wattam (2015)](references.md#brezina2015). See
+[Collocations › Reporting the settings](collocations.md#reporting-the-settings-cpn).
+
 ## Concordance
 
 The list of the hits of a query, each shown in its context (keyword in context, KWIC).
@@ -27,8 +33,9 @@ words. Chosen in the top bar (**counted on**); see [Settings](settings.md#counte
 
 ## Dispersion
 
-How evenly the occurrences of an item are spread over a corpus (range, DP, ARF). See
-[Frequency](frequency.md#dispersion).
+How evenly the occurrences of an item are spread over a corpus (range, DP, Juilland's D, ARF).
+See [Frequency](frequency.md#dispersion). A *dispersion plot* shows where the occurrences fall in
+the text ([Frequency › Reading the results](frequency.md#reading-the-results)).
 
 ## Document
 

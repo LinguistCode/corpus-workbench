@@ -42,7 +42,8 @@ The node can be any query: a word, a lemma, a phrase, or a CQL pattern such as
 | **Min. frequency** | the minimum frequency $f_B$ of the collocate in the (sub)corpus (default 3) |
 | **within sentence** | stop the range at sentence boundaries (on by default). The range always stops at document boundaries |
 | **ignore punctuation** | punctuation tokens are not counted as collocates (on by default) |
-| **Sort by** | logDice, log-likelihood, MI, MI3 or T-score: the order of the table, the 200 collocates kept, the distances in the network and the ranking in *By group* |
+| **Sort by** | logDice, log-likelihood, MI, MI3 or T-score, or one of the other measures of [Brezina, McEnery & Wattam (2015)](references.md#brezina2015): co-occurrence frequency, MU, MI2, z-score, Dice, Log Ratio, MS, Delta P in either direction (see [Other measures](#other-measures)). It sets the order of the table, the 200 collocates kept, the distances in the network and the ranking in *By group* |
+| **Min. value** | optional cut-off: only the collocates whose value of the *Sort by* statistic is at least this value are listed (empty = no cut-off) |
 | **Counting** | *Sketch Engine* (default) or *span-based (Evert 2008)*: how co-occurrences and expected frequencies are counted (see [Counting](#counting-co-occurrences)) |
 | Top bar: **Subcorpus**, **counted on**, filter | the part of the corpus searched, the size $N$, and the concordance filter, which restricts the node's hits |
 
@@ -54,7 +55,8 @@ The node can be any query: a word, a lemma, a phrase, or a CQL pattern such as
 ## Reading the results
 
 The summary line gives the number of hits of the node, the (sub)corpus and its size $N$, the range,
-and the number of collocates listed (at most 200, after the thresholds). The table has:
+the number of collocates listed (at most 200, after the thresholds), and the settings as a
+[CPN](#reporting-the-settings-cpn). The table has:
 
 | Column | Meaning |
 |---|---|
@@ -67,6 +69,7 @@ and the number of collocates listed (at most 200, after the thresholds). The tab
 | **MI3** | cubed MI: favours frequent combinations |
 | **T-score** | favours frequent combinations; values above about 2 indicate a co-occurrence frequency clearly above chance |
 | **Log-likelihood** | Dunning's G²: the evidence that the co-occurrence is not due to chance. "–" when it is undefined (see below) |
+| *the sort measure* | when **Sort by** is one of the [other measures](#other-measures), its column is added. The CSV has every measure |
 
 For the demo corpus, *freedom* (276 hits, $N$ = 222,252 tokens) has as its first collocates by
 logDice *love* ($f_{AB}$ = 26, $f_B$ = 196, logDice 10.82, MI 6.74), *cause*, *gift*, *live*,
@@ -86,7 +89,17 @@ The measures answer different questions ([Evert 2008](references.md#evert2008);
   not depend on the size of the corpus, and is Sketch Engine's default.
 - **MI3** and **T-score** favour *frequent* combinations, including grammatical words.
 - **Log-likelihood** measures the *evidence* against chance co-occurrence; it grows with the
-  frequencies, so it ranks frequent collocates first.
+  frequencies, so it ranks frequent collocates first. The **z-score** also mixes strength and
+  frequency, but favours rare collocates more than the T-score does.
+- **MI2** sits between MI and MI3; **MU** is the ratio behind MI ($\text{MI} = \log_2 \text{MU}$),
+  and **Dice** the coefficient behind logDice ($\text{logDice} = 14 + \log_2 \text{Dice}$): they
+  rank the collocates exactly as MI and logDice do.
+- **Log Ratio** compares the collocate's relative frequency near the node with elsewhere, as in
+  [Keywords](keywords.md); **MS** is the smaller of the two conditional probabilities
+  $P(\text{collocate} \mid \text{node})$ and $P(\text{node} \mid \text{collocate})$.
+- **Delta P** is *directional* ([Gries 2013](references.md#gries2013)): *collocate | node* says how
+  much the node makes the collocate more likely, *node | collocate* the reverse. Frequent
+  grammatical words often attract strongly in one direction only.
 
 ## Counting co-occurrences
 
@@ -154,6 +167,53 @@ node's frequency $f_A$ and the collocate's frequency $f_B$.
 MI, MI3 and T are usually lower than with Sketch Engine counting, because the expected frequency now
 includes the size of the span. The node's own tokens are not in the sample, so the node cannot be
 its own collocate.
+
+### Other measures
+
+These measures, with the identifiers of [Brezina, McEnery & Wattam (2015)](references.md#brezina2015)
+(appendix 1), use the same 2×2 table as G² (see the tables above), with row totals $R_1$ (node) and
+$R_2 = N - R_1$, column totals $C_1$ (collocate) and $C_2 = N - C_1$, and $E_{11} = R_1 C_1 / N$.
+With Sketch Engine counting $R_1 = f_A$ and $C_1 = f_B$; with span-based counting they are the
+counts of the span table.
+
+| ID | Measure | Definition |
+|---|---|---|
+| 1 | Freq | $O_{11}$ |
+| 2 | MU | $O_{11} / E_{11}$ |
+| 4 | MI2 | $\log_2 (O_{11}^2 / E_{11})$ |
+| 7 | z-score | $(O_{11} - E_{11}) / \sqrt{E_{11}}$ |
+| 8 | Dice | $2\,O_{11} / (f_A + f_B)$ |
+| 11 | Log Ratio | $\log_2 \frac{O_{11} / R_1}{O_{21} / R_2}$, a zero $O_{21}$ replaced by 0.5 ([Hardie 2014](references.md#hardie2014)) |
+| 12 | MS | $\min(O_{11} / R_1,\ O_{11} / C_1)$ |
+| 13 | Delta P, collocate given node | $O_{11} / R_1 - O_{21} / R_2$ |
+| 13 | Delta P, node given collocate | $O_{11} / C_1 - O_{12} / C_2$ |
+
+(3 MI, 5 MI3, 6 LL, 9 logDice and 10 T-score are defined above.) Dice keeps $f_A$ and $f_B$ with
+both countings, as logDice does. With Sketch Engine counting, $O_{11}$ counts window positions, so
+$O_{11} / R_1$ is the number of co-occurrences per hit of the node rather than a probability: when
+$O_{11}$ exceeds $f_A$ or $f_B$, Log Ratio, MS and Delta P are undefined ("–"), like G². Use
+span-based counting to read MS and Delta P as probabilities.
+
+In the demo corpus, with span-based counting and **Min. co-frequency** 5, *freedom*'s first
+collocates by Log Ratio are *gift* (5.12), *transform*, *cause*, *spread* and *advance*. By Delta P
+(*collocate | node*), the first are *of*, *the* and *and*, whose probability rises most near
+*freedom* in absolute terms (0.029 for *of*), although they are not specific to it.
+
+### Reporting the settings (CPN)
+
+The settings of an analysis are given in the **collocation parameters notation** of
+[Brezina, McEnery & Wattam (2015)](references.md#brezina2015) (section 2.2, table 3), shown in the
+summary line, written at the top of the CSV and at the bottom of the network's SVG. For example
+
+`4a-MI2(3), L5-R5, C5-NC1; lemmas, within sentences, punctuation excluded`
+
+reads: statistic 4 (MI2) in its version *a*, cut-off 3 (**Min. value**); 5 positions on each side;
+**Min. frequency** of the collocate 5 (C) and **Min. co-frequency** 1 (NC); then the filters.
+*no cut-off* is written when **Min. value** is empty. Version *a* is the one whose expected
+frequency uses the node's frequency as $R_1$, which is Sketch Engine counting. Brezina et al.'s
+version *b* multiplies $R_1$ by the size of the window; span-based counting is neither, so its
+statistics carry no letter and the filters end with *span-based counting (Evert 2008)*. Freq has
+no version.
 
 ## Network
 
