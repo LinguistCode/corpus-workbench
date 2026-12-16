@@ -103,6 +103,7 @@ blockquote p { margin: 6px 0; }
   .cover-kicker { font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--tint); margin: 0; }
   .cover-title { font-size: 3.4rem; margin: 6mm 0 4mm; }
   .cover-sub { font-family: var(--font-head); font-size: 1.35rem; color: var(--on-surface-variant); margin: 0; max-width: 130mm; }
+  .cover-author { font-weight: 600; color: var(--on-surface); margin: 12mm 0 0; }
   .print-toc { break-before: page; }
   .print-toc-title { font-family: var(--font-head); font-size: 2rem; color: var(--primary); margin: 0 0 6mm; }
   .print-toc-part { font-weight: 700; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--on-surface-variant); margin: 5mm 0 1mm; }
