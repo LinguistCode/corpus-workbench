@@ -4,6 +4,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="agresti2013"></a>Agresti, Alan. 2013. *Categorical data analysis*, 3rd edn. Hoboken, NJ: Wiley.
 
+<a id="archer2002"></a>Archer, Dawn, Andrew Wilson & Paul Rayson. 2002. Introduction to the USAS category system. Benedict project report. Lancaster: UCREL, Lancaster University. https://ucrel.lancs.ac.uk/usas/usas_guide.pdf
+
 <a id="armitage1955"></a>Armitage, Peter. 1955. Tests for linear trends in proportions and frequencies. *Biometrics* 11(3). 375–386.
 
 <a id="artstein2008"></a>Artstein, Ron & Massimo Poesio. 2008. Inter-coder agreement for computational linguistics. *Computational Linguistics* 34(4). 555–596.
@@ -116,6 +118,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="mohammad2013"></a>Mohammad, Saif M. & Peter D. Turney. 2013. Crowdsourcing a word–emotion association lexicon. *Computational Intelligence* 29(3). 436–465.
 
+<a id="moore2026"></a>Moore, Andrew, Paul Rayson, Dawn Archer, Tim Czerniak, Dawn Knight, Daisy Monika Lal, Gearóid Ó Donnchadha, Mícheál J. Ó Meachair, Scott Piao, Elaine Uí Dhonnchadha, Johanna Vuorinen, Yan Yabo & Xiaobin Yang. 2026. Creating a hybrid rule and neural network based semantic tagger using silver standard data: The PyMUSAS framework for multilingual semantic annotation. In *Proceedings of the Fifteenth Language Resources and Evaluation Conference (LREC 2026)*, 11822–11833. Palma de Mallorca: European Language Resources Association. https://doi.org/10.63317/4ngkupgnrbgc
+
 <a id="padro2012"></a>Padró, Lluís & Evgeny Stanilovsky. 2012. FreeLing 3.0: Towards wider multilinguality. In *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC 2012)*, 2473–2479. Istanbul: European Language Resources Association.
 
 <a id="pearson1900"></a>Pearson, Karl. 1900. On the criterion that a given system of deviations from the probable in the case of a correlated system of variables is such that it can be reasonably supposed to have arisen from random sampling. *Philosophical Magazine*, 5th series, 50(302). 157–175.
@@ -126,7 +130,11 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="raftery1995"></a>Raftery, Adrian E. 1995. Bayesian model selection in social research. *Sociological Methodology* 25. 111–163.
 
+<a id="rayson2008"></a>Rayson, Paul. 2008. From key words to key semantic domains. *International Journal of Corpus Linguistics* 13(4). 519–549.
+
 <a id="rayson2000"></a>Rayson, Paul & Roger Garside. 2000. Comparing corpora using frequency profiling. In *Proceedings of the Workshop on Comparing Corpora, 38th Annual Meeting of the Association for Computational Linguistics*, 1–6. Hong Kong: Association for Computational Linguistics.
+
+<a id="rayson2004"></a>Rayson, Paul, Dawn Archer, Scott Piao & Tony McEnery. 2004. The UCREL semantic analysis system. In *Proceedings of the Beyond Named Entity Recognition: Semantic Labelling for NLP Tasks Workshop (LREC 2004)*, 7–12. Lisbon.
 
 <a id="ren2010"></a>Ren, S., H. Lai, W. Tong, M. Aminzadeh, X. Hou & S. Lai. 2010. Nonparametric bootstrapping for hierarchical data. *Journal of Applied Statistics* 37(9). 1487–1498.
 

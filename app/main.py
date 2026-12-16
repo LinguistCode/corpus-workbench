@@ -72,6 +72,7 @@ class Registry:
                          "loaded": cid in self.loaded, "model": meta.get("model"),
                          "language": meta.get("language"), "legacy": d == self.data_dir,
                          "inverted_index": all((idx / f"{a}.inv.npy").exists() for a in meta.get("attrs", [])),
+                         "semantic_tags": "sem" in meta.get("attrs", []),
                          "bytes": sum(f.stat().st_size for f in idx.iterdir() if f.is_file())})
         rows.sort(key=lambda r: r["name"].casefold())
         return rows
@@ -378,6 +379,17 @@ def info(corpus: str | None = None):
     return registry.get(corpus).info()
 
 
+@app.get("/api/semtags")
+def semtags(corpus: str | None = None):
+    """The meaning of each USAS semantic tag of the corpus (sem attribute), from UCREL's tagset."""
+    c = registry.get(corpus)
+    if "sem" not in c.attrs:
+        return {}
+    from annotation.usas import describe, tagset
+    table = tagset()
+    return {t: describe(t, table) for t in c.lexicon("sem")}
+
+
 @app.get("/api/schema")
 def get_schema(corpus: str | None = None):
     c = registry.get(corpus)
@@ -551,6 +563,33 @@ def wordlist_csv(r: WordlistReq):
     name = "wordlist.csv" if n == 1 else "ngrams.csv"
     return StreamingResponse(gen(), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/export")
+def export_corpus(corpus: str | None = None, subcorpus: str | None = None, format: str = "vert", struct: str = "doc"):
+    """The corpus or a subcorpus as a vertical file, or a zip of XML or text files (app/export.py)."""
+    from . import export
+    c = registry.get(corpus)
+    if format not in export.FORMATS:
+        raise ValueError(f"Unknown export format {format}: use one of {', '.join(export.FORMATS)}")
+    if struct not in ("doc", "text"):
+        raise ValueError("struct must be doc or text")
+    sid = subcorpus if subcorpus and subcorpus != "all" else None
+    sub = c._subc_entry(sid)["name"] if sid else ""   # unknown subcorpus: 400 before the download starts
+    base = export.slug(c.meta.get("name") or c.cid) + (f"-{export.slug(sub)}" if sub else "")
+    if format == "vert":
+        return StreamingResponse(export.iter_vertical(c, sid, struct), media_type="text/plain; charset=utf-8",
+                                 headers={"Content-Disposition": f'attachment; filename="{base}.vert"'})
+    tmp = export.zip_tempfile(c, sid, format)
+
+    def gen():
+        try:
+            while chunk := tmp.read(1 << 20):
+                yield chunk
+        finally:
+            tmp.close()
+    return StreamingResponse(gen(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{base}-{format}.zip"'})
 
 
 @app.post("/api/compare")

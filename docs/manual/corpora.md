@@ -2,7 +2,8 @@
 
 A corpus is a set of documents, each made of tokens annotated with a lemma, a fine-grained tag and
 a Universal part of speech, and divided into sentences. The application creates corpora on the
-**Corpora** page, in two ways: by annotating plain-text files, or by importing a corpus annotated
+**Corpora** page, in three ways: by annotating document files (plain text, Word, PowerPoint, Excel,
+PDF, HTML), by annotating web pages downloaded for the purpose, or by importing a corpus annotated
 by Sketch Engine.
 
 ![The Corpora page](../../app/static/manual/img/corpora.webp)
@@ -21,17 +22,36 @@ corpus has an inverted index). For each corpus:
   confirmation. This cannot be undone.
 - **Fast search › Add** builds the inverted index of a corpus that does not have one (see
   [below](#fast-search)).
+- **Semantic tags › Add** adds USAS semantic tags to an English or French corpus (see
+  [Semantic tags](#semantic-tags-usas)).
 
 ## Preparing your texts
 
-- **One plain-text file per document** (speech, chapter, letter, article…), with the extension
-  `.txt`, encoded in **UTF-8** (with or without a byte-order mark; invalid bytes are replaced by
-  �). The files can be in sub-folders.
-- **Line breaks.** Each non-empty line is a paragraph. A sentence never runs across two lines, so a
-  text whose lines are broken in mid-sentence (as in many PDF extractions) should be re-flowed
-  first: join the lines of each paragraph.
-- **What to remove.** Everything in the file is annotated and counted: headers, page numbers, notes,
-  speaker names. Remove what you do not want to analyse before building the corpus.
+- **One file per document** (speech, chapter, letter, article…). The files can be in sub-folders,
+  and in any of the formats below, mixed.
+- **Paragraphs.** A sentence never runs across two paragraphs: the annotation segments sentences
+  inside each paragraph.
+- **What to remove.** Everything that is read from a file is annotated and counted: headers, page
+  numbers, notes, speaker names. Remove what you do not want to analyse before building the
+  corpus.
+
+| Format | What is read | Paragraphs |
+|---|---|---|
+| `.txt` | the whole file, in **UTF-8** (with or without a byte-order mark; invalid bytes are replaced by �) | each non-empty line; a text whose lines are broken in mid-sentence should be re-flowed first |
+| `.docx` (Word) | the main text, tables included, in document order; text boxes after the paragraph they are anchored to | each paragraph, each cell paragraph of a table; a manual line break starts a new one |
+| `.pptx` (PowerPoint) | the text of the slides' shapes, slide by slide in the presentation's order | each text paragraph |
+| `.xlsx` (Excel) | every cell that holds text, sheet by sheet in the workbook's order, row by row (for example a column of survey answers); numbers, dates and numeric results of formulas are left out | each cell |
+| `.pdf` | the text layer of each page, in page order | a block of lines separated from the next by a vertical gap larger than the line spacing; the lines of a block are joined with a space |
+| `.html`, `.htm` | a saved web page, read as described in [From web pages](#from-web-pages) | each block element (`<p>`, `<li>`, `<h1>`…) |
+
+Left out of Word files: headers, footers, footnotes, endnotes, comments and deleted text (tracked
+changes; inserted text is kept). Left out of PowerPoint files: speaker notes. In a PDF, running
+headers and footers, page numbers and footnotes are part of the text layer and are kept; a scanned
+PDF without a text layer gives no text (there is no optical character recognition), and a word
+hyphenated at the end of a line stays in two parts (*infor- mation*). Check a PDF's text by copying
+it from a PDF reader: what you get is what is annotated. A file that cannot be read (damaged, or
+protected by a password) becomes an empty document, and the task's log names it. The older binary
+formats `.doc`, `.ppt` and `.xls` are not read: save them as `.docx`, `.pptx` or `.xlsx` first.
 - **File names** identify documents in the application (concordance lines, tables). A date in
   the file name can become metadata (see below).
 
@@ -56,8 +76,8 @@ followed by a month and a day, with `-`, `_`, `.` or nothing in between (`1862-0
 names** if your file names contain numbers that are not dates.
 
 **The metadata table** is a CSV file (comma-separated, UTF-8) with a header line and a column
-named `file`, which holds the file name (with or without `.txt`, or its path relative to the
-folder). Every other column becomes an attribute. A `date` column in the form YYYY, YYYY-MM or
+named `file`, which holds the file name (with or without its extension, or its path relative to
+the folder). Every other column becomes an attribute. A `date` column in the form YYYY, YYYY-MM or
 YYYY-MM-DD also sets `year`. Empty cells are ignored.
 
 ```
@@ -70,13 +90,13 @@ After the build, you can rename attributes, set their types (category, number, d
 declare how documents are nested (chapters in works, works in authors): see
 [Document metadata](metadata.md).
 
-## From text files
+## From files
 
-1. On the **Corpora** page, choose the tab **From text files**.
-2. **Folder of text files**: click **Browse…** and choose the folder (or type its path). The line
-   below shows how many `.txt` files were found, their total size, how many sub-folder levels
-   they are in and how many have a date or a year in their name. The corpus name is filled in
-   with the folder's name.
+1. On the **Corpora** page, choose the tab **From files**.
+2. **Folder of documents**: click **Browse…** and choose the folder (or type its path). The line
+   below shows how many documents were found, of which type, their total size, how many
+   sub-folder levels they are in and how many have a date or a year in their name. The corpus
+   name is filled in with the folder's name.
 3. **Names of the sub-folder levels** (optional): for example `author,work`.
 4. **Metadata table** (optional): **Browse…** to a CSV file. The line below shows its number of rows
    and its columns, or warns if there is no `file` column.
@@ -88,6 +108,44 @@ declare how documents are nested (chapters in works, works in authors): see
    see [below](#treetagger-and-unitok)).
 8. **Keep hyphenated words as one token**: ticked by default (see below).
 9. Click **Create the corpus**. The build runs as a task (see [Tasks](#tasks)).
+
+## From web pages
+
+1. Choose the tab **From web pages**.
+2. **Addresses of the pages**: one address per line (`https://` may be left out).
+3. **Also the pages they link to on the same site (depth 1)** (optional), and the **maximum number
+   of pages** in all (200 by default).
+4. **Corpus name**, **Language**, **Annotation** and **Keep hyphenated words as one token**, as for
+   files; then **Create the corpus**.
+
+The task first downloads the pages, then annotates them. Each page is one document, with the
+metadata `url` (its address after any redirection), `site` (the host name), `title` (the page's
+`<title>`, or else its first `<h1>`), `date` (the publication date, when the page declares one in a
+`<meta>` element such as `article:published_time`, or in a `<time datetime>` element; `year` is
+derived from it), `lang` (the `lang` attribute of `<html>`), `depth` (0 for a listed page, 1 for a
+linked one) and `fetched` (the time of the download, UTC). The pages' text and this table are kept
+in the corpus's folder (`index/sources/pages`), so that the corpus can be documented and built
+again as it was.
+
+**The text of a page.** Scripts, styles, forms, buttons, navigation menus (`<nav>`), headers
+(`<header>`), footers (`<footer>`), sidebars (`<aside>`) and hidden elements are left out. When the
+page marks its main content (`<main>`, or else `<article>`), only that content is kept: on most
+news sites and blogs, this removes menus, banners, related links and comments. Otherwise the text
+of the whole page body is kept, and boilerplate may remain. Each block element (paragraph, list
+item, heading, table cell) is a paragraph.
+
+**Which pages.** With depth 1, the links of each listed page (menus included) to pages of the same
+site (same scheme, host and port) are followed once each, in the order they appear in the page;
+links to other sites, to files that are not web pages (PDF, images…) and pages linked from linked
+pages (depth 2) are not. A page reached twice (the same address after redirection, or the same
+text) is kept once. The program identifies itself as `CorpusWorkbench` and follows the site's
+`robots.txt` for the linked pages (the listed pages are downloaded as a browser would download
+them), and waits one second between two requests to the same site.
+
+> [!NOTE]
+> Downloading pages for a corpus is subject to the sites' terms of use and to copyright law (in the
+> European Union, the text and data mining exceptions of Directive (EU) 2019/790, articles 3 and
+> 4). Keep the `url` and `fetched` metadata to document the corpus.
 
 ### spaCy annotation
 
@@ -147,13 +205,17 @@ Engine's.
 4. **Structure that is the document** (optional): by default each `<doc>` is a document. With
    `chapter`, each `<chapter>` becomes a document, and inherits the attributes of the structures
    around it (see [Document metadata](metadata.md)).
-5. **Metadata table** and **Read dates in file names**: as for text files, matched against the
+5. **Metadata table** and **Read dates in file names**: as for files, matched against the
    documents' `filename` (or `id`).
 6. **Corpus name**, then **Create the corpus**.
 
 **What is copied, what is derived.** `word`, `tag` and `lemma` are copied (the lemma is the
 *lempos* column without its final `-x` suffix: `nation-n` → *nation*). `lc` is the lower-cased
-form. `pos` is derived from the tag with the same tables as the TreeTagger pipeline. `<s>`
+form. `pos` is derived from the tag with the same tables as the TreeTagger pipeline, unless a fourth
+column holds Universal POS tags only, as in Corpus Workbench's own vertical export
+([Exporting](exporting.md#the-corpus)): it is then copied. XML entities (`&amp;`, `&lt;`…) are
+decoded when the file contains them and no bare `&`, `<` or `>` (Sketch Engine's exports are not
+escaped). `<s>`
 structures are sentences; `<g/>` (glue) means no space between two tokens. When Sketch Engine put
 each file of an uploaded archive in an `<archive_file>` inside `<doc>`, each `<archive_file>` is a
 document.
@@ -181,7 +243,7 @@ again. The result is a **new corpus**; the corpus you started from is not change
 3. **Language**: that of the corpus, by default.
 4. **New annotation**: by default the pipeline the corpus does not have yet. unitok + TreeTagger
    is available once you have added them (see [below](#treetagger-and-unitok)); for spaCy, the
-   option **Keep hyphenated words as one token** is the same as for text files.
+   option **Keep hyphenated words as one token** is the same as for files.
 5. Click **Re-annotate**. The task (see [Tasks](#tasks)) ends with the number of tokens and of
    sentences before and after, and in [Corpus info](metadata.md) the new corpus says which corpus
    it was made from (*Re-annotated from*).
@@ -219,6 +281,100 @@ statistic computed on the corpus. **Compare two annotations** (see
   an opening bracket, before *'s* or *n't*; in French, a space before *; : ! ?* and inside
   *« »*, none after *l'* or *qu'*), and the form warns that it is only an approximation of the
   original.
+
+## Semantic tags (USAS)
+
+The UCREL Semantic Analysis System (USAS; [Rayson et al. 2004](references.md#rayson2004)) assigns
+each word a semantic field. Its tagset has 21 major discourse fields expanding into 232 category
+labels ([Archer, Wilson & Rayson 2002](references.md#archer2002)): *E5-* Fear/shock,
+*A5.1+* Evaluation: Good, *Z2* Geographical names, and so on. The application adds these tags with
+PyMUSAS ([Moore et al. 2026](references.md#moore2026)) and its rule-based models for English and
+French, as a sixth token attribute, `sem`. To add them:
+
+- to a new corpus: tick **Add semantic tags** before **Create the corpus** (files, web pages or
+  Sketch Engine import);
+- to an existing corpus: **Semantic tags › Add** in the list of corpora. The corpus is not
+  rebuilt: only `sem` is added to its index.
+
+The corpus's language must be English or French. Tagging reads the word form, the lemma and the
+Universal POS of each token, so it works with any annotation (spaCy, unitok + TreeTagger, Sketch
+Engine). It runs at roughly 20,000 tokens per second with 4 worker processes (spaCy's setting is
+used), i.e. about 8 minutes for 10 million tokens.
+
+**How a token is tagged.** The tagger looks each token up in the model's lexicon. The English model
+looks up the lemma, then the form, in single-word entries labelled with a Universal POS, and also
+has a lexicon of multi-word expressions (*in front of*, *fear nothing*); the French model has a
+single-word lexicon only. When several entries match, the longest expression wins, then an entry
+with the token's POS over one without, then the lemma over the form. All the tokens of a
+multi-word expression receive the expression's tag. Expressions never cross a sentence boundary.
+
+**Departures from PyMUSAS.** Three changes, recorded in the corpus's `meta.json`
+(`semantic_tags.adjustments`), correct errors found in the demonstration corpus:
+
+1. *Deterministic choice* (both languages). When two matches have the same rank, PyMUSAS takes
+   whichever comes first in a Python set, whose order changes from one run to the next: *Middle
+   East* was `Z2` (template *Middle\_\* East\_\**) or `Z1mf` (template *\*\_PROPN \*\_PROPN*, any two
+   proper nouns) depending on the run. The template that gives more words literally now wins, so
+   the same corpus always gets the same tags.
+2. *POS backoff* (English). spaCy follows Universal Dependencies, where *be*, *have* and *do* are
+   `AUX`, possessive and relative words (*our*, *what*, relative *that*) are `PRON`, and *more*,
+   *many*, *few* are often `ADJ`; the lexicon lists these words as `VERB`, `DET` and `DET`. With no
+   entry for its own POS, PyMUSAS falls back on entries without POS, which may come from any part
+   of speech: relative *that* became `A13.3` (Degree: Boosters, from *that* the adverb) and
+   auxiliary *do* `S1.1.3+` (Participating, from *do* the noun, a party). A token without an entry
+   for its POS now first takes the entry of the corresponding category (`AUX`→`VERB`,
+   `PRON`→`DET`, `DET`→`PRON`, `ADP`→`SCONJ`, `SCONJ`→`ADP`/`ADV`, `CCONJ`→`SCONJ`/`ADV`,
+   `ADJ`→`DET`): relative *that* is `Z5` (grammatical bin), as with CLAWS-based USAS, *do* `A1.1.1`,
+   *more jobs* `N5++`.
+3. *One template left out* (English). *\*\_VERB \*\_PRON* (any verb followed by any pronoun) is
+   tagged `A5.4+` (Evaluation: Authentic) in the lexicon: it gave that tag to *let me*,
+   *tell you*, *protect our*, *fear nothing*… 7,162 tokens (3.2%) of the demonstration corpus. It is
+   not used.
+
+Together they change 9,867 tags (4.4%) of the demonstration corpus.
+
+**What `sem` holds.** A lexicon entry lists the token's possible tags, most likely first; `sem` holds
+the first one only, without disambiguation in context (the other tags are discarded). Its values:
+
+| Value | Meaning |
+|---|---|
+| a USAS tag | `E5-`, `A5.1+`, `S2.1f`… |
+| a portmanteau tag | `W3/M4`: the word belongs to both categories (Geographical terms / Sailing, swimming) |
+| `+`, `-` | the positive or negative pole of a scale: `A5.1+` Good, `A5.1-` Bad; doubled and tripled for comparatives and superlatives (`A5.1+++` *best*) |
+| suffixes `m`, `f`, `n` | male, female, neuter (`Z1mf` personal name, male or female) |
+| suffixes `c`, `i`, `%`, `@` | potential antecedent of conceptual anaphor; semantic idiom; rarity markers 1 and 2 |
+| `Z99` | not in the lexicon (unmatched) |
+| `PUNCT`, `NUM` | punctuation; a number not in the lexicon |
+
+Tables and tooltips show the meaning of each tag (from UCREL's list of
+[subcategories](https://ucrel.lancs.ac.uk/usas/semtags_subcategories.txt)). A few tags of the
+English multi-word lexicon are not in that list (`Df`): they are shown as *not in the USAS tagset*.
+
+**Using the tags.** `sem` works everywhere an attribute is accepted:
+
+- in CQL: `[sem="E5-"]` (fear, shock), `[sem="A5\.1\+.*"]` (good, with any intensity or suffix),
+  `[sem="E5.*" & pos="ADJ"]`;
+- as the Show attribute of the concordance (**View › Show › word + semantic tag**), in sorting and frequency
+  breakdowns, word lists and collocations (collocates by semantic tag);
+- in [Keywords](keywords.md#key-semantic-domains), where **Items › semantic tags** gives key
+  semantic domains ([Rayson 2008](references.md#rayson2008)).
+
+**Corpus info** gives the tagger, the model and the share of unmatched tokens (`Z99`): about 1% on
+the demonstration corpus.
+
+> [!WARNING]
+> The tags are assigned without word sense disambiguation: *war* is always `G3` (Warfare), never
+> `S7.3` (Competition), and *come* always `M1` (Moving, coming and going). Precision is therefore
+> lower for polysemous words. Words with no entry for their part of speech, even after the
+> backoff above, take an entry without POS, which may belong to another sense. Some multi-word
+> matches are spurious (*front of the house* is read as one expression
+> in *in front of the house*). Check the concordance of a tag before interpreting its frequency.
+
+> [!NOTE]
+> The models (pymusas-models 0.3.3, by the UCREL Research Centre, Lancaster University) are
+> distributed under the Creative Commons licence
+> [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use, with
+> attribution. PyMUSAS itself is under the Apache 2.0 licence.
 
 ## Tasks
 

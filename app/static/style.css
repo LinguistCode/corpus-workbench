@@ -245,6 +245,7 @@ td.empty { text-align: center; color: var(--on-surface-variant); padding: 30px; 
 .twocol > div > .card + .card { margin-top: 12px; }
 label.block { display: block; margin-bottom: 14px; font-weight: 600; font-size: .9em; }
 label.block input { width: 100%; margin-top: 4px; font-weight: 400; }
+label.block textarea { width: 100%; margin-top: 4px; font-weight: 400; display: block; resize: vertical; font-family: var(--font-mono); font-size: .95em; }
 .field { margin-bottom: 14px; }
 .field .name { font-weight: 700; font-size: .78em; text-transform: uppercase; letter-spacing: .08em; color: var(--on-surface-variant); margin-bottom: 6px; }
 .vchips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 170px; overflow: auto; }
@@ -303,6 +304,9 @@ table.sc-doc-table tr.sc-excl td { cursor: default; color: var(--on-surface-vari
 .info-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .info-stats .stat { min-width: 0; }
 .info-about { margin-bottom: 16px; }
+.info-export { margin-bottom: 16px; }
+.info-export h2 { margin-top: 0; }
+a.btn { text-decoration: none; }
 .info-about .meta-grid { background: none; padding: 0; margin: 0 0 4px; max-width: 640px; font-size: .92em; gap: 4px 18px; }
 .info-corpora { margin-bottom: 16px; }
 .info-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; align-items: start; }
@@ -515,7 +519,8 @@ tr.excl td:first-child { text-decoration: none; }
 #page-corpora > .table-card { margin-bottom: 18px; }
 .mg-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 15.5em; }
 #mg-table td:not(.num) { white-space: normal; }       /* long names wrap: the actions stay in view */
-#mg-table td:first-child { min-width: 12em; }
+#mg-table td:first-child { min-width: 10em; }
+#mg-table th, #mg-table td { padding-left: 8px; padding-right: 8px; }   /* ten columns fit a 1280-px window */
 #mg-table .btn, .mg-nowrap { white-space: nowrap; }
 .mg-actions:has(.mg-rename), .mg-actions:has(.mg-confirm) { max-width: none; }   /* renaming, confirming */
 .mg-actions .mg-rename { width: 18em; }

@@ -220,7 +220,7 @@ def test_validation_errors(env):
     assert r.status_code == 400 and "Folder not found" in r.json()["detail"]
     (tmp / "empty").mkdir()
     r = c.post("/api/manage/build", json={"source": "text", "input": str(tmp / "empty"), "name": "x"}, headers=H)
-    assert r.status_code == 400 and "No .txt files" in r.json()["detail"]
+    assert r.status_code == 400 and "No documents" in r.json()["detail"]
     root = text_folder(tmp, {"a.txt": "Hello."})
     r = c.post("/api/manage/build", json={"source": "text", "input": str(root), "name": "x",
                                           "annotation": "treetagger"}, headers=H)

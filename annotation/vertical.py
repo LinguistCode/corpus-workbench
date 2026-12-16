@@ -5,10 +5,14 @@ Format handled
   token lines   tab-separated columns; by default word, tag, lemma, as in Sketch Engine's
                 documentation. A lemma column holding lempos values (lemma + "-" + one lower-case
                 letter, e.g. "nation-n", "the-x") is detected and the suffix removed.
+                A 4th column of Universal POS tags (as in Corpus Workbench's own export) is
+                detected and copied as `pos`; otherwise `pos` is derived from the tags.
+                XML entities (&amp; &lt; ...) are decoded when the file has them and no bare & < >.
   <g/>          "glue": no space between the tokens on either side.
   <s> </s>      sentence. Outside <s>, a sentence ends after a sentence-final tag (SENT, Fp, Fit, Fat).
   <p> </p>      paragraph (also <head>): the last token before the boundary ends a line.
-  <doc ...>     document; its attributes become document metadata. A document structure nested in
+  <doc ...>     document; its attributes become document metadata, and its filename, file or id
+                attribute (the first present) its file name. A document structure nested in
                 another (Sketch Engine's <archive_file> for each file of an uploaded .zip) is the
                 document, and the outer one's attributes are kept with a prefix (doc.filename).
   --doc-struct  another structure as the document, e.g. `chapter` for <doc author=".." title="..">
@@ -39,7 +43,11 @@ PARA_STRUCTS = {"p", "head"}
 SENT_FINAL_TAGS = {"SENT", "Fp", "Fit", "Fat"}
 SENT_CLOSERS = {'"', "'", "''", ")", "]", "”", "’", "»", ".", "!", "?", "…"}
 ELLIPSIS_DOTS = {".", "…", "..."}
-COLUMN_NAMES = {"word", "tag", "lemma", "lempos", "_"}
+COLUMN_NAMES = {"word", "tag", "lemma", "lempos", "pos", "_"}
+UPOS = {"ADJ", "ADP", "ADV", "AUX", "CCONJ", "DET", "INTJ", "NOUN", "NUM", "PART", "PRON", "PROPN", "PUNCT",
+        "SCONJ", "SYM", "VERB", "X"}
+ENTITY_RE = re.compile(r"&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);")
+RAW_RE = re.compile(r"[<>]|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);)")
 
 
 @dataclass
@@ -48,6 +56,7 @@ class _Doc:
     words: list = field(default_factory=list)
     tags: list = field(default_factory=list)
     lemmas: list = field(default_factory=list)
+    pos: list = field(default_factory=list)
     spaces: list = field(default_factory=list)
     breaks: list = field(default_factory=list)   # True: a sentence starts at this token
 
@@ -77,7 +86,7 @@ def iter_lines(paths):
 
 def sniff(paths, n_lines=200_000):
     """Number of columns, whether the third column is lempos, and the tagset, from the first lines."""
-    ncols, tags, third, lempos_like = {}, {}, 0, 0
+    ncols, tags, third, lempos_like, fourth, upos_like, ent, raw = {}, {}, 0, 0, 0, 0, 0, 0
     for i, (_, line) in enumerate(iter_lines(paths)):
         if i >= n_lines:
             break
@@ -90,9 +99,19 @@ def sniff(paths, n_lines=200_000):
         if len(parts) >= 3:
             third += 1
             lempos_like += bool(LEMPOS_RE.match(parts[2]))
+        if len(parts) >= 4:
+            fourth += 1
+            upos_like += parts[3] in UPOS
+        for x in parts[:3]:
+            ent += bool(ENTITY_RE.search(x))
+            raw += bool(RAW_RE.search(x))
     n = max(ncols, key=ncols.get) if ncols else 0
     return {"ncols": n, "lempos": third > 0 and lempos_like / third >= 0.95, "tagset": detect_tagset(tags),
-            "tags": tags}
+            "tags": tags,
+            # a 4th column of Universal POS: the export of Corpus Workbench (word, tag, lemma, pos ...)
+            "pos": fourth > 0 and upos_like == fourth,
+            # XML entities and no bare & < >: the file is escaped (Corpus Workbench, cwb-encode -x input)
+            "escaped": ent > 0 and raw == 0}
 
 
 def parse_columns(spec: str | None, sniffed: dict) -> list[str]:
@@ -100,10 +119,12 @@ def parse_columns(spec: str | None, sniffed: dict) -> list[str]:
         cols = [c.strip() for c in spec.split(",")]
         bad = [c for c in cols if c not in COLUMN_NAMES]
         if bad or "word" not in cols:
-            sys.exit(f"--columns: unknown name(s) {bad}; use word, tag, lemma, lempos or _ (ignore), "
+            sys.exit(f"--columns: unknown name(s) {bad}; use word, tag, lemma, lempos, pos or _ (ignore), "
                      "and include word")
         return cols
     n = sniffed["ncols"]
+    if n >= 4 and sniffed.get("pos"):
+        return ["word", "tag", "lempos" if sniffed["lempos"] else "lemma", "pos"] + ["_"] * (n - 4)
     if n >= 3:
         return ["word", "tag", "lempos" if sniffed["lempos"] else "lemma"] + ["_"] * (n - 3)
     if n == 2:
@@ -128,6 +149,7 @@ class VerticalReader:
         self.i_tag = idx.get("tag")
         self.i_lemma = idx.get("lemma", idx.get("lempos"))
         self.lempos = "lempos" in idx
+        self.i_pos = idx.get("pos")
 
     # ------------------------------------------------------------------ building
     def build(self, paths, builder: IndexBuilder | None = None) -> IndexBuilder:
@@ -155,7 +177,7 @@ class VerticalReader:
                 for name, attrs, _ in stack[:-1]:
                     meta.update({f"{name}.{k}": v for k, v in attrs.items()})
             meta.update(inner_attrs)
-            meta["file"] = inner_attrs.get("filename") or inner_attrs.get("id") or \
+            meta["file"] = inner_attrs.get("filename") or inner_attrs.get("file") or inner_attrs.get("id") or \
                 f"{Path(cur_file).name}#{len(b.docs_meta) + 1}"
             return meta
 
@@ -223,6 +245,8 @@ class VerticalReader:
                 continue
             tag = parts[self.i_tag] if self.i_tag is not None else ""
             lemma = parts[self.i_lemma] if self.i_lemma is not None else word
+            if self.unescape:
+                tag, lemma = html.unescape(tag), html.unescape(lemma)
             if self.lempos:
                 lm = LEMPOS_RE.match(lemma)
                 if lm:
@@ -241,6 +265,8 @@ class VerticalReader:
             d.words.append(word)
             d.tags.append(tag)
             d.lemmas.append(lemma or word)
+            if self.i_pos is not None:
+                d.pos.append(parts[self.i_pos])
             d.spaces.append(WS_SPACE)
             d.breaks.append(new_sent and not stay)
             after_final = (not in_s) and (tag in SENT_FINAL_TAGS or stay)
@@ -260,7 +286,10 @@ class VerticalReader:
                 continue
             tags = d.tags[a:z]
             lemmas = d.lemmas[a:z]
-            upos = to_upos(self.tagset, tags, lemmas) if self.tagset else ["X"] * (z - a)
+            if self.i_pos is not None:          # a pos column: copied
+                upos = d.pos[a:z]
+            else:
+                upos = to_upos(self.tagset, tags, lemmas) if self.tagset else ["X"] * (z - a)
             b.add_sentence(d.words[a:z], lemmas, tags, upos, d.spaces[a:z])
         b.end_doc(enrich(d.meta, self.folder_attr, self.csv_meta, self.filename_dates))
 

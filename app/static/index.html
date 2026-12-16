@@ -84,7 +84,7 @@
       <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by period of a date or number (<span class="ex-time">year</span>): trend, peaks and troughs, and how the collocates shift.</span></a>
       <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata or by ticking documents.</span></a>
       <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, documents per attribute, and the metadata settings.</span></a>
-      <a class="tile" href="#corpora"><i data-icon="db"></i><b>Corpora</b><span>Create a corpus from text files or a Sketch Engine export, rename or delete corpora, settings.</span></a>
+      <a class="tile" href="#corpora"><i data-icon="db"></i><b>Corpora</b><span>Create a corpus from documents, web pages or a Sketch Engine export, rename or delete corpora, settings.</span></a>
       <a class="tile" href="#help"><i data-icon="help"></i><b>Help</b><span>The user manual: every tool, its options and its statistics.</span></a>
     </div>
     <h2 class="section-title">Recent searches</h2>
@@ -216,7 +216,7 @@
           <div class="menu wide" id="menu-view" hidden>
             <div class="menu-form">
               <div class="seg" id="view-mode"><button type="button" data-v="kwic" class="on">KWIC</button><button type="button" data-v="sentence">Sentence</button></div>
-              <label>Show <select id="show-attr"><option value="word">word</option><option value="word/lemma">word + lemma</option><option value="word/tag">word + tag</option><option value="word/pos">word + POS</option></select></label>
+              <label>Show <select id="show-attr"><option value="word">word</option><option value="word/lemma">word + lemma</option><option value="word/tag">word + tag</option><option value="word/pos">word + POS</option><option value="word/sem" data-sem>word + semantic tag</option></select></label>
               <label>Context <input id="ctx" type="number" min="1" max="60" value="10"> tokens</label>
               <label>Lines per page <select id="page-size"><option>20</option><option selected>50</option><option>100</option><option>250</option></select></label>
             </div>
@@ -803,7 +803,7 @@
     <p class="hint mg-misplaced-msg" id="mg-misplaced-msg" role="status"></p>
     <div id="mg-first" class="card pad mg-first" hidden>
       <h2>Welcome</h2>
-      <p>There is no corpus yet. Create one below from a folder of text files, or import a corpus exported from Sketch Engine.</p>
+      <p>There is no corpus yet. Create one below from a folder of documents or from web pages, or import a corpus exported from Sketch Engine.</p>
     </div>
     <div class="card table-card"><table class="data" id="mg-table"></table></div>
     <p class="hint" id="mg-off" hidden>Corpora are created on this server with <code>build_corpus.py</code> or <code>import_vertical.py</code> (see README). To create them from this page, start the server with <code>CORPUS_JOBS=1</code>.</p>
@@ -838,18 +838,26 @@
       <div class="twocol mg-cols">
         <div class="card mg-new">
           <div class="tabs-inline" role="tablist">
-            <button type="button" class="on" data-mgtab="text" role="tab">From text files</button>
+            <button type="button" class="on" data-mgtab="text" role="tab">From files</button>
+            <button type="button" data-mgtab="web" role="tab">From web pages</button>
             <button type="button" data-mgtab="vertical" role="tab">From Sketch Engine</button>
           </div>
           <form id="mg-form" class="pad mg-form" autocomplete="off">
             <div data-src="text">
-              <p class="hint mg-lead">One <code>.txt</code> file per document (UTF-8), in a folder and its sub-folders.</p>
-              <label class="block">Folder of text files
+              <p class="hint mg-lead">One file per document, in a folder and its sub-folders: <code>.txt</code> (UTF-8), <code>.docx</code>, <code>.pptx</code>, <code>.xlsx</code>, <code>.pdf</code> (with a text layer) or <code>.html</code>.</p>
+              <label class="block">Folder of documents
                 <span class="path-row"><input id="mg-in-text" placeholder="e.g. C:\Users\me\Documents\my-corpus" spellcheck="false">
                 <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-in-text">Browse…</button></span></label>
               <p class="hint mg-inspect" id="mg-inspect-text"></p>
               <label class="block">Names of the sub-folder levels <span class="opt">optional</span>
                 <input id="mg-folder-attr" placeholder="e.g. author,work for author\work\chapter.txt" spellcheck="false"></label>
+            </div>
+            <div data-src="web" hidden>
+              <p class="hint mg-lead">Each page is a document: its text, without menus, scripts, headers and footers. The pages are downloaded when the corpus is built, and kept with it.</p>
+              <label class="block">Addresses of the pages, one per line
+                <textarea id="mg-in-web" rows="4" placeholder="https://www.example.org/news/article-1" spellcheck="false"></textarea></label>
+              <label class="check"><input type="checkbox" id="mg-web-depth"> Also the pages they link to on the same site (depth 1), where the site's robots.txt allows it</label>
+              <label class="block" id="mg-web-max-l" hidden>Maximum number of pages <input type="number" id="mg-web-max" min="1" max="5000" value="200"></label>
             </div>
             <div data-src="vertical" hidden>
               <p class="hint mg-lead">In Sketch Engine: <i>Manage corpus › Download › vertical</i>. Tokens, tags and lemmas are kept exactly as in the file.</p>
@@ -862,12 +870,12 @@
               <label class="block">Structure that is the document <span class="opt">optional</span>
                 <input id="mg-doc-struct" placeholder="doc" spellcheck="false"></label>
             </div>
-            <label class="block">Metadata table (CSV) <span class="opt">optional</span>
+            <label class="block" data-src="text vertical">Metadata table (CSV) <span class="opt">optional</span>
               <span class="path-row"><input id="mg-meta" placeholder="a CSV file with a file column" spellcheck="false">
               <button type="button" class="btn small browse" data-browse="csv" data-target="#mg-meta">Browse…</button></span></label>
-            <p class="hint mg-inspect" id="mg-inspect-meta"></p>
+            <p class="hint mg-inspect" id="mg-inspect-meta" data-src="text vertical"></p>
             <label class="block">Corpus name <input id="mg-name" placeholder="e.g. Nineteenth-century novels"></label>
-            <div data-src="text">
+            <div data-src="text web">
               <fieldset class="mg-fs"><legend>Language</legend>
                 <label><input type="radio" name="mg-lang" value="en" checked> English</label>
                 <label><input type="radio" name="mg-lang" value="fr"> French</label>
@@ -878,7 +886,8 @@
               </fieldset>
               <label class="check"><input type="checkbox" id="mg-hyphens" checked> Keep hyphenated words as one token (<i>God-fearing</i>), as Sketch Engine does</label>
             </div>
-            <label class="check"><input type="checkbox" id="mg-dates" checked> Read dates and years in file names (<code>1862-04-03_preface.txt</code>, <code>Balzac_1835.txt</code>)</label>
+            <label class="check"><input type="checkbox" id="mg-sem"> Add semantic tags (USAS, with PyMUSAS: English and French), as the attribute <code>sem</code></label>
+            <label class="check" data-src="text vertical"><input type="checkbox" id="mg-dates" checked> Read dates and years in file names (<code>1862-04-03_preface.txt</code>, <code>Balzac_1835.txt</code>)</label>
             <div class="row"><button type="submit" class="btn primary" id="mg-go">Create the corpus</button></div>
             <p class="hint">Folder levels, dates in file names and the columns of the metadata table become document attributes; you can rename them and set their types afterwards in <a href="#info">Corpus info</a>. A new name creates a new corpus; an existing name asks before replacing it (its subcorpora are kept).</p>
           </form>

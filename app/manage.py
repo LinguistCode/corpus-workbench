@@ -145,6 +145,8 @@ def installed_models() -> dict:
     out = {"spacy": importlib.util.find_spec("spacy") is not None}
     for lang, model in SPACY_MODELS.items():
         out[lang] = out["spacy"] and importlib.util.find_spec(model) is not None
+    from annotation.usas import model_status
+    out["usas"] = {lang: ok for lang, (ok, _) in model_status().items()}
     return out
 
 
@@ -152,6 +154,7 @@ def installed_models() -> dict:
 PROGRESS_RES = [
     re.compile(r"^\s*(\d+)/(\d+) docs\b"),       # build_corpus.py
     re.compile(r"^PROGRESS (\d+)/(\d+)"),          # generic
+    re.compile(r"^\s*([\d,]+)/([\d,]+) tokens\b"),  # annotation/usas.py
 ]
 
 
@@ -356,8 +359,8 @@ class JobManager:
         job.n_lines += 1
         for rx in PROGRESS_RES:
             m = rx.match(line)
-            if m and int(m.group(2)):
-                job.progress = min(1.0, int(m.group(1)) / int(m.group(2)))
+            if m and int(m.group(2).replace(",", "")):
+                job.progress = min(1.0, int(m.group(1).replace(",", "")) / int(m.group(2).replace(",", "")))
                 return
         s = line.strip()
         if s and not line.startswith(" ") and not s.startswith(("warning", "$")):
@@ -529,11 +532,17 @@ def inspect_text_folder(path: Path) -> dict:
     from build_corpus import filename_date
     if not path.is_dir():
         raise ValueError(f"Folder not found: {path}")
-    files = sorted(p for p in path.rglob("*.txt") if p.is_file())
+    from annotation.documents import document_files
+    files = document_files(path)
     depth = max((len(p.relative_to(path).parts) - 1 for p in files), default=0)
     dated = sum(1 for p in files if any(filename_date(p.stem)))
     size = sum(p.stat().st_size for p in files)
-    return {"files": len(files), "depth": depth, "dated": dated, "bytes": size,
+    types: dict[str, int] = {}
+    for p in files:
+        ext = p.suffix.lower().lstrip(".")
+        ext = "html" if ext == "htm" else ext
+        types[ext] = types.get(ext, 0) + 1
+    return {"files": len(files), "depth": depth, "dated": dated, "bytes": size, "types": types,
             "examples": [str(p.relative_to(path)) for p in files[:3]]}
 
 
@@ -552,7 +561,7 @@ def inspect_vertical(path: Path) -> dict:
     top = sorted(sn["tags"], key=sn["tags"].get, reverse=True)[:12]
     return {"files": len(paths), "bytes": sum(p.stat().st_size for p in paths),
             "columns": parse_columns(None, sn), "tagset": sn["tagset"], "language": language_of(sn["tagset"]),
-            "top_tags": top}
+            "top_tags": top, "escaped": sn["escaped"]}
 
 
 def inspect_csv(path: Path) -> dict:
@@ -571,8 +580,8 @@ Annotation = Literal["spacy", "treetagger"]
 
 
 class BuildReq(BaseModel):
-    source: Literal["text", "vertical"]
-    input: str
+    source: Literal["text", "vertical", "web"]
+    input: str = ""                        # web: the addresses, one per line
     name: str = Field(min_length=1, max_length=200)
     replace: str | None = None             # id of an existing corpus to replace
     metadata: str | None = None
@@ -582,6 +591,10 @@ class BuildReq(BaseModel):
     annotation: Annotation = "spacy"
     language: Literal["en", "fr"] = "en"
     split_hyphens: bool = False
+    semantic_tags: bool = False            # USAS tags (sem) after the build
+    # web only
+    depth: int = Field(0, ge=0, le=1)
+    max_pages: int = Field(200, ge=1, le=5000)
     # vertical only
     doc_struct: str | None = None
     inverted_index: bool = True
@@ -764,15 +777,34 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         if cid in (jobs.busy_corpora()):
             raise HTTPException(409, f"A job for corpus '{cid}' is already queued or running")
         partial = data_dir / "corpora" / cid / PARTIAL
-        if r.source == "text":
-            info = inspect_text_folder(inp)
-            if not info["files"]:
-                raise ValueError(f"No .txt files in {inp} or its sub-folders")
-            cmd = [*python_cmd(), str(ROOT / "build_corpus.py"), "--input", str(inp),
-                   "--output", str(partial), "--name", name, "--folder-attr", r.folder_attr.strip() or "folder"]
+        urls = []
+        if r.source == "web":
+            from annotation.web import normalise_url
+            lines = [x.strip() for x in r.input.splitlines() if x.strip()]
+            bad = [x for x in lines if not normalise_url(x)]
+            if bad:
+                raise ValueError(f"Not a web address: {bad[0]}")
+            urls = list(dict.fromkeys(normalise_url(x) for x in lines))
+            if not urls:
+                raise ValueError("Give the addresses of the web pages, one per line")
+            if r.metadata and r.metadata.strip():
+                raise ValueError("A metadata table cannot be used with web pages: their metadata come from the web")
+        if r.source in ("text", "web"):
+            if r.source == "text":
+                info = inspect_text_folder(inp)
+                if not info["files"]:
+                    raise ValueError(f"No documents (.txt, .docx, .pptx, .xlsx, .pdf, .html) in {inp} or its sub-folders")
             opts, how = pipeline_check(r.annotation, r.language, r.split_hyphens)
-            cmd += opts
-            title = f"Build “{name}” from {info['files']:,} text files ({how})"
+            cmd = [*python_cmd(), str(ROOT / "build_corpus.py")]
+            if r.source == "text":
+                cmd += ["--input", str(inp), "--folder-attr", r.folder_attr.strip() or "folder"]
+                title = f"Build “{name}” from {info['files']:,} files ({how})"
+            else:
+                cmd += ["--urls", str(partial / "sources" / "urls.txt"), "--depth", str(r.depth),
+                        "--max-pages", str(r.max_pages)]
+                title = (f"Build “{name}” from {len(urls):,} web page{'s' if len(urls) > 1 else ''}"
+                         + (" and the pages they link to" if r.depth else "") + f" ({how})")
+            cmd += ["--output", str(partial), "--name", name, *opts]
         else:
             if not vertical_paths(inp):
                 raise ValueError(f"No vertical file found at {inp}")
@@ -793,9 +825,21 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
             cmd.append("--no-filename-dates")
         if not r.inverted_index:
             cmd.append("--no-inverted-index")
+        if r.semantic_tags:
+            from annotation.usas import model_status
+            st = model_status()
+            lang = r.language if r.source != "vertical" else None
+            if lang is not None and not st[lang][0]:
+                raise ValueError(f"Cannot add semantic tags: {st[lang][1]}")
+            cmd.append("--semantic-tags")
+            if "--n-process" not in cmd:
+                cmd += ["--n-process", str(settings.load()["n_process"] or auto_processes())]
         if partial.exists():
             shutil.rmtree(partial)
-        job = jobs.submit("build" if r.source == "text" else "import", title, cmd, corpus=cid, partial=partial)
+        if urls:
+            (partial / "sources").mkdir(parents=True)
+            (partial / "sources" / "urls.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
+        job = jobs.submit("import" if r.source == "vertical" else "build", title, cmd, corpus=cid, partial=partial)
         return job.summary()
 
     @router.get("/api/manage/reannotate")
@@ -865,6 +909,26 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
         d = corpus_dir(r.corpus)
         job = jobs.submit("invindex", f"Inverted index for “{_name(d, r.corpus)}”",
                           [*python_cmd(), "-m", "app.invindex", str(d)], corpus=r.corpus)
+        return job.summary()
+
+    @router.post("/api/manage/semtags")
+    def semtags(r: CorpusJobReq, request: Request):
+        """Add USAS semantic tags (the sem attribute) to a corpus (annotation/usas.py)."""
+        guard(request)
+        d = corpus_dir(r.corpus)
+        meta = json.loads((d / "index" / "meta.json").read_text(encoding="utf-8"))
+        from annotation.usas import MODELS, model_status
+        lang = meta.get("language")
+        if lang not in MODELS:
+            raise ValueError("Semantic tags exist for English and French corpora only"
+                             + ("" if lang else ": this corpus's language is not known"))
+        ok, msg = model_status()[lang]
+        if not ok:
+            raise ValueError(f"Cannot add semantic tags: {msg}")
+        n = settings.load()["n_process"] or auto_processes()
+        job = jobs.submit("semtags", f"Semantic tags (USAS) for “{_name(d, r.corpus)}”",
+                          [*python_cmd(), "-m", "annotation.usas", str(d / "index"), "--n-process", str(n)],
+                          corpus=r.corpus)
         return job.summary()
 
     @router.post("/api/manage/compare")

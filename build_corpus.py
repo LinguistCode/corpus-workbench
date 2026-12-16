@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """
-Build a searchable corpus index from plain-text files.
+Build a searchable corpus index from document files or web pages.
 
-Each .txt file is one document. Metadata comes from three sources, merged in
-this order (later wins):
+Each file is one document: .txt (UTF-8), .docx, .pptx, .xlsx, .pdf, .html or .htm (see
+annotation/documents.py for what is read in each format). With --urls instead of --input, the
+pages listed in a file (one address per line) are downloaded, and with --depth 1 the pages they
+link to on the same site (annotation/web.py); their text and a metadata table (url, site,
+title, date, lang, depth, fetched) are kept in <output>/sources/pages. Metadata comes from three
+sources, merged in this order (later wins):
   1. the sub-folders the file sits in     -> attributes named by --folder-attr
                                             (one name per level: author,work)
   2. a date found in the file name         -> `date` (YYYY-MM-DD) and `year`
      (years 1000-2099 not glued to a letter or digit: `Balzac_1835` gives
      1835, `ch2003` gives nothing; --no-filename-dates turns this off)
   3. an optional CSV given with --metadata -> any columns; must have a `file`
-     column holding the file name (with or without .txt, or the path relative
-     to --input). A `date` column (YYYY, YYYY-MM or YYYY-MM-DD) also sets `year`.
+     column holding the file name (with or without its extension, or the path
+     relative to --input). A `date` column (YYYY, YYYY-MM or YYYY-MM-DD) also sets `year`.
 
 Tokenisation, lemmatisation and tagging use spaCy by default. With --pipeline treetagger
 they use unitok + TreeTagger with Sketch Engine's conventions instead (English or French; see
@@ -47,7 +51,15 @@ WS_NONE, WS_SPACE, WS_NEWLINE = 0, 1, 2
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--input", required=True, type=Path, help="folder containing .txt files (searched recursively)")
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--input", type=Path, help="folder of documents (.txt, .docx, .pptx, .xlsx, .pdf, .html; "
+                                                "searched recursively)")
+    src.add_argument("--urls", type=Path, help="text file with the addresses of web pages, one per line")
+    p.add_argument("--depth", type=int, choices=(0, 1), default=0,
+                   help="with --urls: 1 also downloads the pages they link to on the same site")
+    p.add_argument("--max-pages", type=int, default=200, help="with --urls: at most this many pages (default 200)")
+    p.add_argument("--delay", type=float, default=1.0,
+                   help="with --urls: seconds between two requests to the same site (default 1)")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--data", type=Path,
                    help="the app's data folder: the index goes to DATA/corpora/<id>/index, "
@@ -72,6 +84,8 @@ def parse_args():
     p.add_argument("--split-hyphens", action="store_true",
                    help="split hyphenated words (God-fearing -> God - fearing) as spaCy does by default. "
                         "Without this option they stay one token, as in Sketch Engine.")
+    p.add_argument("--semantic-tags", action="store_true",
+                   help="also add USAS semantic tags (sem) with PyMUSAS (English and French; annotation/usas.py)")
     p.add_argument("--no-inverted-index", action="store_true",
                    help="do not write the inverted index (faster CQL queries; 4 bytes per token "
                         "and attribute on disk, not loaded in RAM). Build it later with "
@@ -162,9 +176,41 @@ def keep_hyphenated_words(nlp):
     nlp.tokenizer.infix_finditer = compile_infix_regex(infixes).finditer
 
 
+UNREADABLE: list[str] = []
+
+
 def read_paragraphs(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
-    return [ln.strip() for ln in text.splitlines() if ln.strip()]
+    """The paragraphs of a document file; a file that cannot be read gives an empty document (and
+    a warning)."""
+    from annotation.documents import paragraphs
+    try:
+        return paragraphs(path)
+    except Exception as ex:  # noqa: BLE001 - a damaged file must not stop the build
+        UNREADABLE.append(str(path))
+        print(f"warning: could not read {path.name} ({type(ex).__name__}: {ex}); it is kept as an empty "
+              "document", file=sys.stderr, flush=True)
+        return []
+
+
+def fetch_web_pages(a):
+    """--urls: download the pages into <output>/sources and read them from there."""
+    from annotation.web import fetch, write_pages
+    if a.metadata:
+        sys.exit("--metadata cannot be used with --urls (the pages' metadata come from the web)")
+    urls = [ln.strip() for ln in a.urls.read_text(encoding="utf-8-sig").splitlines()
+            if ln.strip() and not ln.lstrip().startswith("#")]
+    if not urls:
+        sys.exit(f"No address in {a.urls}")
+    print(f"Downloading {len(urls)} page(s)" + (", and the pages they link to on the same site" if a.depth else "")
+          + " ...", flush=True)
+    pages = fetch(urls, depth=a.depth, max_pages=a.max_pages, delay=a.delay,
+                  log=lambda m: print(m, flush=True))
+    if not pages:
+        sys.exit("No page could be downloaded")
+    folder = a.output / "sources" / "pages"
+    a.metadata = write_pages(pages, folder)
+    a.input, a.folder_attr, a.no_filename_dates = folder, "", True
+    print(f"{len(pages)} page(s) downloaded, kept in {folder}", flush=True)
 
 
 def main():
@@ -182,9 +228,12 @@ def main():
         a.output = a.data / "corpora" / (a.id or slugify(a.name)) / "index"
     if (a.output / "meta.json").exists():
         print(f"Note: replacing the existing index in {a.output} (its subcorpora are kept)")
-    files = sorted(p for p in a.input.rglob("*.txt") if p.is_file())
+    if a.urls:
+        fetch_web_pages(a)
+    from annotation.documents import SUFFIXES, document_files
+    files = document_files(a.input)
     if not files:
-        sys.exit(f"No .txt files found under {a.input}")
+        sys.exit(f"No documents ({', '.join(SUFFIXES)}) found under {a.input}")
     csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
     docs_meta = [doc_metadata(p, a.input, a.folder_attr, csv_meta, not a.no_filename_dates) for p in files]
     if csv_meta:
@@ -197,7 +246,10 @@ def main():
 
     res = annotate_spacy(lambda d: read_paragraphs(files[d]), len(files), a.model, a.n_process, a.batch_size,
                          a.split_hyphens)
-    write_spacy_index(a.output, res, docs_meta, {"name": a.name}, inverted_index=not a.no_inverted_index)
+    write_spacy_index(a.output, res, docs_meta, {"name": a.name, **source_meta(a)},
+                      inverted_index=not a.no_inverted_index)
+    semantic_tags(a)
+    report_unreadable()
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {len(files)} documents, {res['n_tokens']:,} tokens, {res['n_sentences']:,} sentences "
           f"in {time.time() - res['t0']:.0f}s -> {a.output}")
@@ -321,10 +373,36 @@ def write_spacy_index(out: Path, res: dict, docs_meta: list[dict], meta_extra: d
     return meta
 
 
+def source_meta(a) -> dict:
+    """meta.json: where the documents came from."""
+    if a.urls:
+        return {"source": "web", "web_depth": a.depth}
+    return {}
+
+
+def semantic_tags(a):
+    if a.semantic_tags:
+        from annotation.usas import add_after_build
+        try:
+            add_after_build(a.output, processes=a.n_process, inverted_index=not a.no_inverted_index,
+                            log=lambda m: print(m, flush=True))
+        except (ValueError, ImportError) as ex:
+            sys.exit(f"Semantic tags: {ex}")
+
+
+def report_unreadable():
+    if UNREADABLE:
+        print(f"warning: {len(UNREADABLE)} file(s) could not be read and are empty documents: "
+              + ", ".join(Path(p).name for p in UNREADABLE[:10]) + (" ..." if len(UNREADABLE) > 10 else ""),
+              file=sys.stderr)
+
+
 def build_treetagger(a, files, docs_meta):
     from annotation.treetagger import build
     b, extra = build([read_paragraphs(p) for p in files], docs_meta, a.language, a.treetagger, a.unitok)
-    meta = b.write(a.output, {"name": a.name, **extra}, inverted_index=not a.no_inverted_index)
+    meta = b.write(a.output, {"name": a.name, **extra, **source_meta(a)}, inverted_index=not a.no_inverted_index)
+    semantic_tags(a)
+    report_unreadable()
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences -> {a.output}")
     return meta

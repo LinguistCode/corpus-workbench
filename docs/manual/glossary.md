@@ -2,7 +2,7 @@
 
 ## Attribute
 
-A property recorded for every token (*word*, *lc*, *lemma*, *tag*, *pos*; see
+A property recorded for every token (*word*, *lc*, *lemma*, *tag*, *pos*, and *sem* if present; see
 [Token attributes](queries.md#token-attributes)) or for every document (*president*, *year*: its
 metadata). Token attributes are searched with CQL; document attributes define subcorpora and groups.
 
@@ -79,6 +79,12 @@ The word or phrase whose collocates are studied: the hits of the current query.
 
 A frequency divided by the size of the corpus, multiplied by a base: per million, per 100,000 or per
 10,000 tokens or words ([Settings](settings.md#relative-frequencies)).
+
+## Semantic tag
+
+The semantic field of a token in the USAS tagset ([Rayson et al. 2004](references.md#rayson2004)),
+held by the attribute *sem*: `E5-` (Fear/shock), `G3` (Warfare)… See
+[Semantic tags](corpora.md#semantic-tags-usas).
 
 ## Skip-gram
 

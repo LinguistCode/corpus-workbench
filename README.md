@@ -4,7 +4,7 @@ A small self-hosted corpus workbench for your own annotated corpora: CQL concord
 
 The corpus is annotated **once**, on your laptop, with spaCy (tokens, lemmas, Penn Treebank tags, Universal POS, sentences). The NAS only serves the prebuilt index, so it never runs spaCy.
 
-**On Windows, without any command line:** install the desktop app (`CorpusWorkbench-Setup-<version>.exe`, from the [Releases](https://github.com/LinguistCode/corpus-workbench/releases) page) and create your corpora from its *Corpora* page: text files annotated with spaCy (English, French) or unitok + TreeTagger, or Sketch Engine exports. It ships with a demo corpus of 83 Bush and Obama speeches. See [docs/windows-app.md](docs/windows-app.md).
+**On Windows, without any command line:** install the desktop app (`CorpusWorkbench-Setup-<version>.exe`, from the [Releases](https://github.com/LinguistCode/corpus-workbench/releases) page) and create your corpora from its *Corpora* page: documents (`.txt`, `.docx`, `.pptx`, `.xlsx`, `.pdf`, `.html`) or web pages annotated with spaCy (English, French) or unitok + TreeTagger, or Sketch Engine exports, optionally with USAS semantic tags (PyMUSAS). It ships with a demo corpus of 83 Bush and Obama speeches. See [docs/windows-app.md](docs/windows-app.md).
 
 **User manual:** every tool, its options, how to read its output and its statistics (formulas and references), in the app (*Help* page, and the **?** next to each page title), as a PDF with each release, and as Markdown in [docs/manual/](docs/manual/introduction.md). `python docs/manual/build.py` rebuilds the in-app page from the Markdown (`--check` tells whether it is up to date), `python docs/manual/screenshots.py` retakes the screenshots on the demo corpus, and `python docs/manual/pdf.py` prints the PDF.
 
@@ -12,7 +12,7 @@ The rest of this README is for running the workbench from the source code (Linux
 
 ```
 corpusapp/
-├── build_corpus.py          # laptop: text files -> index
+├── build_corpus.py          # laptop: documents or web pages -> index
 ├── import_vertical.py       # laptop: Sketch Engine vertical export -> index
 ├── compare_indexes.py       # token/tag/lemma/sentence agreement between two annotations
 ├── reannotate.py            # an existing corpus annotated again (spaCy <-> unitok + TreeTagger)

@@ -58,8 +58,15 @@ def parse_args(argv=None):
                                         "structures.")
     p.add_argument("--no-filename-dates", action="store_true",
                    help="do not read dates or years in the documents' file names")
-    p.add_argument("--unescape", action="store_true",
-                   help="decode XML entities (&amp; &lt; ...) in tokens; Sketch Engine exports do not need it")
+    e = p.add_mutually_exclusive_group()
+    e.add_argument("--unescape", dest="unescape", action="store_const", const=True, default=None,
+                   help="decode XML entities (&amp; &lt; ...) in words, tags and lemmas (default: when the "
+                        "file has entities and no bare & < >, as in Corpus Workbench's export)")
+    e.add_argument("--no-unescape", dest="unescape", action="store_const", const=False,
+                   help="keep XML entities as they are")
+    p.add_argument("--semantic-tags", action="store_true",
+                   help="also add USAS semantic tags (sem) with PyMUSAS (English and French; annotation/usas.py)")
+    p.add_argument("--n-process", type=int, default=1, help="processes for --semantic-tags")
     p.add_argument("--no-inverted-index", action="store_true",
                    help="do not write the inverted index (see build_corpus.py --help)")
     return p.parse_args(argv)
@@ -79,11 +86,14 @@ def main(argv=None):
     sn = sniff(paths)
     columns = parse_columns(a.columns, sn)
     tagset = sn["tagset"] if a.tagset == "auto" else a.tagset
-    if "tag" in columns and tagset is None:
+    if a.unescape is None:
+        a.unescape = sn["escaped"]
+    if "tag" in columns and "pos" not in columns and tagset is None:
         top = sorted(sn["tags"], key=sn["tags"].get, reverse=True)[:15]
         sys.exit(f"Could not recognise the tagset (most frequent tags: {' '.join(top)}). "
                  f"Give it with --tagset ({', '.join(TAGSETS)}).")
-    print(f"Columns: {', '.join(columns)}; tagset: {tagset or '-'}")
+    print(f"Columns: {', '.join(columns)}; tagset: {tagset or '-'}"
+          + ("; XML entities decoded" if a.unescape else ""))
 
     t0 = time.time()
     csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
@@ -113,7 +123,7 @@ def main(argv=None):
     print("Writing the index ...", flush=True)
     meta = b.write(a.output, {
         "name": a.name,
-        "model": f"vertical import ({tagset or 'no tags'})",
+        "model": f"vertical import ({tagset or ('pos column' if 'pos' in columns else 'no tags')})",
         "annotation": "vertical",
         "tagset": tagset,
         "language": language_of(tagset),
@@ -123,6 +133,13 @@ def main(argv=None):
         # whether the file says where the spaces were (<g/>): needed to rebuild the text (reannotate.py)
         "spacing": "glue" if r.glue else "none",
     }, inverted_index=not a.no_inverted_index)
+    if a.semantic_tags:
+        from annotation.usas import add_after_build
+        try:
+            add_after_build(a.output, processes=a.n_process, inverted_index=not a.no_inverted_index,
+                            log=lambda m: print(m, flush=True))
+        except (ValueError, ImportError) as ex:
+            sys.exit(f"Semantic tags: {ex}")
     print(f"Corpus id: {a.output.parent.name}")
     print(f"Done: {meta['n_docs']} documents, {meta['n_tokens']:,} tokens, {meta['n_sentences']:,} sentences "
           f"in {time.time() - t0:.0f}s -> {a.output}")

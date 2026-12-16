@@ -16,8 +16,8 @@ quotes:
 [lemma="fear"]
 ```
 
-finds every token whose lemma is *fear*. The attributes are `word`, `lc`, `lemma`, `tag` and `pos`
-([Query types](queries.md#token-attributes)).
+finds every token whose lemma is *fear*. The attributes are `word`, `lc`, `lemma`, `tag` and `pos`, and `sem` in corpora with semantic
+tags ([Query types](queries.md#token-attributes)).
 
 **The value is a regular expression that must match the whole value of the attribute**:
 `[lemma="fear"]` does not find *fearful*; `[lemma="fear.*"]` does. Useful regular-expression

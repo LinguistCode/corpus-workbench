@@ -35,6 +35,8 @@ pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5
 Pygments==2.21.0
+pymusas==0.4.2           # USAS semantic tags (annotation/usas.py); its models are unpacked by build.py
+pypdf==7.4.0             # text of PDF documents (annotation/documents.py)
 python-multipart==0.0.34
 pythonnet==3.2.1
 requests==2.34.2

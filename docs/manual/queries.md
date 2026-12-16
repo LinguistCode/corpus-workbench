@@ -7,7 +7,7 @@ simple query) and **Advanced** (six query types, a context filter and a subcorpu
 
 ## Token attributes
 
-Each token has five attributes that queries can test:
+Each token has five attributes that queries can test, and a sixth, `sem`, in corpora with semantic tags:
 
 | Attribute | Content | Example for *Feared* |
 |---|---|---|
@@ -16,6 +16,7 @@ Each token has five attributes that queries can test:
 | `lemma` | the lemma | `fear` |
 | `tag` | the fine-grained tag of the annotation: Penn Treebank for spaCy's English model, TreeTagger or FreeLing tags for Sketch Engine corpora, the Universal POS for spaCy's French model | `VBD` |
 | `pos` | the Universal part of speech | `VERB` |
+| `sem` | the USAS semantic tag, if the corpus has them ([Semantic tags](corpora.md#semantic-tags-usas)) | `E5-` (Fear/shock) |
 
 The Universal parts of speech ([Petrov et al. 2012](references.md#petrov2012);
 [de Marneffe et al. 2021](references.md#demarneffe2021)) are `ADJ`, `ADP`, `ADV`, `AUX`, `CCONJ`,
