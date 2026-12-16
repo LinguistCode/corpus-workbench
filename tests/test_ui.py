@@ -333,6 +333,55 @@ def test_frequency_dispersion_plot_and_documents(server, browser):
     ctx.close()
 
 
+def test_frequency_progression_views(server, browser):
+    """Frequency > dispersion plot: cumulative and density views of several queries, their scale,
+    bandwidth, legend and CSV."""
+    import json as _json
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    page = ctx.new_page()
+    errors, sent = [], []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.on("request", lambda r: sent.append(_json.loads(r.post_data)) if r.url.endswith("/api/progression") else None)
+    page.goto(server + "/#kwic")
+    page.wait_for_load_state("networkidle")
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    page.evaluate("location.hash = 'freq'")
+    page.wait_for_selector("#fr-plot svg text.lab")
+    assert page.is_hidden("#fr-pq") and page.is_hidden("#fr-bw") and page.is_hidden("#fr-pcsv")
+    assert "1,000 equal parts" in page.text_content("#fr-plot-hint")
+    page.select_option("#fr-pview", "cumulative")
+    page.wait_for_selector("svg.prog-plot path")
+    assert page.text_content("#fr-plot-title") == "Progression: cumulative frequency"
+    assert page.locator("svg.prog-plot path").count() == 1 and page.is_visible("#fr-pq")
+    page.fill("#fr-pq", "hope\nwar")
+    page.click("#fr-pgo")
+    page.wait_for_function("document.querySelectorAll('svg.prog-plot path').length === 3")
+    assert sent[-1]["queries"] == ["hope", "war"] and sent[-1]["bandwidth"] is None and sent[-1]["query"] == "fear"
+    keys = page.eval_on_selector_all(".prog-key b", "bs => bs.map(b => b.textContent)")
+    assert keys == ["fear", "hope", "war"]
+    page.select_option("#fr-pscale", "share")          # redrawn without a new request
+    assert len(sent) == 2 and page.locator("svg.prog-plot line[stroke-dasharray]").count() == 1
+    with page.expect_download() as dl:
+        page.click("#fr-pcsv")
+    lines = Path(dl.value.path()).read_text(encoding="utf-8").splitlines()
+    assert lines[2] == 'position,"fear","hope","war"' and lines[3].startswith("0.0,0,0,0") and len(lines) == 3 + 1001
+    page.select_option("#fr-pview", "density")
+    page.wait_for_selector(".prog-key")
+    assert "Silverman's rule of thumb" in page.text_content(".prog-legend") and page.is_visible("#fr-bw")
+    page.fill("#fr-bw", "200")
+    page.press("#fr-bw", "Enter")
+    page.wait_for_function("document.querySelector('.prog-legend').textContent.includes('h = 200 tokens (given)')")
+    assert sent[-1]["bandwidth"] == 200
+    assert page.locator("svg.prog-plot line[stroke-dasharray]").count() == 3     # each query's mean rate
+    page.select_option("#fr-pview", "barcode")
+    page.wait_for_selector("#fr-plot svg text.lab")
+    assert errors == []
+    ctx.close()
+
+
 def test_export_card(server, browser):
     """Corpus info > Export: the link follows the choices; the files downloaded are the exports."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)

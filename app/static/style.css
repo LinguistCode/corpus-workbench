@@ -626,3 +626,15 @@ svg.cor-map { max-height: 78vh; }
 .cor-hi { font-weight: 800; color: var(--primary); }
 .cor-cl { font-weight: 800; }
 .cor-rows { max-height: 640px; overflow: auto; }
+
+/* Frequency: dispersion plot card, progression views (progression.js) */
+.prog-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 8px; }
+.prog-head h2 { margin: 0; }
+.prog-head label { font-weight: 600; font-size: .92em; color: var(--on-surface-variant); }
+.prog-head input[type=number] { width: 8em; }
+.prog-queries { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 10px; }
+.prog-queries label.block { flex: 1; margin: 0; }
+.prog-queries textarea { width: 100%; font-family: var(--font-mono); font-size: .92em; }
+.prog-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 6px; font-size: .92em; color: var(--on-surface-variant); }
+.prog-key b { color: var(--on-surface); }
+.prog-swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }

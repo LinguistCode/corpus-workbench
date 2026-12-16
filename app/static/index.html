@@ -259,9 +259,21 @@
     <div class="stat-line" id="fr-summary"></div>
     <div class="cards" id="fr-stats"></div>
     <div class="card pad" id="fr-plot-card" hidden>
-      <h2 id="fr-plot-title">Dispersion plot</h2>
+      <div class="prog-head">
+        <h2 id="fr-plot-title">Dispersion plot</h2>
+        <span class="grow"></span>
+        <label>View <select id="fr-pview"><option value="barcode">Barcode, by group</option><option value="cumulative">Cumulative frequency</option><option value="density">Density</option></select></label>
+        <label id="fr-pscale-l" hidden>Scale <select id="fr-pscale"><option value="hits">hits</option><option value="share">% of each query's hits</option></select></label>
+        <label id="fr-bw-l" hidden title="Standard deviation of the Gaussian kernel, in tokens of the counting unit. Empty: Silverman's rule of thumb, for each query.">Bandwidth <input type="number" id="fr-bw" min="1" step="any" placeholder="automatic"> tokens</label>
+        <button type="button" class="btn small" id="fr-pcsv" hidden><i data-icon="download"></i> CSV</button>
+      </div>
+      <div class="prog-queries" id="fr-pq-l" hidden>
+        <label class="block">Other queries to draw with it, one per line, of the same query type <span class="opt">optional, up to 7</span>
+          <textarea id="fr-pq" rows="2" spellcheck="false" placeholder="e.g. hope"></textarea></label>
+        <button type="button" class="btn small primary" id="fr-pgo" hidden>Draw</button>
+      </div>
       <div id="fr-plot"></div>
-      <p class="hint">Each lane is a text made of its documents laid end to end in corpus order, cut into 1,000 equal parts; a mark is a part with at least one hit, darker for more hits. Thin grey lines: document starts (lanes of at most 300 documents).</p>
+      <p class="hint" id="fr-plot-hint"></p>
     </div>
     <div class="card table-card"><table class="data" id="fr-table"></table></div>
   </section>
@@ -1070,6 +1082,7 @@
 <script src="/static/wordlist.js"></script>
 <script src="/static/ca.js"></script>
 <script src="/static/matrix.js"></script>
+<script src="/static/progression.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/coding.js"></script>
 <script src="/static/patterns.js"></script>

@@ -226,6 +226,11 @@ class FreqReq(Q):
     limit: int = Field(1000, ge=1, le=20000)
 
 
+class ProgReq(Q):
+    queries: list[str] = Field(default_factory=list, max_length=7)   # more queries, same query type
+    bandwidth: float | None = Field(None, gt=0)                       # tokens; None: Silverman's rule
+
+
 class CollReq(Q):
     attr: str = "lemma"
     left: int = Field(5, ge=0, le=20)
@@ -510,6 +515,23 @@ def frequency(r: FreqReq):
     res = registry.get(r.corpus).frequency(r.cql(), r.subcorpus, r.default_attr, r.by, r.attr, r.flt(),
                                                 limit=r.limit, unit=r.unit, zero_docs=r.zero_docs)
     res["cql"] = r.cql()
+    return res
+
+
+@app.post("/api/progression")
+def progression(r: ProgReq):
+    """Cumulative frequency and kernel density of one or more queries along the selection
+    (Corpus.progression), for the Frequency page's dispersion plot."""
+    extra = [q.strip() for q in r.queries if q.strip()]
+    cqls = [r.cql()]
+    for k, q in enumerate(extra, 2):
+        try:
+            cqls.append(Corpus.build_cql(q, r.qtype, r.match_case))
+        except CQLError as ex:
+            raise CQLError(f"Query {k} ({q}): {ex}") from None
+    res = registry.get(r.corpus).progression(cqls, r.subcorpus, r.default_attr, r.flt(), r.unit, r.bandwidth)
+    for item, q in zip(res["series"], [r.query, *extra]):
+        item["query"] = q
     return res
 
 

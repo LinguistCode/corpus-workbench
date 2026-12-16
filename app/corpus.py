@@ -1295,6 +1295,75 @@ class Corpus:
             lanes.append(lane_info)
         return {"bins": bins, "unit": unit, "lanes": lanes}
 
+    PROG_GRID = 1000         # points of a progression curve
+    PROG_EXACT = 5000        # up to this many hits, the cumulative curve is drawn from the positions
+    PROG_KDE_GRID = 1 << 18  # grid of the kernel estimate (one point per token in a shorter text)
+    PROG_MIN_H = 3           # smallest bandwidth, in grid steps (linear binning error below 1%)
+    PROG_MAX_QUERIES = 8
+
+    def progression(self, cqls, sid=None, default_attr="word", flt=None, unit="tokens", bandwidth=None):
+        """Progression of one or more queries through the selection (the documents of the subcorpus
+        searched by the first query, laid end to end in corpus order, as for ARF): x = position of a
+        hit's first token among the unit's N tokens. The concordance filter applies to the first
+        query only. For each query:
+          - the cumulative frequency F(x) = number of hits before position x: the sorted positions
+            (up to PROG_EXACT hits) or F at the PROG_GRID + 1 points k N / PROG_GRID;
+          - a kernel estimate of the rate of hits along the text (stats.kde_reflected: Gaussian
+            kernel reflected at both ends), per million tokens of the unit, at the PROG_GRID
+            points (k + 1/2) N / PROG_GRID; its mean over the text is the query's relative
+            frequency. Bandwidth: `bandwidth` tokens for every query, else Silverman's rule of
+            thumb on each query's positions (stats.bw_silverman); never below PROG_MIN_H grid steps
+            (3 tokens up to 262,144 tokens, N / 87,381 beyond)."""
+        if not cqls:
+            raise ValueError("No query")
+        if len(cqls) > self.PROG_MAX_QUERIES:
+            raise ValueError(f"At most {self.PROG_MAX_QUERIES} queries at once")
+        dm = self.query_doc_mask(cqls[0], sid, default_attr)
+        rank, n_pos = self._unit_rank(dm, unit)
+        size = int(self.udoc(unit)[dm].sum())
+        g = self.PROG_GRID
+        m = max(1, min(self.PROG_KDE_GRID, n_pos))
+        step = n_pos / m if n_pos else 1.0
+        series = []
+        for k, cql in enumerate(cqls):
+            try:
+                s, e = self.hits(cql, sid, default_attr)
+            except CQLError as ex:
+                raise CQLError(f"Query {k + 1} ({cql}): {ex}") from None
+            if k == 0:
+                s, e = self._apply_filter(s, e, flt)
+            s = s[dm[self.doc_id[s]]] if len(s) else s
+            pos = np.sort(rank[s]).astype(np.int64)
+            n = int(len(pos))
+            item = {"cql": cql, "hits": n, "pm": n / size * 1e6 if size else 0.0}
+            if n <= self.PROG_EXACT:
+                item["positions"] = pos.tolist()
+            else:
+                item["cumulative"] = np.searchsorted(pos, np.arange(g + 1) * n_pos / g, side="left").tolist()
+            dens = None
+            if n_pos:
+                x = pos + 0.5                       # token p covers [p, p + 1)
+                h0 = float(bandwidth) if bandwidth else stats.bw_silverman(x)
+                if h0 is not None:
+                    h = max(h0, self.PROG_MIN_H * step)
+                    lam = stats.kde_reflected(x, n_pos, h, m)       # hits per token of the x axis
+                    xs = (np.arange(g) + 0.5) * n_pos / g
+                    grid = (np.arange(m) + 0.5) * step
+                    # per million tokens of the unit, scaled so that the mean is n / size (the
+                    # x axis counts a hyphenated word once, `size` once per part for "alpha")
+                    vals = np.interp(xs, grid, lam) * 1e6 * (n_pos / size if size else 0)
+                    dens = {"bandwidth": h, "rule": "fixed" if bandwidth else "silverman",
+                            "requested": h0, "clamped": h > h0, "values": vals.tolist()}
+            item["density"] = dens
+            series.append(item)
+        out = {"unit": unit, "size": n_pos, "unit_size": size, "docs": int(dm.sum()), "grid": g,
+               "kde_grid": m, "kernel": "gaussian", "series": series}
+        if dm.sum() <= 300:
+            um = self.unit_masks[unit]
+            per_doc = self.doc_len if um is None else np.bincount(self.doc_id[um], minlength=self.n_docs)
+            out["doc_starts"] = sorted(set(np.cumsum(per_doc[dm])[:-1].tolist()))
+        return out
+
     def frequency(self, cql, sid=None, default_attr="word", by="doc_attr", attr=None, flt=None, limit=1000,
                   unit="tokens", zero_docs=False):
         """by: "doc_attr" (one row per value of the document attribute attr), "doc" (one row per

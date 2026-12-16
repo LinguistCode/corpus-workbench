@@ -168,9 +168,13 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="schmid2000"></a>Schmid, Hans-Jörg. 2000. *English abstract nouns as conceptual shells: From corpus to cognition*. Berlin: Mouton de Gruyter.
 
+<a id="schuster1985"></a>Schuster, Eugene F. 1985. Incorporating support constraints into nonparametric estimators of densities. *Communications in Statistics – Theory and Methods* 14(5). 1123–1136. https://doi.org/10.1080/03610928508828965
+
 <a id="sen1968"></a>Sen, Pranab Kumar. 1968. Estimates of the regression coefficient based on Kendall's tau. *Journal of the American Statistical Association* 63(324). 1379–1389.
 
 <a id="shafranovich2005"></a>Shafranovich, Yakov. 2005. *Common format and MIME type for comma-separated values (CSV) files*. RFC 4180. Internet Engineering Task Force. https://www.rfc-editor.org/rfc/rfc4180
+
+<a id="silverman1986"></a>Silverman, Bernard W. 1986. *Density estimation for statistics and data analysis*. London: Chapman & Hall.
 
 <a id="spearman1904"></a>Spearman, Charles. 1904. The proof and measurement of association between two things. *The American Journal of Psychology* 15(1). 72–101.
 
@@ -183,6 +187,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 <a id="turney2010"></a>Turney, Peter D. & Patrick Pantel. 2010. From frequency to meaning: Vector space models of semantics. *Journal of Artificial Intelligence Research* 37. 141–188.
 
 <a id="tweedie1998"></a>Tweedie, Fiona J. & R. Harald Baayen. 1998. How variable may a constant be? Measures of lexical richness in perspective. *Computers and the Humanities* 32(5). 323–352.
+
+<a id="wand1994"></a>Wand, Matt P. 1994. Fast computation of multivariate kernel estimators. *Journal of Computational and Graphical Statistics* 3(4). 433–445.
 
 <a id="ward1963"></a>Ward, Joe H., Jr. 1963. Hierarchical grouping to optimize an objective function. *Journal of the American Statistical Association* 58(301). 236–244.
 

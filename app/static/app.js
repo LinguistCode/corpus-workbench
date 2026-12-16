@@ -716,8 +716,7 @@ function renderFreq(res, by, attr) {
   const plot = res.plot;
   $("#fr-plot-card").hidden = !(plot && sm.total);
   if (plot && sm.total) {
-    $("#fr-plot-title").textContent = by === "doc_attr" ? `Dispersion plot by ${attrLabel(attr)}` : "Dispersion plot";
-    $("#fr-plot").replaceChildren(dispPlot(plot));
+    freqPlot(plot, by, attr);
   }
   if (by === "doc" && sm.docs_total > sm.docs_listed) card("Documents listed", `${fmtInt(sm.docs_listed)} / ${fmtInt(sm.docs_total)}`, "Only the documents with the most hits are listed");
   const maxPm = Math.max(1e-9, ...res.rows.map(r => r.pm || 0));
@@ -1998,6 +1997,7 @@ function init() {
   });
   // other tools
   $("#fr-run").addEventListener("click", runFreq);
+  pgBind();
   $("#fr-by").addEventListener("change", () => { $("#fr-zero-l").hidden = $("#fr-by").value !== "doc"; S.q.text.trim() && runFreq(); });
   $("#fr-zero").addEventListener("change", () => S.q.text.trim() && runFreq());
   $("#c-run").addEventListener("click", runColl);
