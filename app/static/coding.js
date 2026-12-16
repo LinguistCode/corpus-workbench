@@ -4,7 +4,8 @@
 // queryBody, subcName, refLabel, download, icon.
 
 const CD = { corpus: null, projects: [], proj: null, coder: null, page: 1, perPage: 100, active: 0, dim: 0,
-  visible: [], editing: false, lastAnalysis: null };
+  visible: [], editing: false, lastAnalysis: null, ctx: store.get("code.ctx", 10), requery: null, library: [] };
+const CTX_SIZES = [5, 10, 15, 20, 30, 40];
 const CAT_COLORS = ["#024127", "#5a9e84", "#b5dccb", "#b0603a", "#e8b597", "#4d5f9e", "#b7c1ea", "#8d6e14", "#dcc57c", "#7b4a8c", "#d3b3df", "#5d5d5d"];
 const enc = encodeURIComponent;
 const cq = () => "?corpus=" + enc(S.corpus);
@@ -32,9 +33,9 @@ async function loadProjects(selectId) {
   sel.value = has ? want : CD.projects[0].id;
   await openProject(sel.value);
 }
-async function openProject(pid) {
+async function openProject(pid, keep) {
   try {
-    CD.proj = await api(`/api/coding/${pid}${cq()}&ctx=10`);
+    CD.proj = await api(`/api/coding/${pid}${cq()}&ctx=${CD.ctx}`);
   } catch (e) { showError(e.message); return; }
   store.set("code.proj." + S.corpus, pid);
   const P = CD.proj;
@@ -43,7 +44,8 @@ async function openProject(pid) {
   CD.coder = coders.includes(want) ? want : coders[0];
   $("#cd-coder").replaceChildren(...coders.map(c => el("option", { value: c }, c)));
   $("#cd-coder").value = CD.coder;
-  CD.page = 1; CD.active = 0; CD.dim = 0;
+  if (!keep) { CD.page = 1; CD.active = 0; CD.dim = 0; }
+  CD.lastAnalysisFor = null;
   $("#cd-main").hidden = false;
   $("#cd-empty").hidden = true;
   const mm = $("#cd-mismatch");
@@ -52,18 +54,22 @@ async function openProject(pid) {
   buildFilterOptions();
   buildAnalysisOptions();
   renderInfo();
-  renderLines();
+  renderLines(keep);
 }
 function renderInfo() {
   const P = CD.proj;
-  const s = P.summary;
+  const s = P.summary, n = activeCount(), removed = P.view.length - n, hist = P.history || [];
   $("#cd-info").replaceChildren(el("code", {}, P.cql), ` · ${P.subcorpus_name || "Whole corpus"} · `,
-    el("b", {}, fmtInt(P.view.length)), ` lines sampled from ${fmtInt(P.total_hits)} hits · seed ${P.seed}`,
-    P.max_per_doc ? ` · max ${P.max_per_doc} per document` : "", ` · ${P.dimensions.length} dimension${P.dimensions.length === 1 ? "" : "s"}`);
+    el("b", {}, fmtInt(n)), ` lines sampled from ${fmtInt(P.total_hits)} hits · seed ${P.seed}`,
+    removed ? ` (${fmtInt(removed)} more removed)` : "",
+    P.max_per_doc ? ` · max ${P.max_per_doc} per document` : "", ` · ${P.dimensions.length} dimension${P.dimensions.length === 1 ? "" : "s"}`,
+    hist.length ? el("span", { class: "cd-hist", title: "Earlier queries:\n" + hist.map(h => `${h.cql} (${h.subcorpus_name || "Whole corpus"}) until ${h.until}`).join("\n") },
+      ` · query changed ${hist.length === 1 ? "once" : hist.length + " times"}`) : "");
   const done = s.progress[CD.coder] || 0;
-  $("#cd-bar").style.width = `${(100 * done / Math.max(1, P.view.length)).toFixed(1)}%`;
-  $("#cd-prog").textContent = `${fmtInt(done)} / ${fmtInt(P.view.length)} fully coded by ${CD.coder}`;
+  $("#cd-bar").style.width = `${(100 * done / Math.max(1, n)).toFixed(1)}%`;
+  $("#cd-prog").textContent = `${fmtInt(done)} / ${fmtInt(n)} fully coded by ${CD.coder}`;
 }
+const activeCount = () => CD.proj.view.filter(v => !v.removed).length;
 
 // ------------------------------------------------------------------ the coding table
 const codesOf = (coder = CD.coder) => (CD.proj.codes[coder] = CD.proj.codes[coder] || {});
@@ -72,7 +78,8 @@ const isDone = (i, coder) => CD.proj.dimensions.length > 0 && CD.proj.dimensions
 function buildFilterOptions() {
   const P = CD.proj, sel = $("#cd-filter"), prev = sel.value;
   const opts = [el("option", { value: "all" }, "all lines"), el("option", { value: "todo" }, "not fully coded"),
-    el("option", { value: "done" }, "fully coded"), el("option", { value: "note" }, "with a note")];
+    el("option", { value: "done" }, "fully coded"), el("option", { value: "note" }, "with a note"),
+    el("option", { value: "removed" }, "removed from the sample")];
   for (const d of P.dimensions) {
     const g = el("optgroup", { label: d.name });
     g.append(el("option", { value: `cat:${d.id}:` }, `${d.name}: not coded`), ...d.categories.map(c => el("option", { value: `cat:${d.id}:${c.id}` }, `${d.name} = ${c.name}`)));
@@ -89,7 +96,7 @@ function buildFilterOptions() {
 }
 function visibleLines() {
   const P = CD.proj, f = $("#cd-filter").value;
-  let idx = P.view.map(v => v.i);
+  let idx = P.view.filter(v => f === "removed" ? v.removed : !v.removed).map(v => v.i);
   if (f === "todo") idx = idx.filter(i => !isDone(i));
   else if (f === "done") idx = idx.filter(i => isDone(i));
   else if (f === "note") idx = idx.filter(i => entryOf(i)._note);
@@ -113,11 +120,13 @@ function renderLines(keepActive) {
   const f = $("#cd-filter").value;
   const other = f.startsWith("dis:") ? f.slice(4) : null;
   const t = $("#cd-lines");
-  t.replaceChildren(
-    el("thead", {}, el("tr", {}, el("th", {}, "# · source"), el("th", { class: "left" }, ""), el("th", { class: "node" }, ""), el("th", {}, ""),
-      ...P.dimensions.map(d => el("th", { class: "dimh" }, d.name)), el("th", {}, "Note"))),
-    el("tbody", {}, slice.length ? slice.map(i => lineRow(i, other)) : [el("tr", {}, el("td", { colspan: 5 + P.dimensions.length, class: "empty" },
-      P.dimensions.length ? "No lines for this filter" : "Add dimensions to the coding scheme first (Scheme & sample)"))]));
+  closePicker();
+  t.replaceChildren();
+  kwicHead(t, "code", [{ key: "src", label: "# · source", w: "118px" }, { key: "left", label: "Left context", w: null, cls: "left" },
+    { key: "node", label: "Node", w: "130px", cls: "node" }, { key: "right", label: "Right context", w: null },
+    ...P.dimensions.map((d, k) => ({ key: "dim" + k, label: d.name, w: "160px", cls: "dimh" })), { key: "note", label: "Note", w: "130px" }]);
+  t.append(el("tbody", {}, slice.length ? slice.map(i => lineRow(i, other)) : [el("tr", {}, el("td", { colspan: 5 + P.dimensions.length, class: "empty" },
+    f === "removed" ? "No line was removed from the sample" : P.dimensions.length ? "No lines for this filter" : "Add dimensions to the coding scheme first (Scheme & sample)"))]));
   const pager = $("#cd-pager");
   pager.replaceChildren();
   if (pages > 1) {
@@ -127,25 +136,29 @@ function renderLines(keepActive) {
   } else pager.append(el("span", { class: "hint" }, `${fmtInt(CD.visible.length)} lines`));
   markActive(false);
 }
+const catStyle = ci => `--c:${CAT_COLORS[ci % CAT_COLORS.length]};--t:${[0, 3, 5, 7, 9, 11].includes(ci % 12) ? "#fff" : "#1a1c1c"}`;
 function lineRow(i, other) {
   const P = CD.proj, v = P.view[i], e = entryOf(i), o = other ? entryOf(i, other) : null;
-  const tr = el("tr", { "data-i": i, class: isDone(i) ? "done" : "", onclick: ev => {
+  const tr = el("tr", { "data-i": i, class: (isDone(i) ? "done" : "") + (v.removed ? " removed" : ""), onclick: ev => {
     if (ev.target.closest("button, input")) return;
     CD.active = CD.visible.indexOf(i); markActive(false);
   } });
-  tr.append(el("td", { class: "src", title: v.meta.file }, el("b", { class: "ln" }, String(i + 1)), el("span", {}, refLabel(v.meta))),
-    el("td", { class: "left" }, v.left + (v.ws_left ? " " : "")),
-    el("td", { class: "node", title: "Wider context (Enter)", onclick: () => openContext({ start: v.start, end: v.end }) }, v.node),
-    el("td", { class: "right" }, (v.ws_right ? " " : "") + v.right));
+  tr.append(el("td", { class: "src", title: v.meta.file }, el("b", { class: "ln" }, String(i + 1),
+    el("button", { type: "button", class: "rm-btn", title: v.removed ? "Put this line back in the sample (X)" : "Remove this line from the sample, e.g. a false positive (X). Its codes are kept but no longer counted.",
+      "aria-label": v.removed ? "Put the line back" : "Remove the line", onclick: () => { CD.active = CD.visible.indexOf(i); setRemoved(i, !v.removed); } }, v.removed ? "↺" : "✕")),
+    el("span", {}, refLabel(v.meta))),
+    el("td", { class: "left" }, el("div", { class: "kx" }, v.left + (v.ws_left ? " " : ""))),
+    el("td", { class: "node", title: "Wider context (Enter)", onclick: () => openContext({ start: v.start, end: v.end }) }, el("div", { class: "kx" }, v.node)),
+    el("td", { class: "right" }, el("div", { class: "kx" }, (v.ws_right ? " " : "") + v.right)));
   P.dimensions.forEach((d, di) => {
-    const cell = el("td", { class: "cats", "data-d": di });
-    d.categories.forEach((c, ci) => {
-      const on = e[d.id] === c.id, oth = o && o[d.id] === c.id && !on;
-      cell.append(el("button", { type: "button", class: "cat" + (on ? " on" : "") + (oth ? " other" : ""), title: oth ? `${other} chose this` : `Key ${ci + 1}`,
-        style: on ? `--c:${CAT_COLORS[ci % CAT_COLORS.length]};--t:${[0, 3, 5, 7, 9, 11].includes(ci % 12) ? "#fff" : "#1a1c1c"}` : "",
-        onclick: () => { CD.active = CD.visible.indexOf(i); CD.dim = di; setCode(i, di, on ? null : ci, false); } }, c.name));
-    });
-    tr.append(cell);
+    const ci = d.categories.findIndex(c => c.id === e[d.id]);
+    const oi = o ? d.categories.findIndex(c => c.id === o[d.id]) : -1;
+    const btn = el("button", { type: "button", class: "cat-pick" + (ci >= 0 ? " on" : ""), "aria-haspopup": "listbox", "aria-expanded": "false",
+      "aria-label": `${d.name}: ${ci >= 0 ? d.categories[ci].name : "not coded"}`, title: "Choose a category (click, Space, or keys 1–9)",
+      style: ci >= 0 ? catStyle(ci) : "", onclick: () => { CD.active = CD.visible.indexOf(i); CD.dim = di; markActive(false); openPicker(i, di); } },
+      el("span", { class: "cat-name" }, ci >= 0 ? d.categories[ci].name : "choose"), el("span", { class: "caret", "aria-hidden": "true" }, "▾"));
+    tr.append(el("td", { class: "cats", "data-d": di }, btn,
+      oi >= 0 && oi !== ci ? el("div", { class: "cat-other", title: `${other} chose this` }, `${other}: ${d.categories[oi].name}`) : ""));
   });
   const note = e._note || "";
   tr.append(el("td", { class: "note" }, el("button", { type: "button", class: "note-btn" + (note ? " has" : ""), title: note || "Add a note (N)",
@@ -159,6 +172,7 @@ function refreshRow(i) {
   const nr = lineRow(i, f.startsWith("dis:") ? f.slice(4) : null);
   tr.replaceWith(nr);
   markActive(false);
+  kwicAlign($("#cd-lines"));
 }
 function markActive(scroll = true) {
   $$("#cd-lines tr.active").forEach(r => r.classList.remove("active"));
@@ -169,7 +183,7 @@ function markActive(scroll = true) {
   if (!tr) return;
   tr.classList.add("active");
   tr.querySelector(`td.cats[data-d="${CD.dim}"]`)?.classList.add("dim-on");
-  if (scroll) tr.scrollIntoView({ block: "nearest", inline: "start" });
+  if (scroll) tr.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 async function setCode(i, di, ci, fromKey) {
   const P = CD.proj, d = P.dimensions[di];
@@ -196,8 +210,71 @@ async function setCode(i, di, ci, fromKey) {
     else if ($("#cd-auto").checked && isDone(i)) moveLine(1, true);
   }
 }
+async function setRemoved(i, removed) {
+  const P = CD.proj;
+  try {
+    const r = await api(`/api/coding/${P.id}/line`, { corpus: S.corpus, line: i, removed });
+    P.view[i].removed = removed;
+    P.summary = r.summary;
+  } catch (e) { showError(e.message); return; }
+  CD.lastAnalysisFor = null;
+  const at = CD.active;
+  renderInfo();
+  renderLines(true);
+  CD.active = Math.min(at, Math.max(0, CD.visible.length - 1));
+  markActive(false);
+}
+
+// ------------------------------------------------------------------ the category menu of a cell
+function openPicker(i, di) {
+  closePicker();
+  const tr = $(`#cd-lines tr[data-i="${i}"]`), btn = tr?.querySelector(`td.cats[data-d="${di}"] .cat-pick`);
+  const d = CD.proj.dimensions[di];
+  if (!btn || !d) return;
+  const cur = entryOf(i)[d.id];
+  const pick = ci => { closePicker(true); setCode(i, di, ci, false); };
+  const menu = el("div", { class: "cat-menu", id: "cat-menu", role: "listbox", "aria-label": d.name },
+    d.categories.map((c, ci) => el("button", { type: "button", role: "option", class: "cat-opt" + (c.id === cur ? " on" : ""),
+      "aria-selected": String(c.id === cur), onclick: () => pick(ci) },
+      el("span", { class: "sw", style: `background:${CAT_COLORS[ci % CAT_COLORS.length]}` }), el("span", { class: "grow" }, c.name), ci < 9 ? el("kbd", {}, String(ci + 1)) : "")),
+    cur ? el("button", { type: "button", role: "option", class: "cat-opt clear", "aria-selected": "false", onclick: () => pick(null) },
+      el("span", { class: "grow" }, "Clear"), el("kbd", {}, "0")) : "");
+  menu.addEventListener("keydown", ev => {
+    ev.stopPropagation();
+    const opts = [...menu.querySelectorAll(".cat-opt")], k = opts.indexOf(document.activeElement);
+    if (ev.key === "Escape") closePicker(true);
+    else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") opts[(k + (ev.key === "ArrowDown" ? 1 : opts.length - 1)) % opts.length]?.focus();
+    else if (/^[1-9]$/.test(ev.key) && +ev.key <= d.categories.length) pick(+ev.key - 1);
+    else if (ev.key === "0" || ev.key === "Delete" || ev.key === "Backspace") pick(null);
+    else if (ev.key === "Tab") closePicker(true);
+    else return;
+    ev.preventDefault();
+  });
+  document.body.append(menu);
+  btn.setAttribute("aria-expanded", "true");
+  CD.picker = { menu, btn };
+  placePicker();
+  (menu.querySelector(".cat-opt.on") || menu.querySelector(".cat-opt"))?.focus({ preventScroll: true });
+}
+// under its cell (or above it, near the bottom of the window); again when the rows are realigned
+function placePicker() {
+  const p = CD.picker;
+  if (!p) return;
+  const r = p.btn.getBoundingClientRect(), h = p.menu.offsetHeight, w = p.menu.offsetWidth;
+  p.menu.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+  p.menu.style.top = (r.bottom + 4 + h > innerHeight && r.top - 4 - h > 0 ? r.top - 4 - h : r.bottom + 4) + "px";
+}
+function closePicker(refocus) {
+  const p = CD.picker;
+  if (!p) return;
+  CD.picker = null;
+  p.menu.remove();
+  p.btn.setAttribute("aria-expanded", "false");
+  if (refocus && p.btn.isConnected) p.btn.focus({ preventScroll: true });
+}
+
 function updateProgress() {
-  const n = CD.proj.view.filter(v => isDone(v.i)).length;
+  const n = CD.proj.view.filter(v => !v.removed && isDone(v.i)).length;
   CD.proj.summary.progress[CD.coder] = n;
   renderInfo();
 }
@@ -236,7 +313,7 @@ function editNote(i) {
 }
 function codingKeys(ev) {
   if (S.page !== "code" || !CD.proj || $("#cd-code").hidden || !$("#cd-form").hidden || !$("#drawer").hidden && ev.key !== "Escape") return;
-  if (ev.target.closest("input, select, textarea") || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.target.closest("input, select, textarea, .cat-menu") || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const P = CD.proj, i = CD.visible[CD.active];
   if (i === undefined) return;
   const nd = P.dimensions.length;
@@ -248,6 +325,8 @@ function codingKeys(ev) {
   else if (/^[1-9]$/.test(ev.key)) setCode(i, CD.dim, +ev.key - 1, true);
   else if (ev.key === "0" || ev.key === "Backspace" || ev.key === "Delete") setCode(i, CD.dim, null, true);
   else if (ev.key === "n" || ev.key === "N") editNote(i);
+  else if (ev.key === " " && nd) openPicker(i, CD.dim);
+  else if (ev.key === "x" || ev.key === "X") setRemoved(i, !P.view[i].removed);
   else if (ev.key === "Enter") { const v = P.view[i]; openContext({ start: v.start, end: v.end }); }
   else handled = false;
   if (handled) ev.preventDefault();
@@ -258,8 +337,10 @@ function dimCard(d = { name: "", categories: [] }) {
   const ta = el("textarea", { rows: Math.max(3, d.categories.length + 1), placeholder: "one category per line\ne.g.\nemotion\nconcern / worry\nother" });
   ta.value = d.categories.map(c => c.name).join("\n");
   const card = el("div", { class: "cd-dim card" },
-    el("div", { class: "row" }, el("input", { type: "text", class: "dname", value: d.name, placeholder: "Dimension (e.g. Sense)" }),
-      el("button", { type: "button", class: "btn small", title: "Remove this dimension", onclick: () => card.remove() }, "×")), ta);
+    el("div", { class: "row" }, el("input", { type: "text", class: "dname", value: d.name, placeholder: "Dimension (e.g. Sense)", "aria-label": "Dimension" }),
+      el("button", { type: "button", class: "btn small", title: "Save this dimension and its categories, to add them to other coding projects (Saved dimensions)",
+        onclick: () => saveToLibrary(card) }, "Save"),
+      el("button", { type: "button", class: "btn small", title: "Remove this dimension", "aria-label": "Remove this dimension", onclick: () => card.remove() }, "×")), ta);
   card.dataset.id = d.id || "";
   card.dataset.cats = JSON.stringify(d.categories || []);
   return card;
@@ -282,8 +363,74 @@ function collectDims() {
   }).filter(d => d.name);
   return { dims, lost };
 }
+// ------------------------------------------------------------------ saved dimensions (any project, any corpus)
+async function loadLibrary() {
+  try { CD.library = (await api("/api/coding-dimensions")).dimensions; } catch (e) { showError(e.message); }
+  renderLibrary();
+}
+function renderLibrary() {
+  const sel = $("#cd-lib"), prev = sel.value;
+  sel.replaceChildren(el("option", { value: "" }, CD.library.length ? "Saved dimensions…" : "No saved dimension yet"),
+    ...CD.library.map(d => el("option", { value: d.name, title: d.categories.join(" · ") }, `${d.name} (${d.categories.join(", ")})`)));
+  sel.value = CD.library.some(d => d.name === prev) ? prev : "";
+  $("#cd-lib-add").disabled = $("#cd-lib-del").disabled = !sel.value;
+}
+async function saveToLibrary(card) {
+  const name = card.querySelector(".dname").value.trim();
+  const categories = card.querySelector("textarea").value.split("\n").map(x => x.trim()).filter(Boolean);
+  if (!name || categories.length < 2) { showError("Give the dimension a name and at least two categories before saving it."); return; }
+  if (CD.library.some(d => d.name === name) && !confirm(`Replace the saved dimension “${name}”?`)) return;
+  try {
+    CD.library = (await api("/api/coding-dimensions", { name, categories })).dimensions;
+    showError("");
+  } catch (e) { showError(e.message); return; }
+  renderLibrary();
+  $("#cd-lib").value = name;
+  renderLibrary();
+  $("#cd-lib-msg").textContent = `“${name}” saved: add it to any project from Saved dimensions.`;
+}
+function addFromLibrary() {
+  const d = CD.library.find(x => x.name === $("#cd-lib").value);
+  if (!d) return;
+  const card = dimCard({ name: d.name, categories: d.categories.map(name => ({ name })) });
+  card.dataset.cats = "[]";      // new categories in this project
+  const blank = $$("#cd-dims .cd-dim").find(c => !c.querySelector(".dname").value.trim() && !c.querySelector("textarea").value.trim());
+  if (blank) blank.replaceWith(card); else $("#cd-dims").append(card);
+  $("#cd-lib-msg").textContent = "";
+}
+async function deleteFromLibrary() {
+  const name = $("#cd-lib").value;
+  if (!name || !confirm(`Delete the saved dimension “${name}”? Projects that use it keep it.`)) return;
+  try { CD.library = (await api(`/api/coding-dimensions?name=${enc(name)}`, null, "DELETE")).dimensions; } catch (e) { showError(e.message); return; }
+  renderLibrary();
+}
+
+// ------------------------------------------------------------------ changing the query of a project
+async function previewRequery() {
+  const box = $("#cd-rq-preview");
+  if (!CD.requery) { box.hidden = true; $("#cd-rq-use").hidden = false; return; }
+  const size = +$("#cd-esize").value || 0;
+  const q = CD.requery;
+  box.hidden = false;
+  $("#cd-rq-use").hidden = true;
+  box.replaceChildren("Counting…");
+  try {
+    const r = await api(`/api/coding/${CD.proj.id}/requery`, { ...q.body, sample_size: size, dry_run: true });
+    if (CD.requery !== q) return;
+    q.res = r;
+    box.replaceChildren(el("p", {}, "New query: ", el("code", {}, q.body.query), ` (${q.body.qtype}) in `, el("b", {}, q.subc),
+      q.body.filter ? " with the current filter" : "", ` · ${fmtInt(r.total_hits)} hits.`),
+      el("p", {}, `The sample will have ${fmtInt(r.n)} lines: `, el("b", {}, `${fmtInt(r.kept)} stay`), ` with their codes (${fmtInt(r.kept_coded)} coded), `,
+        el("b", {}, `${fmtInt(r.dropped)} leave`), r.dropped_coded ? ` (${fmtInt(r.dropped_coded)} coded: their codes are lost)` : "", ` and ${fmtInt(r.added)} new lines are drawn. Click Save to apply.`),
+      el("button", { type: "button", class: "btn small", onclick: () => { CD.requery = null; previewRequery(); } }, "Keep the current query"));
+  } catch (e) { box.replaceChildren(el("span", { class: "err" }, e.message)); }
+}
+
 function openForm(edit) {
   CD.editing = edit;
+  CD.requery = null;
+  $("#cd-lib-msg").textContent = "";
+  loadLibrary();
   $("#cd-form").hidden = false;
   $("#cd-empty").hidden = true;
   $("#cd-form-new").hidden = edit;
@@ -295,7 +442,13 @@ function openForm(edit) {
     const P = CD.proj;
     $("#cd-ename").value = P.name;
     $("#cd-esize").value = P.view.length;
-    $("#cd-form-info").textContent = `Query ${P.cql} · ${P.subcorpus_name} · seed ${P.seed} · ${fmtInt(P.eligible)} lines can be sampled${P.max_per_doc ? ` (max ${P.max_per_doc} per document)` : ""}${P.cochran ? ` · initial size ${fmtInt(P.cochran.n)} from Cochran (1977): ${cochranLabel(P.cochran)}` : ""}. Created ${P.created}.`;
+    const removed = P.view.length - activeCount();
+    $("#cd-form-info").textContent = `Query ${P.cql} · ${P.subcorpus_name} · seed ${P.seed} · ${fmtInt(P.eligible)} lines can be sampled${P.max_per_doc ? ` (max ${P.max_per_doc} per document)` : ""}${removed ? ` · ${fmtInt(removed)} of the lines drawn were removed by hand` : ""}${P.cochran ? ` · initial size ${fmtInt(P.cochran.n)} from Cochran (1977): ${cochranLabel(P.cochran)}` : ""}. Created ${P.created}.`;
+    $("#cd-rq-cur").replaceChildren("Lines of ", el("code", {}, P.query_text || P.cql), ` in ${P.subcorpus_name || "Whole corpus"}. To code the lines of another query, run it in Concordance, then come back here.`);
+    const q = S.q || {};
+    $("#cd-rq-use").disabled = !q.text?.trim();
+    $("#cd-rq-use").textContent = q.text?.trim() ? `Use the current Concordance search: ${q.text.trim()}` : "Use the current Concordance search (none yet)";
+    previewRequery();
     box.replaceChildren(...P.dimensions.map(d => dimCard(d)));
   } else {
     const q = S.q || {};
@@ -329,9 +482,12 @@ async function saveForm() {
       await loadProjects(r.id);
     } else {
       if (lost.length && !confirm(`These categories will be removed, with their codes:\n${lost.join("\n")}\n\nContinue?`)) return;
-      const P = CD.proj;
+      const P = CD.proj, rq = CD.requery;
       const size = +$("#cd-esize").value || 0;
-      await api(`/api/coding/${P.id}${cq()}`, { name: $("#cd-ename").value, dimensions: dims, sample_size: size === P.view.length ? null : size, corpus: S.corpus }, "PUT");
+      if (rq && !rq.res) { showError("Wait for the counts of the new query."); return; }
+      await api(`/api/coding/${P.id}${cq()}`, { name: $("#cd-ename").value, dimensions: dims, sample_size: rq || size === P.view.length ? null : size, corpus: S.corpus }, "PUT");
+      if (rq) await api(`/api/coding/${P.id}/requery`, { ...rq.body, sample_size: size });
+      CD.requery = null;
       $("#cd-form").hidden = true;
       await loadProjects(P.id);
     }
@@ -378,25 +534,26 @@ const statCard = (k, v, title, warn) => $("#ca-stats").append(el("div", { class:
 const pct = (x, d = 1) => x === null || x === undefined ? "–" : fmtNum(100 * x, d) + "%";
 function renderSummary(res) {
   $("#ca-stats").replaceChildren();
-  const capped = CD.proj.max_per_doc > 0;
-  const full = res.n_lines >= res.total_hits;
+  const capped = CD.proj.max_per_doc > 0, removed = res.n_removed > 0;
+  const full = !removed && res.n_lines >= res.total_hits;
   const out = $("#ca-out");
   out.replaceChildren(...res.dims.map(d => {
     const rows = d.categories;
     const t = el("table", { class: "data" },
       el("thead", {}, el("tr", {}, el("th", {}, "Category"), el("th", { class: "num" }, "Lines"), el("th", { class: "num" }, "%"), el("th", { class: "num", title: "Wilson score interval" }, "95% CI"), el("th", {}, ""),
-        !capped && !full ? el("th", { class: "num", title: "Proportion × all hits of the query" }, `Est. in all ${fmtInt(res.total_hits)} hits [95% CI]`) : null)),
+        !capped && !removed && !full ? el("th", { class: "num", title: "Proportion × all hits of the query" }, `Est. in all ${fmtInt(res.total_hits)} hits [95% CI]`) : null)),
       el("tbody", {}, rows.map((c, k) => el("tr", {},
         el("td", {}, el("span", { class: "sw", style: `background:${CAT_COLORS[k % CAT_COLORS.length]}` }), c.name),
         el("td", { class: "num" }, fmtInt(c.n)), el("td", { class: "num" }, pct(c.p)), el("td", { class: "num" }, c.p === null ? "–" : `${pct(c.lo)} – ${pct(c.hi)}`),
         el("td", {}, ciBar(c.p, c.lo, c.hi, CAT_COLORS[k % CAT_COLORS.length])),
-        !capped && !full ? el("td", { class: "num" }, c.est === null ? "–" : `${fmtInt(Math.round(c.est))} [${fmtInt(Math.round(c.est_lo))}–${fmtInt(Math.round(c.est_hi))}]`) : null))));
+        !capped && !removed && !full ? el("td", { class: "num" }, c.est === null ? "–" : `${fmtInt(Math.round(c.est))} [${fmtInt(Math.round(c.est_lo))}–${fmtInt(Math.round(c.est_hi))}]`) : null))));
     return el("div", { class: "card pad ca-block" }, el("h3", {}, d.name), el("p", { class: "hint" }, `${fmtInt(d.coded)} of ${fmtInt(res.n_lines)} lines coded by ${CD.coder}`), el("div", { class: "table-card" }, t));
   }));
   const notes = [];
   if (capped) notes.push(el("p", {}, `With at most ${CD.proj.max_per_doc} lines per document, the sample is not a simple random sample of the hits: the proportions describe hits with each document's weight capped, so no estimate for all hits is given.`));
-  else if (full) notes.push(el("p", {}, "Every hit of the query is coded: these are exact counts, not estimates."));
-  else notes.push(el("p", {}, "The confidence intervals (Wilson 1927) treat the lines as a simple random sample of the hits. Lines from the same document are not fully independent, so the intervals are somewhat too narrow when a few documents contribute many lines (use Max. lines per document to limit this)."));
+  if (removed) notes.push(el("p", {}, `${fmtInt(res.n_removed)} lines were removed from the sample by hand: the counts and proportions describe the ${fmtInt(res.n_lines)} lines kept. The hits of the query also include lines like the removed ones, so the proportions are not carried over to all ${fmtInt(res.total_hits)} hits.`));
+  if (full) notes.push(el("p", {}, "Every hit of the query is coded: these are exact counts, not estimates."));
+  else if (!capped) notes.push(el("p", {}, "The confidence intervals (Wilson 1927) treat the lines as a simple random sample of the hits. Lines from the same document are not fully independent, so the intervals are somewhat too narrow when a few documents contribute many lines (use Max. lines per document to limit this)."));
   if (res.notes) notes.push(el("p", {}, `${res.notes} lines have a note (Show → with a note).`));
   $("#ca-notes").replaceChildren(...notes);
 }
@@ -576,6 +733,26 @@ async function codingNewFrom(cql, name) {
     } catch (err) { showError(err.message); }
     e.target.value = "";
   });
+  $("#cd-rq-use").addEventListener("click", () => {
+    if (!S.q?.text?.trim()) { showError("Run a search in Concordance first."); return; }
+    CD.requery = { body: queryBody(), subc: subcName() };
+    previewRequery();
+  });
+  $("#cd-esize").addEventListener("change", () => { if (CD.requery) previewRequery(); });
+  $("#cd-lib").addEventListener("change", renderLibrary);
+  $("#cd-lib-add").addEventListener("click", addFromLibrary);
+  $("#cd-lib-del").addEventListener("click", deleteFromLibrary);
+  const ctx = $("#cd-ctx");
+  ctx.replaceChildren(...CTX_SIZES.map(n => el("option", { value: n }, `${n} tokens`)));
+  ctx.value = String(CTX_SIZES.includes(CD.ctx) ? CD.ctx : 10);
+  ctx.addEventListener("change", () => {
+    CD.ctx = +ctx.value; store.set("code.ctx", CD.ctx);
+    if (CD.proj) openProject(CD.proj.id, true);
+  });
+  // the category menu closes on a click elsewhere, and when the page scrolls or the window is resized
+  document.addEventListener("pointerdown", e => { if (CD.picker && !e.target.closest(".cat-menu, .cat-pick")) closePicker(); });
+  window.addEventListener("scroll", e => { if (CD.picker && !(e.target instanceof Element && e.target.closest(".cat-menu"))) closePicker(); }, true);
+  window.addEventListener("resize", () => closePicker());
   $("#cd-filter").addEventListener("change", () => { CD.page = 1; renderLines(); });
   $("#cd-order").addEventListener("change", () => { CD.page = 1; renderLines(); });
   $$("#cd-tabs button").forEach(b => b.addEventListener("click", () => setCodingTab(b.dataset.t)));

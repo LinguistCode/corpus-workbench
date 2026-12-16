@@ -21,6 +21,30 @@ def _new_id():
     return secrets.token_hex(4)
 
 
+def _key(s, e):
+    """One int64 per hit (start, end): hits of different queries are compared on these keys."""
+    return (np.asarray(s, np.int64) << 32) | np.asarray(e, np.int64)
+
+
+def merge_order(prev, keys, rng):
+    """A random order of the hits `keys` that keeps as much as it can of `prev`, a random order of
+    the hits of the previous query. Hits of both queries keep their relative order in `prev` (the
+    restriction of a uniformly random order to a subset is a uniformly random order of the subset);
+    the new hits are put in a random order with `rng`; the two sequences are interleaved by a random
+    choice, with `rng`, of the places of the old hits. Each order of `keys` is then equally likely
+    (it corresponds to exactly one interleaving and one order of each part), so the first n hits
+    are a simple random sample of the new hits, and the sample lines of the previous query that are
+    still hits come first among the old hits."""
+    old = prev[np.isin(prev, keys)]
+    new = keys[~np.isin(keys, prev)]
+    new = new[rng.permutation(len(new))]
+    is_new = rng.permutation(np.r_[np.zeros(len(old), bool), np.ones(len(new), bool)])
+    out = np.empty(len(is_new), np.int64)
+    out[~is_new] = old
+    out[is_new] = new
+    return out
+
+
 def _clean_scheme(dims):
     """Give every dimension and category a stable id; drop empty names."""
     out = []
@@ -41,6 +65,54 @@ def _clean_scheme(dims):
             cats.append({"id": cid, "name": cname})
         out.append({"id": did, "name": name, "categories": cats})
     return out
+
+
+def _removed(proj):
+    """Indices of the lines taken out of the sample by hand."""
+    return {i for i, ln in enumerate(proj["lines"]) if ln.get("removed")}
+
+
+class DimensionLibrary:
+    """Dimensions saved to be reused in other coding projects (any corpus): one JSON file in the
+    data folder, a list of {name, categories: [names], saved}."""
+
+    def __init__(self, root):
+        self.path = Path(root) / "coding-dimensions.json"
+
+    def list(self):
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        return [d for d in data.get("dimensions", []) if isinstance(d, dict) and d.get("name")]
+
+    def _write(self, dims):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"dimensions": dims}, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def save(self, name, categories):
+        """Add a dimension, or replace the one with the same name."""
+        name = str(name or "").strip()
+        cats = []
+        for c in categories or []:
+            c = str(c.get("name", "") if isinstance(c, dict) else c).strip()
+            if c and c not in cats:
+                cats.append(c)
+        if not name or len(cats) < 2:
+            raise ValueError("A dimension needs a name and at least two categories")
+        with _lock:
+            dims = [d for d in self.list() if d["name"] != name]
+            dims.append({"name": name, "categories": cats, "saved": time.strftime("%Y-%m-%d %H:%M")})
+            dims.sort(key=lambda d: d["name"].casefold())
+            self._write(dims)
+        return self.list()
+
+    def delete(self, name):
+        with _lock:
+            self._write([d for d in self.list() if d["name"] != name])
+        return self.list()
 
 
 class CodingStore:
@@ -82,15 +154,17 @@ class CodingStore:
         return out
 
     def summary(self, pr):
-        n = len(pr["lines"])
+        removed = _removed(pr)
+        n = len(pr["lines"]) - len(removed)
         dims = [d["id"] for d in pr["dimensions"]]
         prog = {}
         for coder, codes in pr["codes"].items():
-            done = sum(1 for v in codes.values() if dims and all(v.get(d) for d in dims))
+            done = sum(1 for k, v in codes.items() if dims and int(k) not in removed and all(v.get(d) for d in dims))
             prog[coder] = done
         return {"id": pr["id"], "name": pr["name"], "cql": pr["cql"], "subcorpus_name": pr.get("subcorpus_name"),
-                "n_lines": n, "total_hits": pr["total_hits"], "coders": list(pr["codes"]), "progress": prog,
-                "created": pr.get("created"), "modified": pr.get("modified"), "n_dims": len(dims)}
+                "n_lines": n, "n_removed": len(removed), "total_hits": pr["total_hits"], "coders": list(pr["codes"]),
+                "progress": prog, "created": pr.get("created"), "modified": pr.get("modified"), "n_dims": len(dims),
+                "query_changes": len(pr.get("history") or [])}
 
     def delete(self, pid):
         with _lock:
@@ -99,9 +173,31 @@ class CodingStore:
                 p.unlink()
 
     # ------------------------------------------------------------------ sampling
-    def _eligible_order(self, s, seed, max_per_doc):
-        """Seeded permutation of the hits (the same order as the concordance's random sample)."""
-        return self.c.sample_order(s, seed, max_per_doc)
+    def _hits(self, spec):
+        c = self.c
+        s, e = c.hits(spec["cql"], spec.get("subcorpus"), spec.get("default_attr", "word"))
+        return c._apply_filter(s, e, spec.get("filter"))
+
+    def _order(self, proj, s, e):
+        """Seeded random order of the hits (s, e) of the project's query, without the hits beyond
+        max_per_doc per document: the sample is its first n hits. For a project whose query never
+        changed, the order of the concordance's random sample (Corpus.sample_order). After changes
+        of the query (proj["history"]), the order of the first query is carried over to each new
+        query by merge_order, with a generator seeded by (seed, change number)."""
+        seed, cap = proj["seed"], proj.get("max_per_doc") or 0
+        hist = proj.get("history") or []
+        if not hist:
+            return self.c.sample_order(s, seed, cap)
+        keys = _key(s, e)
+        order = None
+        for i, spec in enumerate([*hist, None]):
+            ks = keys if spec is None else _key(*self._hits(spec))
+            if order is None:
+                order = ks[np.random.default_rng(int(seed)).permutation(len(ks))]
+            else:
+                order = merge_order(order, ks, np.random.default_rng([int(seed), i]))
+        srt = np.argsort(keys, kind="stable")
+        return self.c.cap_order(s, srt[np.searchsorted(keys[srt], order)], cap)
 
     def create(self, name, cql, sid, default_attr, flt, sample_size, seed, max_per_doc, dimensions, coder,
                query_text=None, qtype=None, cochran=None):
@@ -115,7 +211,7 @@ class CodingStore:
         coch = sampling.from_request(cochran, len(s))
         if coch:
             sample_size = coch["n"]
-        order = self._eligible_order(s, seed, max_per_doc)
+        order = self.c.sample_order(s, seed, max_per_doc)
         n = len(order) if not sample_size else min(int(sample_size), len(order))
         pick = order[:n]
         lines = [self._line(int(s[i]), int(e[i])) for i in pick]
@@ -138,10 +234,8 @@ class CodingStore:
                 "node": self._text(a, b)}
 
     def extend(self, proj, new_size):
-        c = self.c
-        s, e = c.hits(proj["cql"], proj["subcorpus"], proj["default_attr"])
-        s, e = c._apply_filter(s, e, proj["filter"])
-        order = self._eligible_order(s, proj["seed"], proj["max_per_doc"])
+        s, e = self._hits(proj)
+        order = self._order(proj, s, e)
         have = {(ln["s"], ln["e"]) for ln in proj["lines"]}
         n = len(order) if not new_size else min(int(new_size), len(order))
         for i in order[:n]:
@@ -153,6 +247,61 @@ class CodingStore:
         proj["total_hits"] = int(len(s))
         proj["eligible"] = int(len(order))
         return proj
+
+    SPEC = ("cql", "query_text", "qtype", "default_attr", "subcorpus", "subcorpus_name", "filter", "total_hits")
+
+    def requery(self, proj, cql, sid, default_attr, flt, query_text=None, qtype=None, sample_size=None,
+                dry_run=False):
+        """Replace the project's query (and subcorpus, filter). The new sample is the first n hits of
+        the new query in the order of _order, which keeps the lines of the old sample that are still
+        hits as far as a simple random sample of the new hits allows; those lines keep their codes,
+        notes and removal. n = sample_size (0 = every hit; None = as many lines as now). With
+        dry_run, only the counts are returned."""
+        c = self.c
+        spec = {"cql": cql, "subcorpus": sid, "default_attr": default_attr, "filter": flt}
+        s, e = self._hits(spec)
+        if not len(s):
+            raise ValueError("The new query has no hits")
+        old_spec = {k: proj.get(k) for k in self.SPEC}
+        old_spec.update(lines=len(proj["lines"]), until=time.strftime("%Y-%m-%d %H:%M"))
+        trial = {**proj, "history": [*(proj.get("history") or []), old_spec]}
+        order = self._order(trial, s, e)
+        if sample_size is None:
+            sample_size = len(proj["lines"])
+        n = len(order) if not sample_size else min(int(sample_size), len(order))
+        pick = order[:n]
+        where = {(ln["s"], ln["e"]): i for i, ln in enumerate(proj["lines"])}
+        remap = {}
+        lines = []
+        for j, (a, b) in enumerate(zip(s[pick].tolist(), e[pick].tolist())):
+            i = where.get((a, b))
+            if i is None:
+                lines.append(self._line(a, b))
+            else:
+                remap[i] = j
+                lines.append(proj["lines"][i])
+        coded = {int(k) for codes in proj["codes"].values() for k in codes}
+        out = {"total_hits": int(len(s)), "eligible": int(len(order)), "n": int(n), "kept": len(remap),
+               "kept_coded": len(coded & remap.keys()), "dropped": len(proj["lines"]) - len(remap),
+               "dropped_coded": len(coded - remap.keys()), "added": int(n) - len(remap)}
+        if dry_run:
+            return out
+        proj.update(cql=cql, subcorpus=sid, default_attr=default_attr, filter=flt, query_text=query_text, qtype=qtype,
+                    subcorpus_name=c.subcorpus_name(sid), total_hits=int(len(s)), eligible=int(len(order)),
+                    sample_size=int(sample_size or 0), history=trial["history"], lines=lines)
+        proj["codes"] = {coder: {str(remap[int(k)]): v for k, v in codes.items() if int(k) in remap}
+                         for coder, codes in proj["codes"].items()}
+        return out
+
+    def set_removed(self, proj, line, removed):
+        """Take a line out of the sample (e.g. a false positive) or put it back. Its codes are kept
+        but every count and analysis leaves it out."""
+        if not 0 <= line < len(proj["lines"]):
+            raise ValueError("Bad line")
+        if removed:
+            proj["lines"][line]["removed"] = True
+        else:
+            proj["lines"][line].pop("removed", None)
 
     # ------------------------------------------------------------------ text
     def _text(self, a, b):
@@ -191,7 +340,7 @@ class CodingStore:
                 meta = {"file": ln["file"]}
             out.append({"i": i, "start": a, "end": b, "doc": d, "meta": meta, "left": left, "node": ln["node"],
                         "right": right, "ws_left": bool(ok and a > 0 and c.ws[a - 1]),
-                        "ws_right": bool(ok and c.ws[b - 1])})
+                        "ws_right": bool(ok and c.ws[b - 1]), "removed": bool(ln.get("removed"))})
         return out
 
     # ------------------------------------------------------------------ codes
@@ -262,7 +411,8 @@ class CodingStore:
             self.save(data)
             return data, "created", bad
         if [(x["s"], x["e"]) for x in cur["lines"]] != [(x["s"], x["e"]) for x in data["lines"]][:len(cur["lines"])]:
-            raise ValueError("Same project id but different lines: cannot merge")
+            raise ValueError("Same project id but different lines (was the query changed in one of the copies?): "
+                             "cannot merge")
         if len(data["lines"]) > len(cur["lines"]):
             cur["lines"] = data["lines"]
         cur_ids = {d["id"] for d in cur["dimensions"]}
@@ -286,9 +436,10 @@ class CodingStore:
         idx = {cat["id"]: k for k, cat in enumerate(d["categories"])}
         codes = proj["codes"].get(coder, {})
         v = np.full(len(proj["lines"]), -1, np.int64)
+        removed = _removed(proj)
         for k, entry in codes.items():
             cat = entry.get(dim)
-            if cat in idx:
+            if cat in idx and int(k) not in removed:
                 v[int(k)] = idx[cat]
         return d, v
 
@@ -321,7 +472,8 @@ class CodingStore:
 
     def analyse(self, proj, coder, kind, dim=None, by=None, coder2=None, granularity="year", bin_size=1,
                 n_sim=10000):
-        n_lines = len(proj["lines"])
+        removed = _removed(proj)
+        n_lines = len(proj["lines"]) - len(removed)
         total = proj["total_hits"]
         if kind == "summary":
             out = []
@@ -342,9 +494,9 @@ class CodingStore:
                                  "est_lo": float(lo[k]) * total if n else None,
                                  "est_hi": float(hi[k]) * total if n else None})
                 out.append({"id": d["id"], "name": d["name"], "coded": n, "categories": cats})
-            notes = sum(1 for e in codes.values() if e.get("_note"))
-            return {"kind": kind, "dims": out, "n_lines": n_lines, "total_hits": total,
-                    "sampled_all": n_lines >= proj.get("eligible", total) and not proj.get("max_per_doc"),
+            notes = sum(1 for k, e in codes.items() if e.get("_note") and int(k) not in removed)
+            return {"kind": kind, "dims": out, "n_lines": n_lines, "n_removed": len(removed), "total_hits": total,
+                    "sampled_all": len(proj["lines"]) >= proj.get("eligible", total) and not proj.get("max_per_doc"),
                     "notes": notes}
         if kind in ("crosstab", "time"):
             d, v = self._codes_vec(proj, coder, dim)
@@ -356,7 +508,7 @@ class CodingStore:
             ok = (v >= 0) & (g >= 0)
             res = stats.crosstab(g[ok], v[ok], len(glabels), len(d["categories"]), n_sim=n_sim)
             res.update(kind=kind, dim=d["name"], categories=[x["name"] for x in d["categories"]],
-                       group=gname, groups=glabels, n_uncoded=int((v < 0).sum()))
+                       group=gname, groups=glabels, n_uncoded=int((v < 0).sum()) - len(removed))
             t = np.array(res["table"], float)
             rs = t.sum(1)
             lo, hi = stats.wilson(t, rs[:, None])
@@ -390,13 +542,14 @@ class CodingStore:
         names = {d["id"]: {x["id"]: x["name"] for x in d["categories"]} for d in dims}
         coders = list(proj["codes"])
         attrs = sorted({k for ln in self.view(proj, None, ctx) for k in ln["meta"] if k != "file"})
-        head = ["line", "file", *attrs, "position", "left", "node", "right"]
+        rem = bool(_removed(proj))
+        head = ["line", *(["removed"] if rem else []), "file", *attrs, "position", "left", "node", "right"]
         for cd in coders:
             head += [f"{cd}:{d['name']}" for d in dims] + [f"{cd}:note"]
         rows = [head]
         for ln in self.view(proj, None, ctx):
-            r = [ln["i"] + 1, ln["meta"].get("file", ""), *[ln["meta"].get(a, "") for a in attrs], ln["start"],
-                 ln["left"], ln["node"], ln["right"]]
+            r = [ln["i"] + 1, *(["yes" if ln["removed"] else ""] if rem else []), ln["meta"].get("file", ""),
+                 *[ln["meta"].get(a, "") for a in attrs], ln["start"], ln["left"], ln["node"], ln["right"]]
             for cd in coders:
                 e = proj["codes"][cd].get(str(ln["i"]), {})
                 r += [names[d["id"]].get(e.get(d["id"]), "") for d in dims] + [e.get("_note", "")]

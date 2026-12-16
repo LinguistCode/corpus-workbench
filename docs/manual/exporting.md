@@ -162,12 +162,13 @@ Tables are exported in their current sort order. Columns of buttons (P/N, Code) 
 ## Coding projects
 
 **CSV** on the Coding page writes a first line with the project's name, query, subcorpus, sample
-size, number of hits, seed and maximum per document (and Cochran's parameters), then one row per
-sampled line:
+size, number of hits, seed and maximum per document (and Cochran's parameters, the earlier queries
+of the project and the number of lines removed by hand), then one row per sampled line:
 
 | Column | Content |
 |---|---|
 | `line` | the line's number in the sample (1 = first drawn) |
+| `removed` | *yes* for a line removed from the sample by hand (only when there is one) |
 | `file`, document attributes | the document and its metadata |
 | `position`, `left`, `node`, `right` | as in the concordance export (10 tokens of context) |
 | `A:Sense`, `A:Agent`… | for each coder and each dimension, the category chosen (empty if not coded) |
@@ -177,7 +178,7 @@ sampled line:
 out as the concordance's, with the values of number attributes as numbers. Its sheet **Parameters**
 records the project's name, the query, the corpus and subcorpus, the filter, the number of hits,
 the sample, the coding scheme (each dimension with its categories), the coders and what each
-column holds.
+column holds, and under **Changes** the earlier queries and the lines removed by hand.
 
 **Project** writes the whole project as JSON: query, subcorpus, filter, seed, sample size,
 Cochran's parameters if any, the coding scheme, the lines (positions and text), and every coder's
