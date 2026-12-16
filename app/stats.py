@@ -184,6 +184,24 @@ def dispersion(hits_per_part, part_sizes):
             "range": int((v > 0).sum()), "parts": int(len(v))}
 
 
+def dp_sparse(item, part, count, f, sizes, parts):
+    """DP and DPnorm of many items at once, the same values as dispersion() item by item, from
+    the non-zero counts only. item, part, count: one entry per (item, part) where the item occurs;
+    f: frequency of each item (the sum of its counts); sizes: size of every part; parts: the
+    parts taken into account (a part of size 0 never is). With s_i the share of part i,
+    sum_i |v_i/f - s_i| = 1 + sum over the parts where v_i > 0 of (|v_i/f - s_i| - s_i),
+    since the parts without the item contribute s_i each and all the s_i sum to 1."""
+    sz = np.where(np.asarray(parts, bool), np.asarray(sizes, float), 0.0)
+    keep = sz > 0
+    s = sz / sz.sum()
+    f = np.asarray(f, float)
+    sp = s[np.asarray(part)]
+    term = np.abs(np.asarray(count, float) / f[np.asarray(item)] - sp) - sp
+    dp = 0.5 * (1.0 + np.bincount(item, weights=term, minlength=len(f)))
+    dp = np.clip(dp, 0.0, 1.0)
+    return dp, dp / (1.0 - s[keep].min())
+
+
 # --------------------------------------------------------------------- group comparisons
 # - Mann, H. B. & Whitney, D. R. (1947). On a test of whether one of two random variables is
 #   stochastically larger than the other. Annals of Mathematical Statistics 18(1), 50-60.

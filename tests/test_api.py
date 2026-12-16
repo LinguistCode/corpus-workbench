@@ -193,3 +193,30 @@ def test_cochran_sample_endpoints(client):
     assert f"Cochran (1977) n = {size['n']}" in \
         ok(client.get(f"/api/coding/{pr['id']}/export.csv")).splitlines()[0]
     ok(client.delete(f"/api/coding/{pr['id']}"))
+
+
+def test_word_list_and_key_ngrams(client):
+    r = ok(client.post("/api/wordlist", json={"n": 1, "page_size": 10}))
+    assert r["total"] > 10 and len(r["rows"]) == 10 and r["pages"] == -(-r["total"] // 10)
+    assert {"item", "f", "pm", "range", "range_pct", "dp", "dp_norm", "arf", "cql"} <= set(r["rows"][0])
+    r3 = ok(client.post("/api/wordlist", json={"n": 3, "skip": 1, "sort": "dp", "page": 2, "page_size": 5}))
+    assert r3["page"] == 2 and r3["summary"]["n"] == 3 and r3["summary"]["skip"] == 1
+    # the CSV holds the whole filtered list, after one line giving the settings
+    body = {"n": 2, "min_freq": 3, "item_regex": "the .*"}
+    total = ok(client.post("/api/wordlist", json=body))["total"]
+    text = ok(client.post("/api/wordlist.csv", json=body))
+    lines = list(csv.reader(io.StringIO(text)))
+    assert lines[0][0].startswith("# Random corpus | subcorpus: Whole corpus | 2-grams of lc")
+    assert lines[1][:3] == ["item", "frequency", "per_million"] and len(lines) == total + 2
+    assert all(row[0].startswith("the ") and int(row[1]) >= 3 for row in lines[2:])
+    # errors: out of range -> 422, inconsistent -> 400
+    assert client.post("/api/wordlist", json={"n": 7}).status_code == 422
+    assert client.post("/api/wordlist", json={"n": 1, "skip": 1}).status_code == 400
+    assert client.post("/api/wordlist", json={"item_regex": "("}).status_code == 400
+    # key n-grams
+    subs = ok(client.get("/api/info"))["subcorpora"]
+    a = subs[0]["id"]
+    k = ok(client.post("/api/keywords", json={"focus": a, "n": 2, "min_freq": 2, "p_max": 1}))
+    assert k["n"] == 2 and k["rows"] and all(" " in x["item"] and x["cql"] for x in k["rows"])
+    ok(client.post("/api/keywords", json={"focus": a, "n": 3, "skip": 2, "basis": "texts", "min_freq": 2}))
+    assert client.post("/api/keywords", json={"ref_type": "list", "ref_list": "ref.csv", "n": 2}).status_code == 400

@@ -5,7 +5,8 @@
 **Keywords** compares the vocabulary of a *focus* corpus with that of a *reference* corpus, and
 lists the items (word forms or lemmas) that are significantly more frequent in the focus (positive
 keywords) or less frequent (negative keywords), with five keyness measures. It can compare
-frequencies of occurrence (classic keyness) or numbers of documents (text dispersion keyness).
+frequencies of occurrence (classic keyness) or numbers of documents (text dispersion keyness), of
+single items or of n-grams and skip-grams (key n-grams).
 
 ## When to use it
 
@@ -32,6 +33,8 @@ frequencies of occurrence (classic keyness) or numbers of documents (text disper
 |---|---|
 | **Based on** | *occurrences* (default): frequencies; *texts (dispersion)*: numbers of documents that contain the item ([Egbert & Biber 2019](references.md#egbert2019)) |
 | **Items** | word forms (lowercased; default), word forms (case-sensitive), lemmas |
+| **N-gram size** | 1 = keywords (default); 2 to 6 = key n-grams (see [Key n-grams](#key-n-grams)) |
+| **Skipped tokens** | key n-grams only: 0 = contiguous (default); up to 1, 2 or 3 tokens in total between the items (skip-grams) |
 | **Show** | positive keywords (default), negative keywords, or both |
 | **Sort by** | log-likelihood (default), Log Ratio, %DIFF, simple maths, BIC |
 | **Count** | which tokens are listed and counted in the sizes $c$ and $d$: all tokens, words (no punctuation), words without numbers (default), letters only. This setting is independent of the top bar |
@@ -136,6 +139,23 @@ then counts once: the keywords are those that are *widespread* in the focus. In 
 (43 Obama documents, 40 Bush documents), 7 items are significant: *crisis*, *everybody*,
 *extraordinary*, *ideas*, *michelle*… Simple maths then applies to the proportions of documents
 ×10⁶. This basis needs a reference made of documents (not a frequency list).
+
+### Key n-grams
+
+With **N-gram size** 2 to 6, the items are n-grams (or, with **Skipped tokens**, skip-grams),
+counted as in [Word list](word-list.md#how-it-is-counted): tokens of the **Count** choice only,
+never across a sentence or a document boundary, a skip-gram once at each position where it starts.
+$a$ and $b$ are the occurrences of the n-gram in the focus and the reference, and $c$ and $d$ the
+occurrences of all the n-grams of the same size (and number of skipped tokens) in each; with
+**Based on › texts**, they are numbers of documents, as above. Against another corpus, the n-grams
+are matched by their items' strings; n-grams with an item that does not occur in the focus count
+in $d$ but are not listed, as for single items. A frequency list cannot be the reference of key
+n-grams.
+
+In the demo corpus, the trigrams of Obama against Bush (72,374 and 76,732 trigram occurrences,
+2,061 tested) give 24 significant key trigrams: *all of you* (33 against 0), *the middle class*
+(24 against 0), *have a seat*, *make sure that* (86 against 31)… **P** opens the concordance of the
+n-gram in the focus (see [Word list › The concordance of a row](word-list.md#the-concordance-of-a-row)).
 
 ## Reference corpora
 

@@ -59,6 +59,11 @@ reference corpus. See [Keywords](keywords.md).
 The dictionary form of a word (*be* for *was*, *freedom* for *freedoms*), assigned by the annotation
 pipeline.
 
+## N-gram
+
+A sequence of $n$ consecutive items (*the united states* is a trigram of word forms). A *skip-gram*
+allows gaps between its items. See [Word list](word-list.md).
+
 ## Node
 
 The word or phrase whose collocates are studied: the hits of the current query.
@@ -67,6 +72,11 @@ The word or phrase whose collocates are studied: the hits of the current query.
 
 A frequency divided by the size of the corpus, multiplied by a base: per million, per 100,000 or per
 10,000 tokens or words ([Settings](settings.md#relative-frequencies)).
+
+## Skip-gram
+
+An n-gram whose items may be separated by a few tokens in total (*make … that*). See
+[Word list › Skip-grams](word-list.md#skip-grams).
 
 ## Subcorpus
 

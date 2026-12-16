@@ -40,6 +40,7 @@ const ICONS = {
   tag: P('<path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>'),
   div: P('<path d="M4 20V10M9 20V6M14 20v-8M19 20V4"/><path d="M3 20h18"/>'),
   time: P('<path d="M4 19h16"/><path d="M4 15l4-5 4 3 7-8"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="13" r="1"/>'),
+  list: P('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/>'),
   cmp: P('<path d="M7 4v16M17 4v16"/><rect x="4" y="8" width="6" height="7" rx="1"/><rect x="14" y="6" width="6" height="9" rx="1"/>'),
 };
 function paintIcons(root = document) {
@@ -333,7 +334,7 @@ function renderQbars() {
 // ------------------------------------------------------------------ navigation
 const NO_CORPUS_PAGES = new Set(["corpora", "help"]);
 // the manual's chapter for each page ("?" next to the page title)
-const HELP_OF = { dash: "tour", kwic: "concordance", freq: "frequency", coll: "collocations", pat: "patterns", code: "coding",
+const HELP_OF = { dash: "tour", kwic: "concordance", freq: "frequency", wl: "word-list", coll: "collocations", pat: "patterns", code: "coding",
   kw: "keywords", cmp: "compare-groups", time: "over-time", div: "lexical-diversity", lex: "lexicons", thes: "similar-words",
   subc: "subcorpora", dup: "duplicates", info: "metadata", corpora: "corpora" };
 const MANUAL = "/static/manual/index.html";
@@ -385,6 +386,7 @@ function setPage(p, push = true) {
   if (p === "kwic") showKwicView();
   if (p === "dash") renderHistory();
   if (p === "div" && S.info && S.dvKey !== dvKey()) runDiv();
+  if (p === "wl") wlEnter();
   if (p === "code" && typeof codingEnter === "function") codingEnter();
   if ((p === "pat" || p === "dup") && typeof patEnter === "function") patEnter(p);
   if ((p === "lex" || p === "thes") && typeof lexEnter === "function") lexEnter(p);
@@ -1498,6 +1500,7 @@ function rerenderRf() {
   if (S.cmpRes) renderCmp(S.cmpRes);
   if (S.timeRes) renderTime(S.timeRes);
   if (S.kwRes) renderKw(...S.kwRes);
+  if (WL.res) renderWl(WL.res, WL.body);
   if (typeof LX !== "undefined" && LX.res && LX.builtFor === S.corpus) renderLex();
   if (typeof PT !== "undefined" && PT.builtFor === S.corpus) { if (PT.comp) renderComp(); if (PT.shell) renderShell(); }
 }
@@ -1512,8 +1515,9 @@ async function runKw() {
     attr: $("#kw-attr").value, direction: $("#kw-dir").value, sort: $("#kw-sort").value,
     min_freq: +$("#kw-min").value || 1, p_max: +$("#kw-p").value, bonferroni: $("#kw-bonf").checked,
     sm_n: +$("#kw-smn").value || 1, item_regex: $("#kw-regex").value.trim(), unit: $("#kw-unit").value,
-    basis: $("#kw-basis").value,
+    basis: $("#kw-basis").value, n: +$("#kw-n").value, skip: +$("#kw-skip").value,
   };
+  if (body.n > 1 && body.ref_type === "list") { showError("Key n-grams need a reference made of documents: choose the rest of the corpus, a subcorpus or another corpus."); return; }
   if (body.basis === "texts" && body.ref_type === "list") { showError("Keywords based on texts need a reference made of documents: choose the rest of the corpus, a subcorpus or another corpus."); return; }
   if (body.ref_type === "subcorpus" && !body.ref_id) body.ref_id = "all";
   if (body.ref_type === "corpus") body.ref_id = $("#kw-refcorpus-sub").value || null;
@@ -1523,13 +1527,14 @@ async function runKw() {
 }
 function renderKw(res, body) {
   S.kwRes = [res, body];
-  const ul = res.basis === "texts" ? "documents" : unitLabel(body.unit);
+  const ul = res.basis === "texts" ? "documents"
+    : res.n > 1 ? `${res.skip ? res.skip + "-skip-" : ""}${res.n}-gram occurrences` : unitLabel(body.unit);
   $("#kw-summary").replaceChildren(res.basis === "texts" ? el("span", { class: "chip" }, "text dispersion") : "", res.basis === "texts" ? " " : "",el("b", {}, res.focus_name), ` (${fmtInt(res.focus_size)} ${ul}) vs `,
     el("b", {}, res.ref_name), ` (${fmtInt(res.ref_size)} ${body.ref_type === "list" ? "in the list" : ul}) · `, el("b", {}, fmtInt(res.n_significant)),
     body.p_max < 1 ? ` significant at p ≤ ${fmtP(res.alpha)}` : " items", body.bonferroni && body.p_max < 1 ? ` (Bonferroni, ${fmtInt(res.n_tests)} tests)` : "");
   const attr = res.attr;
   const cols = [
-    { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(`[${attr}=="${quote(r.item)}"]`, body.focus)) },
+    { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(r.cql || `[${attr}=="${quote(r.item)}"]`, body.focus)) },
     { key: "item", label: "Item" },
     { key: "focus", label: "Freq focus", num: true, fmt: r => fmtInt(r.focus) },
     rfCol("pmw_focus", `${rfShort()} focus`, 1),
@@ -1597,6 +1602,7 @@ async function switchCorpus(id) {
   S.kwic = null; S.showForm = true; S.filter = null;
   S.ranFor = { freq: null, coll: null, cmp: null, time: null };
   for (const t of ["fr-table", "c-table", "kw-table", "cmp-groups", "cmp-pairs", "t-table", "u-table"]) { $("#" + t).replaceChildren(); delete S.tables[t]; }
+  wlReset();
   for (const x of ["#t-summary", "#t-stats", "#u-summary", "#u-classes-help"]) $(x).replaceChildren();
   $("#t-chart-card").hidden = true; $("#u-chart-card").hidden = true; $("#t-csv").disabled = true; $("#u-csv").disabled = true;
   for (const x of ["#fr-summary", "#c-summary", "#kw-summary", "#fr-stats", "#cmp-summary", "#cmp-stats", "#cmp-notes"]) $(x).replaceChildren();
@@ -1884,6 +1890,7 @@ function init() {
     $(btn).addEventListener("click", () => { const t = S.tables[tbl]; if (t) download(new Blob([csvOf(t.cols, t.rows)], { type: "text/csv" }), name); });
   }
   subcBind();
+  wlBind();
   $("#drawer-close").addEventListener("click", () => { $("#drawer").hidden = true; });
   $("#ctx-more").addEventListener("click", () => S.ctxLine && openContext(S.ctxLine, S.ctxWidth * 2));
   document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#drawer").hidden = true; closeMenus(); } });

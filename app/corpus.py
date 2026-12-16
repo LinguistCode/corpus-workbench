@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import sampling, stats
+from . import ngrams, sampling, stats
 from . import schema as schema_mod
 from . import subcorpora as subc_mod
 from .cql import CQLError, Matcher, parse
@@ -128,6 +128,8 @@ class Corpus:
         self.exclusions = self._load_exclusions()
         self._dup_cache = LRU(4)
         self._dist_cache = LRU(6)
+        self._ngram_cache = LRU(4)       # word lists and n-gram tables (ngrams.table)
+        self._wl_order = LRU(4)          # filtered and sorted rows of a word list, for paging
 
     def _per_doc_sum(self, w):
         """Sum of a per-token array over each document (int64), without a corpus-length cumsum."""
@@ -791,6 +793,9 @@ class Corpus:
         self._tokmask_cache.clear()
         self._hits_cache.clear()
         self._freq_cache.clear()
+        if hasattr(self, "_ngram_cache"):
+            self._ngram_cache.clear()
+            self._wl_order.clear()
 
     @property
     def doc_keys(self):
@@ -1317,6 +1322,101 @@ class Corpus:
             raise ValueError(f"Unknown frequency type {by}")
         return {"summary": summary, "rows": rows, "gof": gof, "by": by, "attr": attr}
 
+    # ------------------------------------------------------------------ word lists and n-grams
+    WL_SORTS = ("freq", "range", "dp", "arf", "item")
+
+    def ngram_table(self, sid, attr="lc", unit="words", n=1, skip=0, within_s=True):
+        """ngrams.table for a subcorpus, cached (see ngrams.py for the definitions)."""
+        within_s = bool(within_s) and n > 1
+        key = (sid or "all", attr, unit, int(n), int(skip), within_s)
+        with self.lock:
+            hit = self._ngram_cache.get(key)
+        if hit is not None:
+            return hit
+        res = ngrams.table(self, self.doc_mask(sid), attr, unit, int(n), int(skip), within_s)
+        with self.lock:
+            self._ngram_cache.put(key, res)
+        return res
+
+    def _wl_items(self, t, idx):
+        lex = self._lex[t["attr"]]
+        return [ngrams.item_string(lex, t["ids"][i]) for i in idx]
+
+    def wordlist_order(self, sid=None, attr="lc", unit="words", n=1, skip=0, within_s=True, min_freq=1,
+                       min_range=1, item_regex="", sort="freq"):
+        """The table of ngram_table and the rows that pass the filters, in the order of `sort`:
+        frequency, range or ARF (largest first), DP (most even first) or item (alphabetical).
+        Ties are broken by frequency, then alphabetically."""
+        if sort not in self.WL_SORTS:
+            raise ValueError(f"Unknown sort {sort}")
+        t = self.ngram_table(sid, attr, unit, n, skip, within_s)
+        key = (sid or "all", attr, unit, int(n), int(skip), bool(within_s) and n > 1, int(min_freq), int(min_range),
+               item_regex, sort)
+        with self.lock:
+            hit = self._wl_order.get(key)
+        if hit is not None:
+            return t, hit
+        rx = ngrams.compile_filter(item_regex)
+        idx = np.flatnonzero((t["f"] >= min_freq) & (t["range"] >= min_range))
+        strings = None
+        if rx is not None or sort == "item" or n > 1:
+            strings = self._wl_items(t, idx)
+        if rx is not None:
+            ok = np.fromiter((rx.fullmatch(s) is not None for s in strings), bool, len(strings))
+            idx = idx[ok]
+            strings = [s for s, o in zip(strings, ok) if o]
+        if n == 1:
+            alpha = self.rank(attr)[t["ids"][idx, 0]]
+        else:   # alphabetical rank of the n-gram strings (casefolded, as Corpus.rank)
+            order = sorted(range(len(idx)), key=lambda i: (strings[i].casefold(), strings[i]))
+            alpha = np.empty(len(idx), np.int64)
+            alpha[np.asarray(order, np.int64)] = np.arange(len(idx))
+        f = t["f"][idx]
+        if sort == "item":
+            o = np.argsort(alpha, kind="stable")
+        else:
+            if sort == "dp":
+                if t["dp"] is None:
+                    raise ValueError("DP needs at least two documents")
+                primary = t["dp"][idx]
+            else:
+                primary = -{"freq": t["f"], "range": t["range"], "arf": t["arf"]}[sort][idx].astype(float)
+            o = np.lexsort((alpha, -f, primary))
+        res = idx[o]
+        with self.lock:
+            self._wl_order.put(key, res)
+        return t, res
+
+    def wl_row(self, t, i, item=None):
+        N = t["N"]
+        f = int(t["f"][i])
+        row = {"item": item if item is not None else self._wl_items(t, [i])[0], "f": f,
+               "pm": f / N * 1e6 if N else 0.0, "range": int(t["range"][i]),
+               "range_pct": float(t["range"][i] / t["parts"] * 100) if t["parts"] else 0.0,
+               "dp": None if t["dp"] is None else float(t["dp"][i]),
+               "dp_norm": None if t["dp_norm"] is None else float(t["dp_norm"][i]),
+               "arf": float(t["arf"][i])}
+        items = [self._lex[t["attr"]][int(x)] for x in t["ids"][i]]
+        row["cql"] = ngrams.ngram_cql(t["attr"], items, t["skip"], t["within_s"], t["unit"])
+        return row
+
+    def wordlist(self, sid=None, attr="lc", unit="words", n=1, skip=0, within_s=True, min_freq=1, min_range=1,
+                 item_regex="", sort="freq", page=1, page_size=100):
+        """A page of the word list (n = 1) or n-gram list of a subcorpus, with its totals."""
+        if n > 1 and min_freq < 2:
+            min_freq = 2   # n-grams seen once are not kept (ngrams.table)
+        t, order = self.wordlist_order(sid, attr, unit, n, skip, within_s, min_freq, min_range, item_regex, sort)
+        page_size = max(1, min(int(page_size), 1000))
+        pages = max(1, -(-len(order) // page_size))
+        page = max(1, min(int(page), pages))
+        sel = order[(page - 1) * page_size: page * page_size]
+        rows = [self.wl_row(t, int(i)) for i in sel]
+        return {"rows": rows, "page": page, "pages": pages, "page_size": page_size, "total": int(len(order)),
+                "summary": {"N": t["N"], "parts": t["parts"], "types": t["types"], "occurrences": t["occurrences"],
+                            "n": t["n"], "skip": t["skip"], "within_s": t["within_s"], "attr": attr, "unit": unit,
+                            "min_freq": int(min_freq), "min_range": int(min_range),
+                            "subcorpus": self.subcorpus_name(sid)}}
+
     # ------------------------------------------------------------------ collocations
     def _freqs(self, sid, attr, unit="tokens"):
         key = (sid or "all", attr, unit)
@@ -1477,12 +1577,43 @@ class Corpus:
             self._freq_cache.put(key, res)
         return res
 
+    @staticmethod
+    def _key_select(st, a, b, min_freq, p_max, bonferroni, direction, sort, limit):
+        """Keyword selection shared by every keyness analysis. st: stats.keyness of the candidate
+        items, whose focus and reference counts are a and b. Returns (the rows to list, in order;
+        the significant rows; the number of tests; the threshold of p)."""
+        n_tests = max(1, len(a))
+        alpha = 1.0 if p_max >= 1 else (p_max / n_tests if bonferroni else p_max)
+        pos = (st["ll"] > 0) & (a >= min_freq)
+        neg = (st["ll"] < 0) & (b >= min_freq)
+        sig = st["p"] <= alpha
+        sel = {"positive": pos, "negative": neg, "both": pos | neg}[direction] & sig
+        j = np.flatnonzero(sel)
+        key = st.get(sort, st["ll"])[j]
+        if direction == "negative":
+            order = j[np.argsort(key if sort in ("ll", "log_ratio", "pct_diff", "simple_maths") else -key, kind="stable")]
+        elif direction == "both":
+            # simple maths is a ratio (1 = no difference): distance from 1 on a log scale
+            mag = np.abs(np.log(key)) if sort == "simple_maths" else np.abs(key)
+            order = j[np.argsort(-mag, kind="stable")]
+        else:
+            order = j[np.argsort(-key, kind="stable")]
+        return order[:limit], j, n_tests, alpha
+
     def keywords(self, focus=None, ref_type="rest", ref_id=None, ref_list=None, attr="lc",
                  unit="nopunctnum", min_freq=5, item_regex="", sm_n=1.0,
                  sort="ll", direction="positive", p_max=0.05, bonferroni=True, limit=500,
-                 ref_lowercase=True, ref_corpus: "Corpus | None" = None, basis="tokens"):
+                 ref_lowercase=True, ref_corpus: "Corpus | None" = None, basis="tokens", n=1, skip=0,
+                 within_s=True):
+        """Keywords (n = 1) or key n-grams / skip-grams (n >= 2, see _keywords_ngrams)."""
         if unit not in self.unit_masks:
             raise ValueError(f"Unknown counting unit {unit}")
+        if attr not in self.attrs:
+            raise ValueError(f"Unknown attribute {attr}")
+        if n != 1 or skip:
+            return self._keywords_ngrams(focus, ref_type, ref_id, attr, unit, int(n), int(skip), within_s, min_freq,
+                                         item_regex, sm_n, sort, direction, p_max, bonferroni, limit, ref_corpus,
+                                         basis)
         if basis == "texts":
             return self._keywords_texts(focus, ref_type, ref_id, attr, unit, min_freq, item_regex, sm_n, sort,
                                         direction, p_max, bonferroni, limit, ref_corpus)
@@ -1528,23 +1659,8 @@ class Corpus:
             cand &= np.fromiter((rx.fullmatch(x) is not None for x in lex), bool, len(lex))
         idx = np.flatnonzero(cand)
         st = stats.keyness(a[idx], b[idx], c, d, sm_n)
-        n_tests = max(1, len(idx))
-        alpha = 1.0 if p_max >= 1 else (p_max / n_tests if bonferroni else p_max)
-        pos = (st["ll"] > 0) & (a[idx] >= min_freq)
-        neg = (st["ll"] < 0) & (b[idx] >= min_freq)
-        sig = st["p"] <= alpha
-        sel = {"positive": pos, "negative": neg, "both": pos | neg}[direction] & sig
-        j = np.flatnonzero(sel)
-        key = st.get(sort, st["ll"])[j]
-        if direction == "negative":
-            order = j[np.argsort(key if sort in ("ll", "log_ratio", "pct_diff", "simple_maths") else -key, kind="stable")]
-        elif direction == "both":
-            # simple maths is a ratio (1 = no difference): distance from 1 on a log scale
-            mag = np.abs(np.log(key)) if sort == "simple_maths" else np.abs(key)
-            order = j[np.argsort(-mag, kind="stable")]
-        else:
-            order = j[np.argsort(-key, kind="stable")]
-        order = order[:limit]
+        order, j, n_tests, alpha = self._key_select(st, a[idx], b[idx], min_freq, p_max, bonferroni, direction,
+                                                    sort, limit)
         rows = [{"item": lex[idx[k]], "focus": int(a[idx[k]]), "ref": int(b[idx[k]]),
                  **{name: float(v[k]) for name, v in st.items()}} for k in order]
         if rows:  # ARF of each item in the focus corpus
@@ -1565,6 +1681,119 @@ class Corpus:
         return {"focus_name": focus_name, "ref_name": ref_name, "focus_size": c,
                 "ref_size": int(d), "n_tests": int(n_tests), "alpha": alpha, "n_significant": int(len(j)),
                 "attr": attr, "rows": rows}
+
+    def _keywords_ngrams(self, focus, ref_type, ref_id, attr, unit, n, skip, within_s, min_freq, item_regex, sm_n,
+                         sort, direction, p_max, bonferroni, limit, ref_corpus, basis):
+        """Key n-grams and key skip-grams: the keyness statistics of keywords() on n-gram counts
+        (ngrams.py). Occurrences (basis "tokens"): a, b = occurrences of the n-gram, c, d = all
+        n-gram occurrences of the same kind (n, skip) in the focus and the reference. Texts:
+        a, b = documents containing the n-gram, c, d = documents. Against another corpus, items
+        are matched by string, as for keywords; n-grams with an item unknown in the focus corpus
+        count in d but are not listed."""
+        ngrams.check_params(n, skip)
+        if ref_type == "list":
+            raise ValueError("Key n-grams need a reference made of documents (the rest of the corpus, a subcorpus "
+                             "or another corpus), not a frequency list")
+        within_s = bool(within_s)
+        lex = self._lex[attr]
+        V = len(lex) + 1          # id len(lex): an item of the reference corpus unknown here
+
+        def keep_of(c, dm):
+            k = dm[c.doc_id]
+            u = c.unit_masks[unit]
+            return k & u if u is not None else k
+
+        fm = self.doc_mask(focus)
+        if ref_type in ("rest", "subcorpus"):
+            if ref_type == "rest":
+                if (focus or "all") == "all":
+                    raise ValueError("The focus is the whole corpus, so there is no 'rest': choose a subcorpus as "
+                                     "focus, or another subcorpus as reference")
+                rm = self.doc_mask(None) & ~fm
+                ref_name = "Rest of corpus"
+            else:
+                if (ref_id or "all") == (focus or "all"):
+                    raise ValueError("Focus and reference are the same subcorpus")
+                rm = self.doc_mask(ref_id)
+                ref_name = self.subcorpus_name(ref_id)
+            (res,), dicts, T = ngrams.count([(self, self._cols[attr], keep_of(self, fm | rm))], n, skip, within_s, V)
+            g, doc, st = res
+            inf, inr = fm[doc], rm[doc]
+            ga, da, sa = g[inf], doc[inf], st[inf]
+            gb, db = g[inr], doc[inr]
+            ref_docs = self.n_docs
+        elif ref_type == "corpus":
+            if ref_corpus is None:
+                raise ValueError("Choose a reference corpus")
+            if ref_corpus is self and (ref_id or "all") == (focus or "all"):
+                raise ValueError("Focus and reference are the same")
+            idx = self.lex_index(attr)
+            mp = np.fromiter((idx.get(x, len(lex)) for x in ref_corpus.lexicon(attr)), np.int64,
+                             len(ref_corpus.lexicon(attr)))
+            rm = ref_corpus.doc_mask(ref_id)
+            (fa, fb), dicts, T = ngrams.count([(self, self._cols[attr], keep_of(self, fm)),
+                                               (ref_corpus, mp[ref_corpus.attr(attr)], keep_of(ref_corpus, rm))],
+                                              n, skip, within_s, V)
+            ga, da, sa = fa
+            gb, db, _ = fb
+            ref_docs = ref_corpus.n_docs
+            ref_name = ref_corpus.meta.get("name", ref_corpus.cid) + \
+                ("" if (ref_id or "all") == "all" else f" / {ref_corpus.subcorpus_name(ref_id)}")
+        else:
+            raise ValueError(f"Unknown reference type {ref_type}")
+        fa_occ = np.bincount(ga, minlength=T)
+        fb_occ = np.bincount(gb, minlength=T)
+        if basis == "texts":
+            a = np.bincount(ngrams.uniq(ga * self.n_docs + da) // self.n_docs, minlength=T)
+            b = np.bincount(ngrams.uniq(gb * ref_docs + db) // ref_docs, minlength=T)
+            c, d = int(fm.sum()), int(rm.sum())
+        else:
+            a, b = fa_occ, fb_occ
+            c, d = int(a.sum()), int(b.sum())
+        if c == 0 or d == 0:
+            raise ValueError("Focus or reference is empty")
+        cand = np.flatnonzero((a >= min_freq) | (b >= min_freq))
+        ids = ngrams.decode(cand, dicts, V)
+        known = (ids < len(lex)).all(axis=1)
+        cand, ids = cand[known], ids[known]
+        strings = [ngrams.item_string(lex, r) for r in ids]
+        rx = ngrams.compile_filter(item_regex)
+        if rx is not None:
+            ok = np.fromiter((rx.fullmatch(x) is not None for x in strings), bool, len(strings))
+            cand, ids = cand[ok], ids[ok]
+            strings = [x for x, o in zip(strings, ok) if o]
+        a, b = a.astype(np.int64), b.astype(np.int64)
+        st = stats.keyness(a[cand], b[cand], c, d, sm_n)
+        order, j, n_tests, alpha = self._key_select(st, a[cand], b[cand], min_freq, p_max, bonferroni, direction,
+                                                    sort, limit)
+        rows = []
+        for k in order:
+            t = cand[k]
+            r = {"item": strings[k], "focus": int(a[t]), "ref": int(b[t]),
+                 **{name: float(v[k]) for name, v in st.items()},
+                 "cql": ngrams.ngram_cql(attr, [lex[int(x)] for x in ids[k]], skip, within_s, unit)}
+            if basis == "texts":
+                r.update(focus_tokens=int(fa_occ[t]), ref_tokens=int(fb_occ[t]),
+                         pct_focus=a[t] / c * 100, pct_ref=b[t] / d * 100)
+            rows.append(r)
+        if rows and basis != "texts":   # ARF of each n-gram in the focus (text of its tokens of the unit)
+            kf = keep_of(self, fm)
+            rank = np.cumsum(kf, dtype=np.int64) - 1
+            listed = cand[order]
+            hit = np.isin(ga, listed)
+            gid, _, arf = stats.arf_grouped(ga[hit], rank[sa[hit]], int(kf.sum()))
+            arf_of = dict(zip(gid.tolist(), arf.tolist()))
+            for r, t in zip(rows, listed):
+                r["arf_focus"] = arf_of.get(int(t))
+        focus_name = self.subcorpus_name(focus)
+        if ref_type == "corpus":
+            focus_name = self.meta.get("name", self.cid) + ("" if (focus or "all") == "all" else f" / {focus_name}")
+        out = {"focus_name": focus_name, "ref_name": ref_name, "focus_size": c, "ref_size": d,
+               "n_tests": int(n_tests), "alpha": alpha, "n_significant": int(len(j)), "attr": attr, "rows": rows,
+               "n": n, "skip": skip, "within_s": within_s}
+        if basis == "texts":
+            out["basis"] = "texts"
+        return out
 
     def _keywords_texts(self, focus, ref_type, ref_id, attr, unit, min_freq, item_regex, sm_n, sort, direction,
                         p_max, bonferroni, limit, ref_corpus):
@@ -1608,23 +1837,8 @@ class Corpus:
             cand &= np.fromiter((rx.fullmatch(x) is not None for x in lex), bool, len(lex))
         idx = np.flatnonzero(cand)
         st = stats.keyness(a[idx], b[idx], c, d, sm_n)
-        n_tests = max(1, len(idx))
-        alpha = 1.0 if p_max >= 1 else (p_max / n_tests if bonferroni else p_max)
-        pos = (st["ll"] > 0) & (a[idx] >= min_freq)
-        neg = (st["ll"] < 0) & (b[idx] >= min_freq)
-        sig = st["p"] <= alpha
-        sel = {"positive": pos, "negative": neg, "both": pos | neg}[direction] & sig
-        j = np.flatnonzero(sel)
-        key = st.get(sort, st["ll"])[j]
-        if direction == "negative":
-            order = j[np.argsort(key if sort in ("ll", "log_ratio", "pct_diff", "simple_maths") else -key, kind="stable")]
-        elif direction == "both":
-            # simple maths is a ratio (1 = no difference): distance from 1 on a log scale
-            mag = np.abs(np.log(key)) if sort == "simple_maths" else np.abs(key)
-            order = j[np.argsort(-mag, kind="stable")]
-        else:
-            order = j[np.argsort(-key, kind="stable")]
-        order = order[:limit]
+        order, j, n_tests, alpha = self._key_select(st, a[idx], b[idx], min_freq, p_max, bonferroni, direction,
+                                                    sort, limit)
         rows = [{"item": lex[idx[k]], "focus": int(a[idx[k]]), "ref": int(b[idx[k]]),
                  "focus_tokens": int(fa[idx[k]]), "ref_tokens": int(fb[idx[k]]),
                  "pct_focus": a[idx[k]] / c * 100, "pct_ref": b[idx[k]] / d * 100,

@@ -8,6 +8,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="artstein2008"></a>Artstein, Ron & Massimo Poesio. 2008. Inter-coder agreement for computational linguistics. *Computational Linguistics* 34(4). 555–596.
 
+<a id="biber1999"></a>Biber, Douglas, Stig Johansson, Geoffrey Leech, Susan Conrad & Edward Finegan. 1999. *Longman grammar of spoken and written English*. Harlow: Longman.
+
 <a id="brezina2018"></a>Brezina, Vaclav. 2018. *Statistics in corpus linguistics: A practical guide*. Cambridge: Cambridge University Press.
 
 <a id="brezina2015"></a>Brezina, Vaclav, Tony McEnery & Stephen Wattam. 2015. Collocations in context: A new perspective on collocation networks. *International Journal of Corpus Linguistics* 20(2). 139–173.
@@ -61,6 +63,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 <a id="gries2008"></a>Gries, Stefan Th. 2008. Dispersions and adjusted frequencies in corpora. *International Journal of Corpus Linguistics* 13(4). 403–437.
 
 <a id="gries2015"></a>Gries, Stefan Th. 2015. The most under-used statistical method in corpus linguistics: Multi-level (and mixed-effects) models. *Corpora* 10(1). 95–125.
+
+<a id="guthrie2006"></a>Guthrie, David, Ben Allison, Wei Liu, Louise Guthrie & Yorick Wilks. 2006. A closer look at skip-gram modelling. In *Proceedings of the Fifth International Conference on Language Resources and Evaluation (LREC 2006)*. Genoa: European Language Resources Association.
 
 <a id="haberman1973"></a>Haberman, Shelby J. 1973. The analysis of residuals in cross-classified tables. *Biometrics* 29(1). 205–220.
 
