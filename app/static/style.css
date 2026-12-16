@@ -368,6 +368,8 @@ table.cmp-pairs td.sep, table.cmp-pairs th.sep { border-left: 2px solid var(--ou
 svg.boxplot { width: 100%; height: auto; display: block; }
 svg.boxplot text { font-family: var(--font-body); font-size: 12px; fill: var(--on-surface-variant); }
 svg.boxplot text.lab { fill: var(--on-surface); font-weight: 600; font-size: 13px; }
+svg.mini-disp { width: 120px; height: 14px; display: block; border-radius: 2px; }
+#fr-table td.doc-name { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #cmp-subcs { flex-basis: 100%; }
 
 /* over time */
@@ -493,6 +495,7 @@ tr.excl td:first-child { text-decoration: none; }
 .th-table a.only { font-weight: 800; color: var(--primary); }
 .posl { font-size: .75em; color: var(--outline); }
 .stat-line code, #cd-info code, #k-chips code { display: inline-block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.stat-line .cpn code { max-width: none; white-space: normal; }
 .menu-form.sub { padding: 0; }
 
 /* metadata schema editor (Corpus info) */

@@ -146,10 +146,30 @@ def test_dp_sparse_equals_dispersion():
         if v.sum() == 0:
             continue
         nz = np.flatnonzero(v)
-        dp, dpn = stats.dp_sparse(np.zeros(len(nz), np.int64), nz, v[nz], np.array([v.sum()]), sizes, parts)
+        got = stats.dp_sparse(np.zeros(len(nz), np.int64), nz, v[nz], np.array([v.sum()]), sizes, parts)
         ref = stats.dispersion(v[parts], sizes[parts])
-        assert dp[0] == pytest.approx(ref["dp"], abs=1e-12)
-        assert dpn[0] == pytest.approx(ref["dp_norm"], abs=1e-12)
+        for k in ("dp", "dp_norm", "cv", "juilland_d"):
+            assert got[k][0] == pytest.approx(ref[k], abs=1e-12), k
+        assert got["sd"][0] == pytest.approx(ref["sd"], rel=1e-9)
+
+
+def test_juilland_d_by_hand():
+    """Juilland's D on relative frequencies (Juilland & Chang-Rodríguez 1964; Gries 2008):
+    v = (3, 1, 2, 1) in parts of 11, 8, 6, 9 words (lc 'fear' in the hand corpus)."""
+    v, n = [Fraction(3), Fraction(1), Fraction(2), Fraction(1)], [11, 8, 6, 9]
+    r = [a / b for a, b in zip(v, n)]
+    mean = sum(r) / 4
+    var = sum((x - mean) ** 2 for x in r) / 4          # population variance
+    sd = math.sqrt(var)
+    cv = sd / float(mean)
+    d = stats.dispersion([3, 1, 2, 1], n)
+    assert d["sd"] == pytest.approx(sd * 1e6, rel=1e-12)
+    assert d["cv"] == pytest.approx(cv, rel=1e-12)
+    assert d["juilland_d"] == pytest.approx(1 - cv / math.sqrt(3), rel=1e-12)
+    # bounds: the same relative frequency everywhere -> D = 1, CV = 0; one part -> D = 0
+    even = stats.dispersion([2, 4, 6], [10, 20, 30])
+    assert even["juilland_d"] == pytest.approx(1) and even["cv"] == pytest.approx(0, abs=1e-12)
+    assert stats.dispersion([0, 5, 0, 0], [10, 20, 30, 40])["juilland_d"] == pytest.approx(0, abs=1e-12)
 
 
 # ------------------------------------------------------------------ brute force
@@ -182,7 +202,7 @@ def brute(c, dm, attr, unit, n, k, within_s):
         disp = stats.dispersion(per_doc[parts], sizes[parts])
         _, _, arf = stats.arf_grouped(np.zeros(f, np.int64), rank[starts], N)
         out[typ] = (f, int((per_doc > 0).sum()), disp["dp"] if disp else None, disp["dp_norm"] if disp else None,
-                    float(arf[0]))
+                    float(arf[0]), disp["juilland_d"] if disp else None, disp["cv"] if disp else None)
     return out, N
 
 
@@ -198,14 +218,16 @@ def test_matches_brute_force(tmp_path_factory, unit, n, k):
         t = ngrams.table(c, dm, "lc", unit, n, k, within_s)
         assert t["N"] == N
         got = {tuple(int(x) for x in t["ids"][i]): (int(t["f"][i]), int(t["range"][i]), float(t["dp"][i]),
-                                                     float(t["dp_norm"][i]), float(t["arf"][i]))
+                                                     float(t["dp_norm"][i]), float(t["arf"][i]),
+                                                     float(t["juilland_d"][i]), float(t["cv"][i]))
                for i in range(len(t["f"]))}
         assert got.keys() == exp.keys()
-        for typ, (f, r, dp, dpn, arf) in exp.items():
+        for typ, (f, r, dp, dpn, arf, d, cv) in exp.items():
             g = got[typ]
             assert g[:2] == (f, r)
             assert g[2] == pytest.approx(dp, abs=1e-12) and g[3] == pytest.approx(dpn, abs=1e-12)
             assert g[4] == pytest.approx(arf, abs=1e-9)
+            assert g[5] == pytest.approx(d, abs=1e-9) and g[6] == pytest.approx(cv, rel=1e-9)
 
 
 _SMALL = {}

@@ -49,6 +49,8 @@ of the table ([Dunning 1993](references.md#dunning1993)), with $0 \ln 0 = 0$.
 | Relative frequency | everywhere | $f / N \times 10^6$ (or $10^5$, $10^4$) | — |
 | Range | Frequency, Word list | documents with at least one hit | — |
 | DP, DP<sub>norm</sub> | Frequency, Word list | [Dispersion](frequency.md#dispersion) | [Gries 2008](references.md#gries2008); [Lijffijt & Gries 2012](references.md#lijffijt2012) |
+| SD, CV, Juilland's D | Frequency, Word list | [Dispersion](frequency.md#dispersion), on the relative frequencies of the documents | [Juilland & Chang-Rodríguez 1964](references.md#juilland1964); [Gries 2008](references.md#gries2008); [Brezina 2018](references.md#brezina2018) |
+| Dispersion plot | Frequency | [Dispersion plot](frequency.md#reading-the-results) | — |
 | N-grams, skip-grams | Word list, Keywords | [Word list › How it is counted](word-list.md#how-it-is-counted) | [Biber et al. 1999](references.md#biber1999); [Guthrie et al. 2006](references.md#guthrie2006) |
 | ARF | Frequency, Word list, Keywords | [Average reduced frequency](frequency.md#average-reduced-frequency) | [Savický & Hlaváčová 2002](references.md#savicky2002) |
 | χ², G, Cohen's w | Frequency | [Goodness of fit](frequency.md#goodness-of-fit) | [Pearson 1900](references.md#pearson1900); [Cohen 1988](references.md#cohen1988) |
@@ -62,6 +64,10 @@ of the table ([Dunning 1993](references.md#dunning1993)), with $0 \ln 0 = 0$.
 | MI3 | $\log_2 \frac{O_{11}^3}{E_{11}}$ | [Daille 1994](references.md#daille1994) |
 | T-score | $\frac{O_{11} - E_{11}}{\sqrt{O_{11}}}$ | [Church et al. 1991](references.md#church1991) |
 | G² | four-cell log-likelihood | [Dunning 1993](references.md#dunning1993) |
+| MU, MI2, z-score, Dice, MS | [Other measures](collocations.md#other-measures) | [Brezina, McEnery & Wattam 2015](references.md#brezina2015) |
+| Log Ratio | $\log_2 \frac{O_{11}/R_1}{O_{21}/R_2}$ | [Hardie 2014](references.md#hardie2014) |
+| Delta P (two directions) | $\frac{O_{11}}{R_1} - \frac{O_{21}}{R_2}$, $\frac{O_{11}}{C_1} - \frac{O_{12}}{C_2}$ | [Gries 2013](references.md#gries2013) |
+| CPN | [Reporting the settings](collocations.md#reporting-the-settings-cpn) | [Brezina, McEnery & Wattam 2015](references.md#brezina2015) |
 
 $E_{11} = f_A f_B / N$ with Sketch Engine counting, $R_1 C_1 / N$ with span-based counting
 ([Evert 2008](references.md#evert2008)); see [Counting co-occurrences](collocations.md#counting-co-occurrences).

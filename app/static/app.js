@@ -110,10 +110,11 @@ function csvOf(cols, rows) {
   return [c2.map(c => esc(c.label)).join(","), ...rows.map(r => c2.map(c => esc(c.csv ? c.csv(r) : r[c.key])).join(","))].join("\n");
 }
 
-// sortable table. cols: {key,label,num,fmt,link,title,sortVal,noCsv}
+// sortable table. cols: {key,label,num,fmt,link,title,sortVal,noCsv,csvOnly}
 function renderTable(id, cols, rows, opts = {}) {
   const t = $("#" + id);
   const st = S.tables[id] = { cols, rows, opts, sortKey: null, desc: false };
+  cols = cols.filter(c => !c.csvOnly);
   const draw = () => {
     t.replaceChildren();
     t.append(el("thead", {}, el("tr", {}, cols.map(c => el("th", {
@@ -393,7 +394,7 @@ function setPage(p, push = true) {
   if (p === "corpora" && typeof mgEnter === "function") mgEnter();
   if (["freq", "coll", "cmp", "time"].includes(p)) {
     renderQbars();
-    const extra = p === "freq" ? $("#fr-by").value : p === "cmp" ? cmpKey() : p === "time" ? timeKey() : "";
+    const extra = p === "freq" ? freqKey() : p === "cmp" ? cmpKey() : p === "time" ? timeKey() : "";
     if (S.q.text.trim() && S.ranFor[p] !== qKey() + extra) ({ freq: runFreq, coll: runColl, cmp: runCmp, time: runTime })[p]();
   }
   window.scrollTo({ top: 0 });
@@ -605,13 +606,58 @@ async function runFreq() {
   showError("");
   const [by, attr] = $("#fr-by").value.split(":");
   try {
-    const res = await api("/api/frequency", { ...queryBody(), by, attr: attr || null });
-    S.ranFor.freq = qKey() + $("#fr-by").value;
+    const res = await api("/api/frequency", { ...queryBody(), by, attr: attr || null, zero_docs: by === "doc" && $("#fr-zero").checked });
+    S.ranFor.freq = qKey() + freqKey();
     renderFreq(res, by, attr);
   } catch (e) { showError(e.message); }
 }
+const freqKey = () => $("#fr-by").value + ($("#fr-by").value === "doc" && $("#fr-zero").checked ? ":zero" : "");
+// dispersion plot: one lane per group of documents, the hits binned along the lane's text
+function dispPlot(plot) {
+  const W = 1100, padL = 170, padR = 16, laneH = 30, barH = 18, top = 6;
+  const lanes = plot.lanes, B = plot.bins, w = W - padL - padR;
+  const H = top + lanes.length * laneH + 34;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "boxplot disp-plot");
+  const add = (parent, tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; parent.append(e); return e; };
+  const maxc = Math.max(1, ...lanes.flatMap(l => l.bins.map(b => b[1])));
+  lanes.forEach((l, i) => {
+    const y = top + i * laneH;
+    const lab = l.label.length > 22 ? l.label.slice(0, 21) + "…" : l.label;
+    add(add(svg, "text", { x: padL - 10, y: y + barH / 2 + 4.5, "text-anchor": "end", class: "lab" }, `${lab} (${fmtInt(l.hits)})`), "title", {}, `${l.label}: ${fmtInt(l.hits)} hits in ${fmtInt(l.docs)} documents, ${fmtInt(l.size)} ${unitLabel(plot.unit)}`);
+    add(svg, "rect", { x: padL, y, width: w, height: barH, fill: "var(--surface-container)" });
+    for (const d of l.doc_starts || []) add(svg, "line", { x1: padL + d * w / B, x2: padL + d * w / B, y1: y, y2: y + barH, stroke: "var(--outline-variant)", "stroke-width": 1 });
+    for (const [b, c] of l.bins) {
+      const r = add(svg, "rect", { x: padL + b * w / B, y, width: Math.max(1.5, w / B), height: barH, fill: "var(--primary)", "fill-opacity": (0.35 + 0.65 * c / maxc).toFixed(3) });
+      add(r, "title", {}, `${fmtInt(c)} hit${c > 1 ? "s" : ""} at ${fmtNum(100 * b / B, 1)}–${fmtNum(100 * (b + 1) / B, 1)}% of the text`);
+    }
+  });
+  const axisY = top + lanes.length * laneH + 2;
+  for (const p of [0, 25, 50, 75, 100]) {
+    const x = padL + p / 100 * w;
+    add(svg, "line", { x1: x, x2: x, y1: axisY - 2, y2: axisY + 4, stroke: "var(--outline)" });
+    add(svg, "text", { x, y: axisY + 17, "text-anchor": p === 0 ? "start" : p === 100 ? "end" : "middle" }, `${p}%`);
+  }
+  add(svg, "text", { x: padL + w / 2, y: H - 1, "text-anchor": "middle" }, "position in the text (start → end)");
+  return svg;
+}
+// small dispersion plot of one document (positions of its hits in row_bins equal parts)
+function miniDisp(bins, B) {
+  const ns = "http://www.w3.org/2000/svg", W = 120, H = 14;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "mini-disp");
+  const add = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); svg.append(e); return e; };
+  add("rect", { x: 0, y: 0, width: W, height: H, fill: "var(--surface-container)" });
+  const maxc = Math.max(1, ...bins.map(b => b[1]));
+  for (const [b, c] of bins) add("rect", { x: b * W / B, y: 0, width: Math.max(1.2, W / B), height: H, fill: "var(--primary)", "fill-opacity": (0.45 + 0.55 * c / maxc).toFixed(3) });
+  return svg;
+}
 function renderFreq(res, by, attr) {
   S.freqRes = [res, by, attr];
+  $("#fr-zero-l").hidden = by !== "doc";
   const sm = res.summary;
   $("#fr-summary").replaceChildren(el("b", {}, fmtInt(sm.total)), " hits · ", el("b", {}, fmtRf(sm.pm, 2)), ` ${rfLong()} ${unitLabel()} · ${subcName()} (${fmtInt(sm.size)} ${unitLabel()})`);
   const cards = $("#fr-stats");
@@ -621,6 +667,8 @@ function renderFreq(res, by, attr) {
     card("Range (documents)", `${fmtInt(sm.dispersion.range)} / ${fmtInt(sm.dispersion.parts)}`);
     card("DP / DPnorm", `${fmtNum(sm.dispersion.dp, 3)} / ${fmtNum(sm.dispersion.dp_norm, 3)}`,
       "Deviation of proportions over documents (Gries 2008; Lijffijt & Gries 2012): 0 = even, 1 = maximally uneven.");
+    card("Juilland's D / CV", `${fmtNum(sm.dispersion.juilland_d, 3)} / ${fmtNum(sm.dispersion.cv, 2)}`,
+      `On the relative frequencies in the documents: CV = SD / mean (SD = ${fmtRf(sm.dispersion.sd, 2)} ${rfLong()}); D = 1 − CV / √(n − 1) (Juilland & Chang-Rodríguez 1964): 1 = even, 0 = all in one document. D depends on the number of documents (Gries 2008).`);
   }
   if (sm.arf !== undefined) card("ARF", `${fmtNum(sm.arf, 1)}  (${fmtNum(100 * sm.arf / Math.max(1, sm.total), 1)}% of f)`,
     "Average reduced frequency (Savický & Hlaváčová 2002): the frequency discounted for clustering. Equal to f when the hits are evenly spread through the searched text, close to 1 when they all occur together.");
@@ -631,6 +679,13 @@ function renderFreq(res, by, attr) {
     card("Cohen's w", fmtNum(g.cohen_w, 3), "√(χ²/n). Benchmarks: 0.1 small, 0.3 medium, 0.5 large.");
     if (g.min_expected < 5) card("Warning", `min. expected = ${fmtNum(g.min_expected, 1)} (< 5)`, "", true);
   }
+  const plot = res.plot;
+  $("#fr-plot-card").hidden = !(plot && sm.total);
+  if (plot && sm.total) {
+    $("#fr-plot-title").textContent = by === "doc_attr" ? `Dispersion plot by ${attrLabel(attr)}` : "Dispersion plot";
+    $("#fr-plot").replaceChildren(dispPlot(plot));
+  }
+  if (by === "doc" && sm.docs_total > sm.docs_listed) card("Documents listed", `${fmtInt(sm.docs_listed)} / ${fmtInt(sm.docs_total)}`, "Only the documents with the most hits are listed");
   const maxPm = Math.max(1e-9, ...res.rows.map(r => r.pm || 0));
   const maxPct = Math.max(1e-9, ...res.rows.map(r => r.pct || 0));
   const bar = (v, max, f = fmtNum) => el("span", {}, el("span", { class: "bar", style: `width:${Math.round(90 * v / max)}px` }), " ", f(v, 2));
@@ -655,10 +710,11 @@ function renderFreq(res, by, attr) {
     const extra = kwicKeys(null).slice(0, 2).map(attrOf).filter(Boolean).map(a => ({ key: "m_" + a.name, label: a.label, sortVal: r => r.meta[a.name] || "", fmt: r => r.meta[a.name] || "", csv: r => r.meta[a.name] || "" }));
     cols = [
       { key: "pn", label: "", noCsv: true, noSort: true, cls: "pn", fmt: r => pnButtons(() => concordanceFor(withDoc(cql, "file", r.value), sub, keepFilter)) },
-      { key: "value", label: "Document" }, ...extra,
+      { key: "value", label: "Document", cls: "doc-name", fmt: r => el("span", { title: r.value }, r.value) }, ...extra,
       { key: "hits", label: "Frequency", num: true, fmt: r => fmtInt(r.hits) },
       rfBar,
       { key: "size", label: cap(unitLabel()), num: true, fmt: r => fmtInt(r.size) },
+      { key: "disp", label: "Dispersion", noCsv: true, noSort: true, title: "Positions of the hits in the document (start → end), in 100 equal parts", fmt: r => r.hits ? miniDisp(r.bins, res.row_bins) : "" },
     ];
   } else {
     cols = [
@@ -675,6 +731,25 @@ function renderFreq(res, by, attr) {
 }
 
 // ------------------------------------------------------------------ collocations
+// association measures of the Collocations page (keys of stats.CPN_STATS); short = column / network label
+const COLL_STATS = {
+  logdice: { short: "logDice", dec: 2, title: "14 + log2(2·O11 / (f_node + f_collocate)) (Rychlý 2008); max 14" },
+  ll: { short: "Log-likelihood", dec: 1, title: "Dunning (1993). – = undefined: the co-occurrences exceed the frequency of the node or of the collocate, so the 2×2 table has a negative cell" },
+  mi: { short: "MI", dec: 2, title: "log2(O11 / E11) (Church & Hanks 1990)" },
+  mi3: { short: "MI3", dec: 2, title: "log2(O11³ / E11) (Daille 1994)" },
+  t: { short: "T-score", dec: 2, title: "(O11 − E11) / √O11 (Church, Gale, Hanks & Hindle 1991)" },
+  freq: { short: "Co-occ.", dec: 0, title: "Co-occurrence frequency O11" },
+  mu: { short: "MU", dec: 2, title: "O11 / E11 (Brezina, McEnery & Wattam 2015)" },
+  mi2: { short: "MI2", dec: 2, title: "log2(O11² / E11) (Brezina, McEnery & Wattam 2015)" },
+  z: { short: "z-score", dec: 2, title: "(O11 − E11) / √E11 (Brezina, McEnery & Wattam 2015)" },
+  dice: { short: "Dice", dec: 4, title: "2·O11 / (f_node + f_collocate); logDice = 14 + log2 Dice" },
+  log_ratio: { short: "Log Ratio", dec: 2, title: "log2((O11 / R1) / (O21 / R2)): the collocate's relative frequency near the node vs elsewhere; a zero replaced by 0.5 (Hardie 2014)" },
+  ms: { short: "MS", dec: 4, title: "Minimum sensitivity min(O11 / R1, O11 / C1) (Brezina, McEnery & Wattam 2015)" },
+  delta_p: { short: "ΔP coll.|node", dec: 4, title: "Delta P = P(collocate | node) − P(collocate | no node) = O11/R1 − O21/R2 (Gries 2013)" },
+  delta_p_rev: { short: "ΔP node|coll.", dec: 4, title: "Delta P = P(node | collocate) − P(node | no collocate) = O11/C1 − O12/C2 (Gries 2013)" },
+};
+const collScore = (r, stat) => stat === "freq" ? r.f_ab : r[stat];
+const collStatName = stat => COLL_STATS[stat]?.short || stat;
 async function runColl() {
   if (!S.q.text.trim()) { showError("Type a query first."); return; }
   showError("");
@@ -685,7 +760,8 @@ async function runColl() {
     S.ranFor.coll = qKey();
     $("#c-summary").replaceChildren("Node: ", el("b", {}, fmtInt(res.f_a)), ` hits · ${subcName()} (N = ${fmtInt(res.n)} ${unitLabel()}) · range ${body.left}L–${body.right}R${body.within_s ? " within sentence" : ""} · `,
       el("b", {}, fmtInt(res.rows.length)), " collocates",
-      res.expected === "span" ? ` · span-based counting (Evert 2008): R1 = ${fmtInt(res.span_tokens)} tokens in the spans, sample N = ${fmtInt(res.sample)}` : "");
+      res.expected === "span" ? ` · span-based counting (Evert 2008): R1 = ${fmtInt(res.span_tokens)} tokens in the spans, sample N = ${fmtInt(res.sample)}` : "",
+      " · ", el("span", { class: "cpn", title: "Collocation parameters notation (Brezina, McEnery & Wattam 2015): statistic ID and name (version a = expected frequency from the node frequency), cut-off, span, minimum frequency of the collocate (C) and of the collocation (NC), filters. Report it with the results." }, "CPN ", el("code", {}, res.cpn)));
     const span = res.expected === "span";
     const attr = res.attr;
     const sub = $("#subc").value || null;
@@ -697,11 +773,11 @@ async function runColl() {
       { key: "f_b", label: "Candidate freq", num: true, fmt: r => fmtInt(r.f_b), title: "Frequency of the collocate in the (sub)corpus" },
       { key: "left", label: "L", num: true, fmt: r => fmtInt(r.left) },
       { key: "right", label: "R", num: true, fmt: r => fmtInt(r.right) },
-      { key: "logdice", label: "logDice", num: true, fmt: r => fmtNum(r.logdice, 2), title: "Rychlý (2008); max 14" },
-      { key: "mi", label: "MI", num: true, fmt: r => fmtNum(r.mi, 2), title: "Church & Hanks (1990); " + (span ? "expected R1·C1/N (span-based, Evert 2008)" : "expected f_A·f_B/N as in Sketch Engine (no window-span factor)") },
-      { key: "mi3", label: "MI3", num: true, fmt: r => fmtNum(r.mi3, 2), title: "Daille (1994)" },
-      { key: "t", label: "T-score", num: true, fmt: r => fmtNum(r.t, 2), title: "Church, Gale, Hanks & Hindle (1991)" },
-      { key: "ll", label: "Log-likelihood", num: true, fmt: r => fmtNum(r.ll, 1), title: "Dunning (1993). – = undefined: the co-occurrences exceed the frequency of the node or of the collocate, so the 2×2 table has a negative cell" },
+      ...["logdice", "mi", "mi3", "t", "ll", "mu", "mi2", "z", "dice", "log_ratio", "ms", "delta_p", "delta_p_rev"].map(k => ({
+        key: k, label: COLL_STATS[k].short, num: true, sortVal: r => r[k] ?? -Infinity, fmt: r => fmtNum(r[k], COLL_STATS[k].dec),
+        // the five classic measures are always shown; the others in the CSV, and on screen when they are the sort statistic
+        csvOnly: !["logdice", "mi", "mi3", "t", "ll"].includes(k) && k !== res.sort,
+        title: COLL_STATS[k].title + (k === "logdice" || k === "dice" ? "" : span ? ". Table: O11 = collocate tokens in the spans, R1 = tokens in the spans, N = tokens other than the node, E11 = R1·C1/N (Evert 2008)" : ". Table: O11 = window positions, R1 = node frequency, C1 = collocate frequency, E11 = R1·C1/N as in Sketch Engine (no window-span factor)") })),
     ];
     renderTable("c-table", cols, res.rows, { empty: "No collocates above the thresholds" });
     $("#c-csv").disabled = !res.rows.length;
@@ -712,7 +788,8 @@ async function runColl() {
 function collBody() {
   return { ...queryBody(), attr: $("#c-attr").value, left: +$("#c-left").value, right: +$("#c-right").value,
     within_s: $("#c-sent").checked, exclude_punct: $("#c-punct").checked, min_fab: +$("#c-minab").value || 1,
-    min_fb: +$("#c-minb").value || 1, sort: $("#c-sort").value, expected: $("#c-exp").value };
+    min_fb: +$("#c-minb").value || 1, sort: $("#c-sort").value, expected: $("#c-exp").value,
+    min_stat: $("#c-minstat").value.trim() === "" ? null : +$("#c-minstat").value };
 }
 function setCollView(v) {
   S.collView = v;
@@ -745,7 +822,7 @@ function netInit() {
   const res = S.collRes;
   if (!res) return;
   NET.nodes = []; NET.edges = []; NET.byKey = new Map(); NET.sel = null; NET.tf = { x: 0, y: 0, k: 1 };
-  NET.attr = res.attr; NET.body = S.collBody; NET.cql = res.cql; NET.sub = $("#subc").value || null;
+  NET.attr = res.attr; NET.body = S.collBody; NET.cql = res.cql; NET.sub = $("#subc").value || null; NET.cpn = res.cpn;
   const single = S.q.qtype !== "cql" && S.q.text.trim().split(/\s+/).length === 1 && !/[*?]/.test(S.q.text);
   const root = { key: single ? netKey(res.attr, S.q.text.trim()) : "__root", label: S.q.text.trim(), x: 0, y: 0, level: 0, expanded: true, isRoot: true, f_a: res.f_a };
   NET.root = root;
@@ -757,9 +834,9 @@ function netInit() {
 }
 function netAddChildren(parent, rows, sort) {
   const sortKey = S.collBody?.sort || "logdice";
-  rows = rows.filter(r => netKey(NET.attr, r.item) !== parent.key);
+  rows = rows.filter(r => netKey(NET.attr, r.item) !== parent.key && collScore(r, sortKey) !== null);
   if (!rows.length) return;
-  const sc = rows.map(r => r[sortKey]);
+  const sc = rows.map(r => collScore(r, sortKey));
   const lo = Math.min(...sc), hi = Math.max(...sc);
   const norm = v => hi > lo ? (v - lo) / (hi - lo) : 1;
   const fmax = Math.max(...rows.map(r => r.f_ab));
@@ -768,12 +845,12 @@ function netAddChildren(parent, rows, sort) {
   const base = isRoot ? 1 : 0.95;
   const before = new Set(NET.nodes.map(n => n.key));
   const place = (group, center, spread) => {
-    const g = group.slice().sort((a, b) => b[sortKey] - a[sortKey]);
+    const g = group.slice().sort((a, b) => collScore(b, sortKey) - collScore(a, sortKey));
     const n = g.length;
     const offsets = g.map((_, i) => (i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2))).map(o => n > 1 ? o * spread / Math.max(1, n - 1) * 2 : 0);
     g.forEach((r, i) => {
       const ang = center + offsets[i];
-      const d = (110 + 230 * (1 - norm(r[sortKey]))) * base;
+      const d = (110 + 230 * (1 - norm(collScore(r, sortKey)))) * base;
       netLink(parent, r, parent.x + d * Math.cos(ang), parent.y + d * Math.sin(ang), Math.log1p(r.f_ab) / Math.log1p(fmax), sortKey);
     });
   };
@@ -819,7 +896,7 @@ function netLink(parent, r, x, y, shade, sortKey) {
     NET.nodes.push(n); NET.byKey.set(key, n);
   }
   if (!NET.edges.some(e => (e.a === parent.key && e.b === key) || (e.a === key && e.b === parent.key)))
-    NET.edges.push({ a: parent.key, b: key, score: r[sortKey], f_ab: r.f_ab, left: r.left, right: r.right, shade, stat: sortKey });
+    NET.edges.push({ a: parent.key, b: key, score: collScore(r, sortKey), f_ab: r.f_ab, left: r.left, right: r.right, shade, stat: sortKey });
 }
 async function netExpand(node) {
   if (node.expanded) return;
@@ -855,7 +932,7 @@ function netDraw() {
   for (const e of NET.edges) {
     const a = NET.byKey.get(e.a), b = NET.byKey.get(e.b);
     const l = svgEl(g, "line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: col.line, "stroke-width": a.isRoot ? 1.6 : 1.1 });
-    svgEl(l, "title", {}, `${a.label} — ${b.label}: ${e.stat} ${fmtNum(e.score, 2)}, co-freq ${fmtInt(e.f_ab)} (L ${e.left} / R ${e.right})`);
+    svgEl(l, "title", {}, `${a.label} — ${b.label}: ${collStatName(e.stat)} ${fmtNum(e.score, COLL_STATS[e.stat]?.dec ?? 2)}, co-freq ${fmtInt(e.f_ab)} (L ${e.left} / R ${e.right})`);
   }
   for (const n of NET.nodes) {
     const w = Math.max(34, n.label.length * (n.isRoot ? 9.5 : 7.6) + 18), h = n.isRoot ? 32 : 24;
@@ -931,7 +1008,7 @@ function netSelect(n) {
   else {
     const e = links.find(l => l.a === n.parent || l.b === n.parent) || links[0];
     const par = NET.byKey.get(n.parent);
-    kv.push(["Collocate of", par ? par.label : "–"], [{ logdice: "logDice", ll: "Log-likelihood", mi: "MI", mi3: "MI3", t: "T-score" }[e.stat] || e.stat, fmtNum(e.score, 2)], ["Co-frequency", fmtInt(e.f_ab)], ["Left / right", `${fmtInt(e.left)} / ${fmtInt(e.right)}`]);
+    kv.push(["Collocate of", par ? par.label : "–"], [collStatName(e.stat), fmtNum(e.score, COLL_STATS[e.stat]?.dec ?? 2)], ["Co-frequency", fmtInt(e.f_ab)], ["Left / right", `${fmtInt(e.left)} / ${fmtInt(e.right)}`]);
     if (links.length > 1) kv.push(["Linked to", links.map(l => NET.byKey.get(l.a === n.key ? l.b : l.a).label).join(", ")]);
   }
   const conc = () => {
@@ -957,6 +1034,8 @@ function netExportSvg() {
   const st = document.createElementNS("http://www.w3.org/2000/svg", "style");
   st.textContent = "text{font-family:Manrope,Arial,sans-serif}";
   c.prepend(st);
+  // the settings of the network, as the collocation parameters notation (Brezina, McEnery & Wattam 2015)
+  if (NET.cpn) svgEl(c, "text", { x: -550, y: 320, "font-size": 11, fill: "#3f4945" }, `CPN: ${NET.cpn}`);
   download(new Blob([new XMLSerializer().serializeToString(c)], { type: "image/svg+xml" }), "collocation_network.svg");
 }
 
@@ -991,7 +1070,7 @@ function renderCollGroups() {
   const filter = $("#cg-filter").value;
   const n = res.groups.length;
   const rows = res.rows.filter(r => filter === "all" || (filter === "key" ? r.key_for : r.shared === n));
-  const statName = { logdice: "logDice", ll: "LL", mi: "MI", mi3: "MI3", t: "T" }[res.sort] || res.sort;
+  const statName = collStatName(res.sort);
   $("#cg-summary").replaceChildren(`${fmtInt(res.rows.length)} collocates (top ${res.top_n} of each group, union) · `,
     ...res.groups.flatMap((g, i) => [i ? " · " : "", el("b", {}, g.label), ` ${fmtInt(g.f_a)} hits`]), ` · ${res.ms} ms`);
   const sub = $("#subc").value || null;
@@ -1840,7 +1919,8 @@ function init() {
   });
   // other tools
   $("#fr-run").addEventListener("click", runFreq);
-  $("#fr-by").addEventListener("change", () => S.q.text.trim() && runFreq());
+  $("#fr-by").addEventListener("change", () => { $("#fr-zero-l").hidden = $("#fr-by").value !== "doc"; S.q.text.trim() && runFreq(); });
+  $("#fr-zero").addEventListener("change", () => S.q.text.trim() && runFreq());
   $("#c-run").addEventListener("click", runColl);
   $$("#c-view button").forEach(b => b.addEventListener("click", () => setCollView(b.dataset.v)));
   $("#n-reset").addEventListener("click", netInit);
@@ -1887,7 +1967,12 @@ function init() {
     e.target.value = "";
   });
   for (const [btn, tbl, name] of [["#fr-csv", "fr-table", "frequency.csv"], ["#c-csv", "c-table", "collocations.csv"], ["#kw-csv", "kw-table", "keywords.csv"]]) {
-    $(btn).addEventListener("click", () => { const t = S.tables[tbl]; if (t) download(new Blob([csvOf(t.cols, t.rows)], { type: "text/csv" }), name); });
+    $(btn).addEventListener("click", () => {
+      const t = S.tables[tbl];
+      if (!t) return;
+      const head = tbl === "c-table" && S.collRes ? `# query: ${S.collRes.cql}; CPN (Brezina, McEnery & Wattam 2015): ${S.collRes.cpn}\n` : "";
+      download(new Blob([head + csvOf(t.cols, t.rows)], { type: "text/csv" }), name);
+    });
   }
   subcBind();
   wlBind();

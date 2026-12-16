@@ -45,6 +45,9 @@ def test_search_tools(client):
     ok(client.post("/api/context", json={"start": 5, "end": 6}))
     ok(client.post("/api/frequency", json={**Q, "attr": "speaker"}))
     ok(client.post("/api/frequency", json={**Q, "by": "doc"}))
+    res = ok(client.post("/api/frequency", json={**Q, "by": "doc", "zero_docs": True, "limit": 5}))
+    assert len(res["rows"]) == 5 and res["summary"]["docs_total"] == 61 and res["plot"]["lanes"][0]["hits"] == res["summary"]["total"]
+    assert ok(client.post("/api/frequency", json={**Q, "attr": "speaker"}))["plot"]["lanes"]
     ok(client.post("/api/collocations", json={**Q, "min_fab": 1, "min_fb": 1}))
     ok(client.post("/api/collocations/groups", json={**Q, "group_attr": "speaker", "min_fab": 1, "min_fb": 1}))
     ok(client.post("/api/compare", json={**Q, "group_attr": "speaker", "n_boot": 100}))
@@ -55,6 +58,10 @@ def test_search_tools(client):
         res = ok(client.post(path, json={**Q, **extra, "min_fab": 1, "min_fb": 1, "expected": "span"}))
         assert res["expected"] == "span"
     assert client.post("/api/collocations", json={**Q, "expected": "bogus"}).status_code == 422
+    res = ok(client.post("/api/collocations", json={**Q, "min_fab": 1, "min_fb": 1, "sort": "delta_p", "min_stat": 0}))
+    assert res["cpn"].startswith("13a-Delta P collocate|node(0), L5-R5, C1-NC1;")
+    assert all(r["delta_p"] >= 0 for r in res["rows"]) and res["candidates"] == len(res["rows"])
+    assert client.post("/api/collocations", json={**Q, "sort": "bogus"}).status_code == 400
 
 
 def test_cql_error_is_400(client):

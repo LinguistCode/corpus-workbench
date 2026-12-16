@@ -169,6 +169,15 @@ def frequency(s):
     s.p.select_option("#fr-by", "doc_attr:president")
     s.p.click("#fr-run")
     s.shot("frequency")
+    s.shot("frequency-plot", "#fr-plot-card")
+    s.p.select_option("#fr-by", "doc")
+    s.idle()
+    # the table just below the top bar: its first rows, with the plots of the documents
+    s.p.evaluate("window.scrollTo(0, document.querySelector('#fr-plot-card').getBoundingClientRect().bottom + window.scrollY - 90)")
+    s.shot("frequency-documents")
+    s.top()
+    s.p.select_option("#fr-by", "doc_attr:president")
+    s.idle()
 
 
 def word_list(s):

@@ -63,6 +63,8 @@ function renderWl(res, body) {
     { key: "range_pct", label: "Range %", num: true, noSort: true, fmt: r => fmtNum(r.range_pct, 1) },
     { key: "dp", label: "DP", num: true, noSort: true, fmt: r => fmtNum(r.dp, 3), title: "Deviation of proportions (Gries 2008): 0 = spread over the documents in proportion to their size, close to 1 = concentrated in few documents" },
     { key: "dp_norm", label: "DPnorm", num: true, noSort: true, fmt: r => fmtNum(r.dp_norm, 3), title: "DP / (1 − share of the smallest document) (Lijffijt & Gries 2012)" },
+    { key: "cv", label: "CV", num: true, noSort: true, fmt: r => fmtNum(r.cv, 2), title: "Coefficient of variation of the relative frequencies in the documents: SD / mean (0 = the same relative frequency everywhere)" },
+    { key: "juilland_d", label: "D", num: true, noSort: true, fmt: r => fmtNum(r.juilland_d, 3), title: "Juilland's D = 1 − CV / √(n − 1), n = number of documents (Juilland & Chang-Rodríguez 1964): 1 = even, 0 = all in one document. Depends on the number of documents (Gries 2008)" },
     { key: "arf", label: "ARF", num: true, noSort: true, fmt: r => fmtNum(r.arf, 1), title: "Average reduced frequency (Savický & Hlaváčová 2002): the frequency discounted for clustering" },
   ];
   renderTable("wl-table", cols, res.rows, { empty: "Nothing to list with these settings" });

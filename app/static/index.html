@@ -248,6 +248,7 @@
     <div class="card qbar-card" data-qbar></div>
     <div class="card opts-card">
       <label>Frequency of <select id="fr-by"></select></label>
+      <label id="fr-zero-l" hidden title="List every document of the selection, also those without a hit (relative frequency 0)"><input type="checkbox" id="fr-zero"> documents without hits</label>
       <button type="button" id="fr-run" class="btn primary">Go</button>
       <button type="button" id="fr-to-cmp" class="btn" title="Test the differences between these groups, pair by pair, at token and text level"><i data-icon="cmp"></i> Compare groups</button>
       <span class="grow"></span>
@@ -255,6 +256,11 @@
     </div>
     <div class="stat-line" id="fr-summary"></div>
     <div class="cards" id="fr-stats"></div>
+    <div class="card pad" id="fr-plot-card" hidden>
+      <h2 id="fr-plot-title">Dispersion plot</h2>
+      <div id="fr-plot"></div>
+      <p class="hint">Each lane is a text made of its documents laid end to end in corpus order, cut into 1,000 equal parts; a mark is a part with at least one hit, darker for more hits. Thin grey lines: document starts (lanes of at most 300 documents).</p>
+    </div>
     <div class="card table-card"><table class="data" id="fr-table"></table></div>
   </section>
 
@@ -273,7 +279,7 @@
         <option value="alpha">letters only (is_alpha)</option></select></label>
       <label>Min. frequency <input id="wl-min" type="number" min="1" value="1"></label>
       <label title="Minimum number of documents in which the item occurs">Min. range <input id="wl-range" type="number" min="1" value="1"></label>
-      <label>Sort by <select id="wl-sort"><option value="freq">frequency</option><option value="range">range</option><option value="dp">DP (most even first)</option><option value="arf">ARF</option><option value="item">item (A–Z)</option></select></label>
+      <label>Sort by <select id="wl-sort"><option value="freq">frequency</option><option value="range">range</option><option value="dp">DP (most even first)</option><option value="juilland_d">Juilland's D (most even first)</option><option value="arf">ARF</option><option value="item">item (A–Z)</option></select></label>
       <label>Item filter <input id="wl-regex" placeholder="regex, e.g. of .*" spellcheck="false"></label>
       <button type="button" id="wl-run" class="btn primary">Go</button>
       <span class="grow"></span>
@@ -296,7 +302,9 @@
       <label>Min. frequency <input id="c-minb" type="number" min="1" value="3"></label>
       <label><input id="c-sent" type="checkbox" checked> within sentence</label>
       <label><input id="c-punct" type="checkbox" checked> ignore punctuation</label>
-      <label>Sort by <select id="c-sort"><option value="logdice">logDice</option><option value="ll">log-likelihood</option><option value="mi">MI</option><option value="mi3">MI3</option><option value="t">T-score</option></select></label>
+      <label>Sort by <select id="c-sort"><option value="logdice">logDice</option><option value="ll">log-likelihood</option><option value="mi">MI</option><option value="mi3">MI3</option><option value="t">T-score</option>
+        <optgroup label="Brezina et al. (2015)"><option value="freq">co-occurrence frequency</option><option value="mu">MU</option><option value="mi2">MI2</option><option value="z">z-score</option><option value="dice">Dice</option><option value="log_ratio">Log Ratio</option><option value="ms">MS (minimum sensitivity)</option><option value="delta_p">Delta P (collocate | node)</option><option value="delta_p_rev">Delta P (node | collocate)</option></optgroup></select></label>
+      <label title="Cut-off: only the collocates whose value of the sort statistic is at least this value are listed (empty = no cut-off)">Min. value <input id="c-minstat" type="number" step="any" placeholder="none"></label>
       <label title="Sketch Engine: co-occurrences = window positions, expected = f_A·f_B/N. Span-based (Evert 2008): each collocate token in the node's spans counts once, expected = R1·C1/N with R1 = tokens in the spans and N = tokens other than the node; MI, MI3, T-score and log-likelihood use this table (logDice keeps Rychlý's definition).">Counting <select id="c-exp"><option value="ske">Sketch Engine</option><option value="span">span-based (Evert 2008)</option></select></label>
       <button type="button" id="c-run" class="btn primary">Go</button>
       <span class="grow"></span>

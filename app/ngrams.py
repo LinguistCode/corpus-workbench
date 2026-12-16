@@ -29,6 +29,7 @@ References
 - Biber, D., Johansson, S., Leech, G., Conrad, S. & Finegan, E. (1999). Longman grammar of spoken
   and written English, ch. 13 (lexical bundles). Harlow: Longman.
 - Gries, S. Th. (2008). Dispersions and adjusted frequencies in corpora. IJCL 13(4), 403-437.
+- Juilland, A. & Chang-Rodríguez, E. (1964). Frequency dictionary of Spanish words. The Hague: Mouton.
 - Savický, P. & Hlaváčová, J. (2002). Measures of word commonness. JQL 9(3), 215-231.
 """
 from __future__ import annotations
@@ -269,15 +270,16 @@ def table(corpus, dm: np.ndarray, attr: str, unit: str, n: int, k: int, within_s
     f = f_all[kept]
     item, part, cnt = doc_counts(g2, doc2, corpus.n_docs)
     rng = np.bincount(item, minlength=len(kept))
-    dp = dpn = None
+    disp = None
     if parts.sum() >= 2:
-        dp, dpn = stats.dp_sparse(item, part, cnt, f, sizes, parts)
+        disp = stats.dp_sparse(item, part, cnt, f, sizes, parts)
     arf = np.ones(len(kept))
     multi = f[g2] >= 2
     if multi.any():
         gid, _, a = stats.arf_grouped(g2[multi], pos2[multi], N)
         arf[gid] = a
     ids = kept[:, None] if n == 1 else decode(kept, dicts, V)
-    return {"ids": ids.astype(np.int32), "f": f, "range": rng, "dp": dp, "dp_norm": dpn, "arf": arf,
+    return {"ids": ids.astype(np.int32), "f": f, "range": rng, "arf": arf,
+            **{k: (None if disp is None else disp[k]) for k in ("dp", "dp_norm", "sd", "cv", "juilland_d")},
             "N": N, "parts": int(parts.sum()), "occurrences": occ, "types": n_types,
             "attr": attr, "unit": unit, "n": n, "skip": k, "within_s": within_s}

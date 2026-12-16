@@ -6,12 +6,14 @@
 
 - **by a document attribute** (*Text types*): the frequency in each category (each president,
   genre, decade…), with a goodness-of-fit test of the differences;
-- **by document**: the documents with the most hits;
+- **by document**: the documents with the most hits, each with a small plot of where its hits
+  fall, and optionally the documents without hits;
 - **by node** (*word forms*, *lemmas*, *tags*, *POS*, *word forms (case)*): which forms, lemmas or
   tags the query matched, with their dispersion.
 
-It also gives, for the query as a whole, its dispersion over documents (range, DP) and its average
-reduced frequency (ARF).
+It also gives, for the query as a whole, its dispersion over documents (range, DP, Juilland's D),
+its average reduced frequency (ARF), and a **dispersion plot** of the positions of the hits in the
+text.
 
 ## When to use it
 
@@ -20,7 +22,7 @@ reduced frequency (ARF).
 - To check what a broad query found: `[lemma="fear.*"]` by *lemmas* lists *fear*, *fearful*,
   *fearless*…; `[pos="ADJ"] [lemma="freedom"]` by *word forms* lists the adjectives.
 - To find the documents that use a word most, and see whether a few of them account for most of
-  the hits.
+  the hits, or whether the hits cluster in one passage of a document.
 
 ## Step by step
 
@@ -37,6 +39,7 @@ reduced frequency (ARF).
 |---|---|
 | **Frequency of › Text types** | each category or numeric attribute of the corpus, or *documents* (dates by day or month are not offered: use *Over time*) |
 | **Frequency of › Node** | word forms (lower case), lemmas, tags, POS, word forms (case-sensitive) |
+| **documents without hits** | with *documents* only: list every document searched, those without hits last (relative frequency 0) |
 | Top bar: **Subcorpus**, **per …**, **counted on** | the part of the corpus and the size $N$ ([Settings](settings.md)) |
 
 **Compare groups** sends the same query and grouping to [Compare groups](compare-groups.md);
@@ -53,6 +56,7 @@ The line above the cards gives the number of hits, the relative frequency and th
 |---|---|
 | **Range (documents)** | number of documents with at least one hit / number of documents searched |
 | **DP / DPnorm** | Gries's deviation of proportions over documents: 0 = hits spread exactly in proportion to document sizes, close to 1 = all in one small part of the corpus (see [below](#dispersion)) |
+| **Juilland's D / CV** | the coefficient of variation of the relative frequencies in the documents, and Juilland's D computed from it: 1 = the same relative frequency in every document, 0 = all the hits in one document. The tooltip gives the standard deviation (see [below](#dispersion)) |
 | **ARF** | average reduced frequency: the frequency discounted for clustering, and its percentage of $f$ |
 | **χ²**, **G** | goodness-of-fit tests of the distribution over the categories (by attribute only) |
 | **Cohen's w** | effect size of that difference: 0.1 small, 0.3 medium, 0.5 large ([Cohen 1988](references.md#cohen1988)) |
@@ -64,8 +68,24 @@ the category, the **Expected** frequency if the query were spread in proportion 
 the categories, and the **Std. residual** (Pearson residual). Residuals beyond ±1.96 are coloured:
 green above, red below expectation. Documents without a value form the category *(none)*.
 
+**Dispersion plot.** One lane per category (by attribute, up to 60 categories), or one lane for
+all the documents searched (by document or by node). A lane is the text made of its documents laid
+end to end in the order of the index, cut into 1,000 equal parts; each part that holds at least
+one hit is marked, darker for more hits. Thin grey lines show where documents start, in lanes of
+at most 300 documents. The number after the label is the lane's number of hits; hover a mark for
+its hits and position. For *freedom* by president in the demo corpus, Bush's lane (237 hits in 30
+of his 40 speeches) is marked in 161 of its 1,000 parts and Obama's (39 hits in 8 of 43 speeches)
+in 35.
+
+![Dispersion plot of freedom by president](../../app/static/manual/img/frequency-plot.webp)
+
 **Table by document.** The documents with at least one hit, most hits first (up to 1,000), with
-their first attributes, hits, relative frequency and size.
+their first attributes, hits, relative frequency and size, and in **Dispersion** a small plot of
+the positions of the hits in the document, cut into 100 equal parts. With **documents without
+hits**, the other documents follow, with a frequency of 0. In the demo corpus, the Brussels speech
+of 21 February 2005 has the most hits of *freedom* (25, 6,185 per million).
+
+![Frequency of freedom by document](../../app/static/manual/img/frequency-documents.webp)
 
 **Table by node.** Each form (or lemma, tag, POS) of the matches, its frequency, its share of the
 hits, its ARF and ARF / f (100% = evenly spread, low = bursty). For queries of several tokens, each
@@ -105,6 +125,19 @@ $$DP = \frac{1}{2}\sum_{i=1}^{p}\left|\frac{v_i}{f} - s_i\right|, \qquad DP_{\te
 
 **Range** is the number of documents with $v_i > 0$.
 
+The **coefficient of variation** and **Juilland's D** ([Juilland & Chang-Rodríguez 1964](references.md#juilland1964))
+are computed on the relative frequencies $r_i = v_i / n_i$ of the documents, with $n_i$ the size of
+document $i$, since documents differ in size ([Gries 2008](references.md#gries2008);
+[Brezina 2018](references.md#brezina2018)). With $\bar{r}$ the mean of the $r_i$ and $\sigma$ their
+population standard deviation over the $p$ documents (documents without hits included, with
+$r_i = 0$):
+
+$$\sigma = \sqrt{\frac{1}{p}\sum_{i=1}^{p}(r_i - \bar{r})^2}, \qquad CV = \frac{\sigma}{\bar{r}}, \qquad D = 1 - \frac{CV}{\sqrt{p - 1}}$$
+
+$CV$ is at most $\sqrt{p-1}$, reached when all the hits are in one document, so $D$ lies between 0
+and 1. The card shows $\sigma$ in the relative-frequency base of the top bar. For *freedom* in the
+demo corpus (83 documents), $D$ = 0.794 and $CV$ = 1.87, against DP = 0.518.
+
 ### Average reduced frequency
 
 The documents searched are read as one continuous text of $N$ positions (in the counting unit). For
@@ -123,5 +156,10 @@ together. It is the frequency measure that Sketch Engine shows as ARF.
 - **ARF depends on the order of the documents**, since they are concatenated: here, the order of
   the index (folders and file names in alphabetical order).
 - DP depends on the number and size of the parts: compare DP values only between corpora divided
-  in comparable ways.
+  in comparable ways. Juilland's D depends even more on the number of parts: with many documents
+  it is close to 1 for most words, and [Gries (2008)](references.md#gries2008) recommends DP for
+  that reason.
+- The dispersion plot, like ARF, depends on the order of the documents. Its 1,000 parts are equal
+  shares of the lane's text, so lanes of different sizes have parts of different lengths: compare
+  the shape of the lanes, not the number of marks.
 - An expected frequency below 5 makes the χ² approximation unreliable (the card warns).

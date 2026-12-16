@@ -220,6 +220,8 @@ class ContextReq(BaseModel):
 class FreqReq(Q):
     by: str = "doc_attr"
     attr: str | None = None
+    zero_docs: bool = False
+    limit: int = Field(1000, ge=1, le=20000)
 
 
 class CollReq(Q):
@@ -233,6 +235,7 @@ class CollReq(Q):
     sort: str = "logdice"
     limit: int = Field(200, le=2000)
     expected: Literal["ske", "span"] = "ske"
+    min_stat: float | None = None
 
 
 class KwReq(BaseModel):
@@ -270,7 +273,7 @@ class WordlistReq(BaseModel):
     min_freq: int = Field(1, ge=1)
     min_range: int = Field(1, ge=1)
     item_regex: str = ""
-    sort: str = "freq"            # freq | range | dp | arf | item
+    sort: str = "freq"            # freq | range | dp | juilland_d | arf | item
     page: int = Field(1, ge=1)
     page_size: int = Field(100, ge=1, le=1000)
 
@@ -455,7 +458,8 @@ def context(r: ContextReq):
 
 @app.post("/api/frequency")
 def frequency(r: FreqReq):
-    res = registry.get(r.corpus).frequency(r.cql(), r.subcorpus, r.default_attr, r.by, r.attr, r.flt(), unit=r.unit)
+    res = registry.get(r.corpus).frequency(r.cql(), r.subcorpus, r.default_attr, r.by, r.attr, r.flt(),
+                                                limit=r.limit, unit=r.unit, zero_docs=r.zero_docs)
     res["cql"] = r.cql()
     return res
 
@@ -464,7 +468,8 @@ def frequency(r: FreqReq):
 def collocations(r: CollReq):
     c = registry.get(r.corpus)
     res = c.collocations(r.cql(), r.subcorpus, r.default_attr, r.attr, r.left, r.right, r.within_s,
-                         r.exclude_punct, r.min_fab, r.min_fb, r.sort, r.limit, r.flt(), r.unit, r.expected)
+                         r.exclude_punct, r.min_fab, r.min_fb, r.sort, r.limit, r.flt(), r.unit, r.expected,
+                         r.min_stat)
     res["cql"] = r.cql()
     return res
 
@@ -530,11 +535,12 @@ def wordlist_csv(r: WordlistReq):
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow([note])
-        w.writerow(["item", "frequency", "per_million", "range", "range_pct", "dp", "dp_norm", "arf"])
+        w.writerow(["item", "frequency", "per_million", "range", "range_pct", "dp", "dp_norm", "sd_per_million",
+                    "cv", "juilland_d", "arf"])
         for i in order:
             row = c.wl_row(t, int(i))
             w.writerow([row["item"], row["f"], row["pm"], row["range"], row["range_pct"],
-                        "" if row["dp"] is None else row["dp"], "" if row["dp_norm"] is None else row["dp_norm"],
+                        *["" if row[k] is None else row[k] for k in ("dp", "dp_norm", "sd", "cv", "juilland_d")],
                         row["arf"]])
             if buf.tell() > 65536:
                 yield buf.getvalue()

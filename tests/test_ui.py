@@ -240,6 +240,89 @@ def test_word_list_page(server, browser, tmp_path):
     ctx.close()
 
 
+def test_collocation_measures_cut_off_and_cpn(server, browser):
+    """Collocations: a measure of Brezina et al. (2015) as sort adds its column, the cut-off keeps the
+    rows at or above it, the CPN is shown and goes into the CSV, the network and its SVG."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.goto(server + "/#kwic")
+    page.wait_for_load_state("networkidle")
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    page.evaluate("location.hash = 'coll'")
+    page.wait_for_selector("#page-coll.on")
+    page.fill("#c-minab", "1")
+    page.fill("#c-minb", "1")
+    heads = lambda: page.eval_on_selector_all("#c-table thead th", "ts => ts.map(t => t.textContent.replace(/ [▾▴]$/, ''))")
+    page.wait_for_function("() => document.querySelector('#c-summary').textContent.includes('CPN')")   # runs on entry
+    page.click("#c-run")
+    page.wait_for_function("() => document.querySelector('#c-summary').textContent.includes('9a-LogDice(no cut-off), L5-R5, C1-NC1')")
+    assert "MI2" not in heads() and "logDice" in heads()
+    page.select_option("#c-sort", "mi2")
+    page.fill("#c-minstat", "4")
+    page.click("#c-run")
+    page.wait_for_function("() => document.querySelector('#c-summary').textContent.includes('4a-MI2(4)')")
+    h = heads()
+    assert "MI2" in h and "Dice" not in h
+    col = h.index("MI2")
+    vals = [float(t.replace(",", "")) for t in page.eval_on_selector_all(
+        f"#c-table tbody tr td:nth-child({col + 1})", "ts => ts.map(t => t.textContent)")]
+    assert vals and min(vals) >= 4 and vals == sorted(vals, reverse=True)
+    with page.expect_download() as dl:
+        page.click("#c-csv")
+    text = Path(dl.value.path()).read_text(encoding="utf-8")
+    first, header = text.splitlines()[:2]
+    assert "CPN (Brezina, McEnery & Wattam 2015): 4a-MI2(4), L5-R5, C1-NC1" in first
+    for k in ("MU", "MI2", "z-score", "Dice", "Log Ratio", "MS", "ΔP coll.|node", "ΔP node|coll."):
+        assert k in header.split(","), k
+    page.click("#c-view button[data-v=network]")
+    page.wait_for_selector("#net svg .nd")
+    page.locator("#net svg .nd").nth(1).click()
+    assert "MI2" in page.text_content("#net-side")
+    with page.expect_download() as dl:
+        page.click("#n-svg")
+    assert "CPN: 4a-MI2(4)" in Path(dl.value.path()).read_text(encoding="utf-8")
+    assert errors == []
+    ctx.close()
+
+
+def test_frequency_dispersion_plot_and_documents(server, browser):
+    """Frequency: dispersion plot lanes, one small plot per document, documents without hits."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.goto(server + "/#kwic")
+    page.wait_for_load_state("networkidle")
+    page.fill("#q-basic", "idea")             # in 39 of the 61 documents
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    page.evaluate("location.hash = 'freq'")
+    page.wait_for_selector("#fr-plot svg text.lab")
+    lanes = page.eval_on_selector_all("#fr-plot svg text.lab", "ts => ts.map(t => t.firstChild.textContent)")
+    rows = page.eval_on_selector_all("#fr-table tbody tr td:nth-child(2)", "ts => ts.map(t => t.textContent)")
+    assert [re.sub(r" \([\d,]+\)$", "", x) for x in lanes] == rows
+    assert page.is_hidden("#fr-zero-l")
+    page.select_option("#fr-by", "doc")
+    page.wait_for_selector("#fr-table svg.mini-disp")
+    assert page.is_visible("#fr-zero-l")
+    n_hits = page.locator("#fr-table tbody tr").count()
+    assert page.locator("#fr-table svg.mini-disp").count() == n_hits
+    assert page.eval_on_selector_all("#fr-plot svg text.lab", "ts => ts.length") == 1
+    page.check("#fr-zero")
+    docs = page.evaluate("() => S.info.docs")
+    page.wait_for_function("n => document.querySelectorAll('#fr-table tbody tr').length === n", arg=docs)
+    assert n_hits < docs
+    assert page.locator("#fr-table svg.mini-disp").count() == n_hits         # no plot for a document without hits
+    assert errors == []
+    ctx.close()
+
+
 def test_relative_frequency_base(server, browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     page = ctx.new_page()
