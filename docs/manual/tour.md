@@ -35,8 +35,11 @@ You can delete it on the **Corpora** page; it does not come back.
 
 **The sidebar** lists the tools in three groups: *Search* (Concordance, Frequency, Word list,
 Collocations, Patterns, Coding), *Compare* (Keywords, Compare groups, Correspondence analysis, Over
-time, Lexical diversity, Lexicons, Similar words) and *Corpus* (Subcorpora, Duplicates, Corpus info, Corpora, Help). On a narrow
-window it folds into the ☰ button.
+time, Lexical diversity, Lexicons, Similar words) and *Corpus* (Subcorpora, Duplicates, Corpus info, Corpora, Help). It shows
+its labels on the dashboard only: on the other pages it keeps only the icons (hover one for its
+name), to leave the width to the results. The ☰ button at the top left opens it in full over the
+page; it closes when you choose a page or click elsewhere. On a narrow window it folds into the ☰
+button on every page.
 
 **The dashboard** sums up the corpus (tokens, words, documents, sentences, subcorpora), links to
 every tool, and lists your **recent searches**: click one to run it again.

@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .coding import CodingStore
+from .coding import CodingStore, DimensionLibrary
 from .lexicons import LexiconStore
 from .corpus import Corpus
 from . import xlsx
@@ -1130,6 +1130,22 @@ class CodingUpdate(BaseModel):
     delete_coder: str | None = None
 
 
+class CodingRequery(Q):
+    sample_size: int | None = Field(None, ge=0, le=100000)   # None = as many lines as now; 0 = every hit
+    dry_run: bool = False
+
+
+class LineReq(BaseModel):
+    corpus: str | None = None
+    line: int
+    removed: bool
+
+
+class SavedDimension(BaseModel):
+    name: str
+    categories: list[str | dict]
+
+
 class CodeReq(BaseModel):
     corpus: str | None = None
     coder: str
@@ -1214,6 +1230,45 @@ def coding_delete(pid: str, corpus: str | None = None):
     return {"projects": st.list()}
 
 
+@app.post("/api/coding/{pid}/requery")
+def coding_requery(pid: str, r: CodingRequery):
+    """Change the query (and subcorpus, filter) of a project: the lines still drawn keep their codes."""
+    st = _store(r.corpus)
+    pr = st.load(pid)
+    res = st.requery(pr, r.cql(), r.subcorpus, r.default_attr, r.flt(), r.query, r.qtype, r.sample_size, r.dry_run)
+    if not r.dry_run:
+        st.save(pr)
+        res["summary"] = st.summary(pr)
+    return res
+
+
+@app.post("/api/coding/{pid}/line")
+def coding_line(pid: str, r: LineReq):
+    st = _store(r.corpus)
+    pr = st.load(pid)
+    st.set_removed(pr, r.line, r.removed)
+    st.save(pr)
+    return {"summary": st.summary(pr)}
+
+
+DIMS = DimensionLibrary(DATA_DIR)
+
+
+@app.get("/api/coding-dimensions")
+def coding_dimensions():
+    return {"dimensions": DIMS.list()}
+
+
+@app.post("/api/coding-dimensions")
+def coding_dimension_save(r: SavedDimension):
+    return {"dimensions": DIMS.save(r.name, r.categories)}
+
+
+@app.delete("/api/coding-dimensions")
+def coding_dimension_delete(name: str):
+    return {"dimensions": DIMS.delete(name)}
+
+
 @app.post("/api/coding/{pid}/code")
 def coding_code(pid: str, r: CodeReq):
     st = _store(r.corpus)
@@ -1233,6 +1288,19 @@ def coding_analysis(pid: str, r: AnalysisReq):
     return res
 
 
+def coding_changes(pr):
+    """The earlier queries of a coding project and the lines removed by hand, for the exports."""
+    out = [f"query until {h.get('until')}: {h['cql']} in {h.get('subcorpus_name') or 'Whole corpus'}"
+           + (f", filter {filter_note(h['filter'])}" if h.get("filter") else "")
+           + f" ({h.get('total_hits')} hits, {h.get('lines')} lines)" for h in pr.get("history") or []]
+    if out:
+        out.append("lines still drawn after a change of query kept their codes")
+    rem = sum(1 for ln in pr["lines"] if ln.get("removed"))
+    if rem:
+        out.append(f"{rem} lines removed from the sample by hand (column removed = yes)")
+    return out
+
+
 @app.get("/api/coding/{pid}/export.csv")
 def coding_export_csv(pid: str, corpus: str | None = None):
     st = _store(corpus)
@@ -1243,7 +1311,8 @@ def coding_export_csv(pid: str, corpus: str | None = None):
     w.writerow([f"# {pr['name']} | query: {pr['cql']} | subcorpus: {pr.get('subcorpus_name')} | "
                 f"{len(pr['lines'])} lines sampled from {pr['total_hits']} hits | seed {pr['seed']} | "
                 f"max per document: {pr.get('max_per_doc') or 'no limit'}"
-                + (f" | {cochran_note(pr['cochran'])}" if pr.get("cochran") else "")])
+                + (f" | {cochran_note(pr['cochran'])}" if pr.get("cochran") else "")
+                + "".join(f" | {x}" for x in coding_changes(pr))])
     w.writerows(st.export_rows(pr))
     fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "coding"
     return Response(buf.getvalue(), media_type="text/csv",
@@ -1256,11 +1325,10 @@ def coding_export_xlsx(pid: str, corpus: str | None = None):
     st = _store(corpus)
     pr = st.load(pid)
     head, *rows = st.export_rows(pr)
-    n_attrs = len(head) - 6 - len(pr["codes"]) * (len(pr["dimensions"]) + 1)   # line, file, attrs, position…
     numeric = {a["name"] for a in st.c.info()["doc_attrs"] if a["type"] == "number"}
-    num = {i for i in range(2, 2 + n_attrs) if head[i] in numeric}
+    num = {i for i in range(head.index("file") + 1, head.index("position")) if head[i] in numeric}
     rows = ([as_number(v) if i in num and v not in (None, "") else v for i, v in enumerate(row)] for row in rows)
-    look = {"line": (7,), "file": (28,), "position": (11,), "left": (60, "right"), "node": (22, "center", True),
+    look = {"line": (7,), "removed": (9,), "file": (28,), "position": (11,), "left": (60, "right"), "node": (22, "center", True),
             "right": (60, "left")}
     cols = [xlsx.Column(h, *look.get(h, (14,))) for h in head]
     coders = list(pr["codes"])
@@ -1272,6 +1340,7 @@ def coding_export_xlsx(pid: str, corpus: str | None = None):
            ("Sample", f"{len(pr['lines'])} lines drawn from {pr['total_hits']} hits | seed {pr['seed']} | "
                       f"max per document: {pr.get('max_per_doc') or 'no limit'}"
                       + (f" | {cochran_note(pr['cochran'])}" if pr.get("cochran") else "")),
+           *(("Changes", x) for x in coding_changes(pr)),
            ("Context", "10 tokens on each side, within the document"),
            ("Coding scheme", " | ".join(f"{d['name']}: " + ", ".join(x["name"] for x in d["categories"])
                                         for d in pr["dimensions"])),

@@ -34,6 +34,11 @@ project](coding.md).
 - **Each line**: its number, the document label (the first two attributes of the document, such as
   *Bush · 2001-02-12*; hover over it to see all its metadata), the left context, the node and the
   right context. Hover over a word to see its lemma, tag and Universal POS.
+- **Columns**: drag the edge of a column's header to make it wider or narrower; double-click the
+  edge to go back to the default widths. The widths are remembered. A context longer than its
+  column wraps over several lines: the left context is aligned on the right and its last line is
+  the line of the node, where the right context begins, so the words next to the node are always
+  read on one line.
 - **Pages**: 50 lines per page by default; the pager at the bottom moves between pages.
 
 ## The toolbar
@@ -117,7 +122,8 @@ the lines (after the filter, within the sample) ticked, to save them as a subcor
 - **KWIC** or **Sentence** (the whole sentence of each hit, as far as the document goes).
 - **Show**: the words only, or each word with its lemma, tag or POS underneath.
 - **Context**: the number of tokens on each side in KWIC view (1–60; 10 by default). It is also
-  the context of the download.
+  the context of the download. Long contexts wrap within their columns (see
+  [Reading the results](#reading-the-results)).
 - **Lines per page**: 20, 50, 100 or 250.
 
 The view settings are remembered.

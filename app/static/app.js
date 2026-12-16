@@ -380,6 +380,8 @@ function setPage(p, push = true) {
   $$(".page").forEach(s => s.classList.toggle("on", s.id === "page-" + p));
   $$(".sidebar a").forEach(a => a.classList.toggle("on", a.dataset.page === p));
   $("#sidebar").classList.remove("open");
+  $("#menu-btn").setAttribute("aria-expanded", "false");
+  document.body.classList.toggle("nav-rail", p !== "dash");   // only the icons, except on the dashboard
   closeMenus();
   showError("");
   const hash = "#" + (sec ? `help/${sec}` : p);
@@ -409,6 +411,9 @@ function showKwicView() {
 }
 
 // ------------------------------------------------------------------ concordance
+const KWIC_COLS = [{ key: "n", label: "#", w: "52px", cls: "n" }, { key: "ref", label: "Source", w: "170px" },
+  { key: "left", label: "Left context", w: "42%", cls: "left" }, { key: "node", label: "Node", w: "16%", cls: "node" },
+  { key: "right", label: "Right context", w: "42%" }];
 function tokSpan(t, show) {
   const [w, lemma, tag, pos] = t;
   const sem = t.length > 5 ? t[4] : null;     // [word, lemma, tag, pos, (sem,) ws]
@@ -541,9 +546,9 @@ function renderKwic(res) {
   const t = $("#k-table");
   const sentence = v.view === "sentence";
   t.className = "kwic" + (sentence ? " sentence" : "");
-  t.replaceChildren(sentence
-    ? el("colgroup", {}, el("col", { style: "width:52px" }), el("col", { style: "width:170px" }), el("col"))
-    : el("colgroup", {}, el("col", { style: "width:52px" }), el("col", { style: "width:170px" }), el("col", { style: "width:42%" }), el("col", { style: "width:16%" }), el("col", { style: "width:42%" })));
+  t.style.width = "";
+  if (sentence) t.replaceChildren(el("colgroup", {}, el("col", { style: "width:52px" }), el("col", { style: "width:170px" }), el("col")));
+  else { t.replaceChildren(); kwicHead(t, "kwic", KWIC_COLS); }
   const body = el("tbody");
   const offset = (res.page - 1) * res.page_size;
   res.lines.forEach((l, i) => {
@@ -554,13 +559,14 @@ function renderKwic(res) {
         el("span", { class: "nd", onclick: () => openContext(l) }, tokRun(l.node, v.show)), l.right.length && l.node.at(-1).at(-1) ? " " : "", tokRun(l.right, v.show))));
     } else {
       body.append(el("tr", {}, n, ref,
-        el("td", { class: "left" }, el("div", {}, tokRun(l.left, v.show))),
-        el("td", { class: "node", onclick: () => openContext(l) }, tokRun(l.node, v.show)),
-        el("td", { class: "right" }, tokRun(l.right, v.show))));
+        el("td", { class: "left" }, el("div", { class: "kx" }, tokRun(l.left, v.show))),
+        el("td", { class: "node", onclick: () => openContext(l) }, el("div", { class: "kx" }, tokRun(l.node, v.show))),
+        el("td", { class: "right" }, el("div", { class: "kx" }, tokRun(l.right, v.show)))));
     }
   });
   if (!res.lines.length) body.append(el("tr", {}, el("td", { colspan: sentence ? 3 : 5, class: "empty" }, "No hits. Check the query, the subcorpus or the filter.")));
   t.append(body);
+  if (!sentence) kwicWatch(t);
 
   const pages = Math.max(1, Math.ceil(res.total / res.page_size));
   const p = $("#k-pager");
@@ -1898,7 +1904,18 @@ function metadataCard() {
 // ------------------------------------------------------------------ wiring
 function init() {
   paintIcons();
-  $("#menu-btn").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+  $("#menu-btn").addEventListener("click", () => {
+    const open = $("#sidebar").classList.toggle("open");
+    $("#menu-btn").setAttribute("aria-expanded", String(open));
+  });
+  // the opened menu closes on a click elsewhere
+  document.addEventListener("pointerdown", e => {
+    if ($("#sidebar").classList.contains("open") && !e.target.closest("#sidebar, #menu-btn")) {
+      $("#sidebar").classList.remove("open");
+      $("#menu-btn").setAttribute("aria-expanded", "false");
+    }
+  });
+  $$(".sidebar a").forEach(a => { a.title = a.textContent.trim(); });
   window.addEventListener("popstate", () => setPage(location.hash.slice(1) || "dash", false));
   for (const [pg, ch] of Object.entries(HELP_OF)) {
     for (const h of $$(`#page-${pg} h1`)) h.append(el("a", { class: "help-q", href: `#help/${ch}`, title: "Help on this page", "aria-label": `Help: ${h.textContent.trim()}` }, "?"));

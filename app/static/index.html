@@ -10,7 +10,7 @@
 </head>
 <body>
 <header class="appbar">
-  <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Menu"><i data-icon="menu"></i></button>
+  <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Menu" aria-controls="sidebar" aria-expanded="false" title="Show the menu"><i data-icon="menu"></i></button>
   <a class="logo" href="#dash"><span class="logo-mark"><i data-icon="kwic"></i></span><span>Corpus<span class="logo-sub">workbench</span></span></a>
   <label class="corpus-chip" id="corpus-chip" title="Corpus: switch between the corpora you have built">
     <i data-icon="db"></i>
@@ -601,15 +601,23 @@
       <div id="cd-form-edit" hidden>
         <div class="cd-grid">
           <label>Name <input id="cd-ename" type="text"></label>
-          <label title="Enlarge the sample: the lines already drawn stay, new ones come from the same seeded order">Lines in the sample <input id="cd-esize" type="number" min="0"></label>
+          <label title="Enlarge the sample: the lines already drawn stay, new ones come from the same seeded order. With a new query, the size of the new sample.">Lines in the sample <input id="cd-esize" type="number" min="0"></label>
         </div>
         <p class="hint" id="cd-form-info"></p>
+        <h3>Query</h3>
+        <p class="hint" id="cd-rq-cur"></p>
+        <button type="button" class="btn small" id="cd-rq-use" title="Code the lines of the query, subcorpus and filter of the Concordance page instead: lines drawn again keep their codes">Use the current Concordance search</button>
+        <div class="cd-rq-preview" id="cd-rq-preview" hidden></div>
       </div>
       <h3>Coding scheme</h3>
-      <p class="hint">One card per dimension; one category per line. Each line gets one category per dimension. Renaming keeps the codes; removing a category removes its codes.</p>
+      <p class="hint">One card per dimension; one category per line. Each line gets one category per dimension. Renaming keeps the codes; removing a category removes its codes. <b>Save</b> on a card keeps the dimension for other projects (Saved dimensions, below).</p>
       <div id="cd-dims" class="cd-dims"></div>
-      <div class="row">
+      <div class="row cd-lib-row">
         <button type="button" class="btn small" id="cd-dim-add">+ dimension</button>
+        <select id="cd-lib" aria-label="Saved dimensions"></select>
+        <button type="button" class="btn small" id="cd-lib-add" disabled title="Add the saved dimension to this scheme">Add</button>
+        <button type="button" class="btn small" id="cd-lib-del" disabled title="Delete the saved dimension (projects that use it keep it)">Delete saved</button>
+        <span class="hint" id="cd-lib-msg"></span>
         <span class="grow"></span>
         <button type="button" class="btn" id="cd-form-cancel">Cancel</button>
         <button type="button" class="btn primary" id="cd-form-save">Create</button>
@@ -631,11 +639,12 @@
         <div class="card opts-card">
           <label>Show <select id="cd-filter"></select></label>
           <label>Order <select id="cd-order"><option value="sample">sample (random)</option><option value="corpus">corpus</option></select></label>
+          <label title="Tokens of context on each side of the node">Context <select id="cd-ctx"></select></label>
           <label><input type="checkbox" id="cd-auto" checked> Next line when done</label>
           <span class="grow"></span>
           <div class="cd-progress"><div class="bar"><span id="cd-bar"></span></div><span id="cd-prog"></span></div>
         </div>
-        <p class="hint cd-keys">Keys: <kbd>↑</kbd><kbd>↓</kbd> line · <kbd>←</kbd><kbd>→</kbd> or <kbd>Tab</kbd> dimension · <kbd>1</kbd>–<kbd>9</kbd> category · <kbd>0</kbd> clear · <kbd>N</kbd> note · <kbd>Enter</kbd> wider context. Click a category to set it.</p>
+        <p class="hint cd-keys">Keys: <kbd>↑</kbd><kbd>↓</kbd> line · <kbd>←</kbd><kbd>→</kbd> or <kbd>Tab</kbd> dimension · <kbd>1</kbd>–<kbd>9</kbd> category · <kbd>Space</kbd> list of categories · <kbd>0</kbd> clear · <kbd>N</kbd> note · <kbd>X</kbd> remove the line from the sample · <kbd>Enter</kbd> wider context. Click a cell to choose its category.</p>
         <div class="card table-card"><table class="data cd-lines" id="cd-lines"></table></div>
         <div class="row" id="cd-pager"></div>
       </div>
@@ -1091,6 +1100,7 @@
 <script src="/static/matrix.js"></script>
 <script src="/static/progression.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/kwic.js"></script>
 <script src="/static/coding.js"></script>
 <script src="/static/patterns.js"></script>
 <script src="/static/lexthes.js"></script>

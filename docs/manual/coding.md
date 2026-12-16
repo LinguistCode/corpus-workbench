@@ -32,34 +32,83 @@ is spelled out. The usual workflow is to search, sample, code, then estimate and
 | **First coder** | the name of the first coder (default *A*) |
 
 4. Define the **coding scheme**: one card per dimension (**+ dimension**), one category per line.
-   Each line receives at most one category per dimension.
+   Each line receives at most one category per dimension. To reuse a dimension saved earlier,
+   choose it under **Saved dimensions** and click **Add** (see below).
 5. Click **Create**.
 
 **Scheme & sample** later lets you rename the project, rename, add or remove categories and
-dimensions (renaming keeps the codes; removing a category removes its codes), and **enlarge the
-sample**: the lines already drawn stay, and new ones come from the same seeded order. The sample is
-the first $n$ hits of a seeded random permutation, the same order as the concordance's random
-sample (see [Sample](concordance.md#sample)).
+dimensions (renaming keeps the codes; removing a category removes its codes), **enlarge the
+sample** (the lines already drawn stay, and new ones come from the same seeded order) and
+**change the query** (below). The sample is the first $n$ hits of a seeded random permutation, the
+same order as the concordance's random sample (see [Sample](concordance.md#sample)).
+
+### Saved dimensions
+
+**Save** on a dimension's card keeps the dimension and its categories for later, in the data
+folder of the app, so that it can be added to any project, on any corpus, without typing it again:
+choose it under **Saved dimensions**, below the cards, and click **Add** (it takes the place of an
+empty card). Saving a dimension under a name already saved replaces it. **Delete saved** removes it
+from the saved dimensions; projects that use it keep it.
+
+### Changing the query
+
+To code the lines of another query (to leave out false positives, add forms that were missed, or
+search another subcorpus), run the new query in the [Concordance](concordance.md), with its
+subcorpus and filter, then open **Scheme & sample** and click **Use the current Concordance
+search**. Before anything changes, the app counts the lines that **stay** with their codes, the
+lines that **leave** (and how many of them were coded) and the **new lines** drawn; **Lines in the
+sample** sets the size of the new sample. **Save** applies the change; **Keep the current query**
+cancels it.
+
+The new sample is still a simple random sample of the new query's hits, drawn so as to keep as many
+of the lines already drawn as that allows. The hits of the new query that were also hits of the old
+one keep their place in the old random order (the order of a uniformly random permutation
+restricted to a subset is a uniformly random order of that subset); the new hits are put in a
+random order and interleaved with them at random places; both draws are seeded with the project's
+seed and the number of the change. Every order of the new hits is then equally likely, so the first
+$n$ hits are a simple random sample of them. In particular, when the new query only narrows the old
+one, every line of the old sample that is still a hit stays, and new lines fill the sample up to
+its size. This holds provided the new query is chosen for linguistic reasons, not to keep or drop
+particular lines of the sample. The earlier queries are listed in the exports and on the project's
+line (**query changed once**: hover it).
+
+### Removing lines from the sample
+
+**✕** next to a line's number (or the key **X**) removes the line from the sample, for instance a
+false positive that the query cannot exclude; **Show** › *removed from the sample* lists the removed
+lines, and **↺** (or **X**) puts one back. A removed line keeps its codes, but every count, progress
+bar and analysis leaves it out. Since the hits of the query also include lines like the removed
+ones, the Overview then gives no estimate for all the hits (see [Overview](#overview)); changing the
+query to exclude them is the better choice when a query can.
 
 ### Coding
 
 ![Coding the lines of freedom (codes entered for illustration)](../../app/static/manual/img/coding.webp)
 
-Each line shows its context, its document, and one row of buttons per dimension. Click a category,
-or use the keyboard:
+Each line shows its context, its document, and one cell per dimension with the category chosen
+(*choose* when none is). Click a cell to open the list of its categories, then click one; or use
+the keyboard:
 
 | Key | Action |
 |---|---|
 | ↑ ↓ | previous / next line |
 | ← → or Tab | previous / next dimension |
 | 1–9 | choose the category with that number |
+| Space | open the list of categories of the current cell (↑ ↓ to move, Enter to choose, Esc to close) |
 | 0 | clear the code |
 | N | add or edit a note on the line |
+| X | remove the line from the sample, or put it back |
 | Enter | open the wider context |
 
+**Context** sets the number of tokens on each side of the node (5 to 40). As in the
+[Concordance](concordance.md#reading-the-results), the columns can be resized by dragging the edge
+of their header, and long contexts wrap over several lines with the node on the line where the
+left context ends.
+
 With **Next line when done** checked, the cursor moves on once every dimension of a line is coded.
-**Show** filters the lines: all, not fully coded, fully coded, with a note, a given category, or
-(with several coders) the disagreements with another coder. **Order** shows the lines in the order
+**Show** filters the lines: all, not fully coded, fully coded, with a note, removed from the
+sample, a given category, or (with several coders) the disagreements with another coder, whose
+choice is then shown under each cell. **Order** shows the lines in the order
 of the sample (random) or of the corpus. The bar on the right shows progress.
 
 ### Several coders
@@ -87,7 +136,9 @@ hits in each category among all $H$ hits of the query: $\hat p H$, with the inte
 from the Wilson bounds. No finite-population correction is applied, so these intervals are
 slightly conservative when the sample is a large share of the hits. When every hit is coded, the
 counts are exact and no estimate is shown; with a maximum per document, the sample is not a simple
-random sample of the hits and no estimate is given.
+random sample of the hits and no estimate is given. When lines were removed from the sample by hand,
+the counts and percentages describe the lines kept, and no estimate for all the hits is given
+either: the hits also contain lines like the removed ones, in an unknown number.
 
 ### Category × document attribute, Category × category
 
@@ -140,7 +191,8 @@ on which the coders differ.
 
 - **CSV**: one row per line, with the line number, the file, the document's attributes, the
   position, the left context, the node, the right context, and for each coder one column per
-  dimension and a note column (see [Exporting](exporting.md#coding-projects)).
+  dimension and a note column (see [Exporting](exporting.md#coding-projects)). The earlier queries
+  of the project and the lines removed by hand are recorded too.
 - **Excel**: the same rows in an Excel workbook, with a second sheet recording the query, the
   sample and the coding scheme.
 - **Project**: the whole project as JSON (query, seed, sample, scheme, every coder's codes), to back

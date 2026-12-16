@@ -1087,8 +1087,11 @@ class Corpus:
         """Seeded random order of the hits; with max_per_doc, a hit is dropped once its document has
         that many earlier hits in this order. The first n of this order are the sample, so a larger n
         keeps the lines of a smaller one. Coding projects use the same order."""
-        rng = np.random.default_rng(int(seed))
-        perm = rng.permutation(len(s))
+        return self.cap_order(s, np.random.default_rng(int(seed)).permutation(len(s)), max_per_doc)
+
+    def cap_order(self, s, perm, max_per_doc=0):
+        """perm (an order of the hits s) without the hits whose document already has max_per_doc
+        earlier hits in it (0 = no limit)."""
         if max_per_doc and max_per_doc > 0 and len(s):
             d = self.doc_id[s[perm]]
             o = np.argsort(d, kind="stable")

@@ -462,6 +462,267 @@ def test_concordance_and_coding_excel_downloads(server, browser):
     ctx.close()
 
 
+def _api(server, path, body=None, method=None):
+    req = urllib.request.Request(server + path, method=method or ("POST" if body is not None else "GET"),
+                                 headers={"Content-Type": "application/json", "X-Corpus-App": "1"},
+                                 data=json.dumps(body).encode() if body is not None else None)
+    return json.loads(urllib.request.urlopen(req).read())
+
+
+def _watch(page):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    page.on("response", lambda r: errors.append(f"HTTP {r.status} {r.url}") if r.status >= 400 else None)
+    return errors
+
+
+def test_sidebar_collapses_off_the_dashboard(server, browser):
+    """The menu shows its labels on the dashboard only; elsewhere its icons, and the menu button
+    opens it over the page until a click elsewhere or a change of page."""
+    ctx = browser.new_context(viewport={"width": 1366, "height": 900})
+    page = ctx.new_page()
+    errors = _watch(page)
+    width = "() => Math.round(document.querySelector('#sidebar').getBoundingClientRect().width)"
+    label = "() => getComputedStyle(document.querySelector('#sidebar a[data-page=kwic] span')).display"
+    margin = "() => parseFloat(getComputedStyle(document.querySelector('main')).marginLeft)"
+    page.goto(server + "/#dash")
+    page.wait_for_selector("#page-dash.on")
+    assert page.evaluate(width) == 224 and page.evaluate(label) != "none" and page.is_hidden("#menu-btn")
+    page.click("#sidebar a[data-page=kwic]")
+    page.wait_for_selector("#page-kwic.on")
+    page.wait_for_timeout(250)
+    assert page.evaluate(width) == 68 and page.evaluate(label) == "none" and page.evaluate(margin) == 68
+    assert page.get_attribute("#sidebar a[data-page=kwic]", "title") == "Concordance"
+    page.click("#menu-btn")
+    assert page.evaluate(width) == 224 and page.evaluate(label) != "none"
+    assert page.get_attribute("#menu-btn", "aria-expanded") == "true" and page.evaluate(margin) == 68   # over the page
+    assert _outside_appbar(page) == []
+    page.mouse.click(900, 130)                     # elsewhere: closes
+    assert page.evaluate(width) == 68 and page.get_attribute("#menu-btn", "aria-expanded") == "false"
+    page.click("#menu-btn")
+    page.click("#sidebar a[data-page=freq]")       # a page from the opened menu: closes it
+    page.wait_for_selector("#page-freq.on")
+    assert page.evaluate(width) == 68
+    page.click("#menu-btn")
+    page.click("#sidebar a[data-page=dash]")
+    page.wait_for_selector("#page-dash.on")
+    assert page.evaluate(width) == 224 and page.is_hidden("#menu-btn")
+    assert errors == []
+    ctx.close()
+
+
+# The left context ends, and the node and the right context begin, on the same line of the row.
+ALIGN_JS = """sel => [...document.querySelectorAll(sel + ' tbody tr')].filter(tr => tr.querySelector('td.left .kx')).map(tr => {
+  const edge = (box, last) => {
+    const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, { acceptNode: n => n.data.trim() && !n.parentElement.closest('sub') ? 1 : 2 });
+    let t = w.nextNode(); if (!t) return null;
+    if (last) for (let x = w.nextNode(); x; x = w.nextNode()) t = x;
+    const i = last ? t.data.trimEnd().length - 1 : t.data.length - t.data.trimStart().length;
+    const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); return r.getBoundingClientRect();
+  };
+  const [l, n, r] = ['left', 'node', 'right'].map(k => tr.querySelector(`td.${k} .kx`));
+  const lh = parseFloat(getComputedStyle(l).lineHeight);
+  return { left: edge(l, true)?.bottom, node: edge(n, false)?.bottom, right: edge(r, false)?.bottom,
+           lines: Math.round(l.getBoundingClientRect().height / lh), rlines: Math.round(r.getBoundingClientRect().height / lh) };
+})"""
+
+
+def _check_aligned(rows):
+    assert rows
+    for r in rows:
+        ys = [y for y in (r["left"], r["node"], r["right"]) if y is not None]
+        assert max(ys) - min(ys) < 1.5, r
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_kwic_columns_resize_and_contexts_wrap(server, browser, scheme):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+    page = ctx.new_page()
+    errors = _watch(page)
+    page.goto(server + "/#kwic")
+    page.evaluate("localStorage.removeItem('corpus.cols.kwic'); localStorage.removeItem('corpus.view')")
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node .kx")
+    assert page.eval_on_selector_all("table.kwic thead th", "ths => ths.map(t => t.textContent)") == \
+        ["#", "Source", "Left context", "Node", "Right context"]
+    page.click("[data-menu=view]")
+    page.fill("#ctx", "40")
+    page.dispatch_event("#ctx", "change")
+    page.wait_for_load_state("networkidle")
+    page.mouse.click(1200, 100)
+    page.wait_for_timeout(300)
+    rows = page.evaluate(ALIGN_JS, "table.kwic")
+    assert max(r["lines"] for r in rows) >= 2 and max(r["rlines"] for r in rows) >= 2   # contexts wrap…
+    _check_aligned(rows)                                                                # …the node stays on its line
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    for o in page.evaluate(AUDIT):
+        raise AssertionError(f"low contrast: {o}")
+    # drag the right edge of the left context's header 120 px to the right
+    col = "() => Math.round(document.querySelector('table.kwic thead th.left').getBoundingClientRect().width)"
+    w0 = page.evaluate(col)
+    grip = page.locator("table.kwic thead th.left .col-grip").bounding_box()
+    x, y = grip["x"] + grip["width"] / 2, grip["y"] + grip["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y)
+    page.mouse.move(x + 120, y)
+    page.mouse.up()
+    page.wait_for_timeout(100)
+    assert abs(page.evaluate(col) - (w0 + 120)) <= 2
+    saved = page.evaluate("JSON.parse(localStorage.getItem('corpus.cols.kwic'))")
+    assert set(saved) == {"n", "ref", "left", "node", "right"} and abs(saved["left"] - (w0 + 120)) <= 2
+    _check_aligned(page.evaluate(ALIGN_JS, "table.kwic"))
+    # the widths are kept for the next results; a double-click restores the defaults
+    page.click("#k-pager button:has-text('Next')")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(200)
+    assert abs(page.evaluate(col) - (w0 + 120)) <= 2
+    page.dblclick("table.kwic thead th.left .col-grip")
+    assert page.evaluate("localStorage.getItem('corpus.cols.kwic')") == "null" and abs(page.evaluate(col) - w0) <= 2
+    # the sentence view has no column header
+    page.click("[data-menu=view]")
+    page.click("#view-mode button[data-v=sentence]")
+    page.wait_for_selector("table.kwic.sentence td.sent")
+    assert page.query_selector("table.kwic thead") is None
+    page.click("[data-menu=view]")
+    page.click("#view-mode button[data-v=kwic]")
+    page.wait_for_selector("table.kwic thead")
+    page.evaluate("localStorage.removeItem('corpus.view')")
+    assert errors == []
+    ctx.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_coding_menu_of_categories_removed_lines_and_saved_dimensions(server, browser, scheme):
+    dims = [{"name": "Sense", "categories": [{"name": "emotion"}, {"name": "concern"}, {"name": "other"}]},
+            {"name": "Animacy", "categories": [{"name": "human"}, {"name": "non-human"}]}]
+    pid = _api(server, "/api/coding", {"query": "fear", "qtype": "simple", "name": f"Menu {scheme}", "sample_size": 12,
+                                       "seed": 4, "dimensions": dims})["id"]
+    ctx = browser.new_context(viewport={"width": 1366, "height": 900}, color_scheme=scheme)
+    page = ctx.new_page()
+    errors = _watch(page)
+    page.goto(server + "/#code")
+    page.wait_for_selector("#page-code.on")
+    page.wait_for_load_state("networkidle")       # the first project shown, then the one selected
+    page.select_option("#cd-proj", pid)
+    page.wait_for_load_state("networkidle")
+    page.wait_for_selector("#cd-lines td.cats .cat-pick")
+    # one button per dimension and line; the categories open on click
+    assert page.eval_on_selector_all("#cd-lines tbody tr:first-child .cat-pick", "bs => bs.map(b => b.textContent)") == ["choose▾"] * 2
+    assert page.query_selector("#cd-lines button.cat") is None
+    page.click("#cd-lines tbody tr:first-child td.cats[data-d='0'] .cat-pick")
+    assert page.eval_on_selector_all("#cat-menu .cat-opt", "os => os.map(o => o.textContent)") == ["emotion1", "concern2", "other3"]
+    for o in page.evaluate(AUDIT):
+        raise AssertionError(f"low contrast: {o}")
+    with page.expect_response(lambda r: r.url.endswith("/code") and r.ok):
+        page.click("#cat-menu .cat-opt:nth-child(2)")
+    assert page.query_selector("#cat-menu") is None
+    first = page.get_attribute("#cd-lines tbody tr:first-child", "data-i")
+    pr = _api(server, f"/api/coding/{pid}")
+    sense = pr["dimensions"][0]
+    assert pr["codes"]["A"][first][sense["id"]] == sense["categories"][1]["id"]
+    assert page.text_content(f"#cd-lines tr[data-i='{first}'] td.cats[data-d='0'] .cat-pick") == "concern▾"
+    # keyboard: Space opens the menu of the active cell, a digit chooses; Escape closes without a change
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Space")
+    page.wait_for_selector("#cat-menu")
+    page.keyboard.press("Escape")
+    assert page.query_selector("#cat-menu") is None
+    page.keyboard.press("Space")
+    with page.expect_response(lambda r: r.url.endswith("/code") and r.ok):
+        page.keyboard.press("2")
+    assert _api(server, f"/api/coding/{pid}")["codes"]["A"][first][pr["dimensions"][1]["id"]] == \
+        pr["dimensions"][1]["categories"][1]["id"]
+    for o in page.evaluate(AUDIT):
+        raise AssertionError(f"low contrast: {o}")
+    # contexts wrap and stay aligned in the coding table too
+    page.select_option("#cd-ctx", "40")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(300)
+    rows = page.evaluate(ALIGN_JS, "#cd-lines")
+    assert max(r["lines"] for r in rows) >= 2
+    _check_aligned(rows)
+    page.select_option("#cd-ctx", "10")
+    page.wait_for_load_state("networkidle")
+    # X removes the active line from the sample; "removed from the sample" lists it; ↺ puts it back
+    page.click(f"#cd-lines tr[data-i='{first}'] td.src")
+    page.keyboard.press("x")
+    page.wait_for_function("() => /11 lines sampled/.test(document.querySelector('#cd-info').textContent)")
+    assert page.query_selector(f"#cd-lines tr[data-i='{first}']") is None
+    assert _api(server, f"/api/coding/{pid}")["summary"]["n_removed"] == 1
+    page.select_option("#cd-filter", "removed")
+    page.click(f"#cd-lines tr[data-i='{first}'] .rm-btn")
+    page.wait_for_function("() => /12 lines sampled/.test(document.querySelector('#cd-info').textContent)")
+    page.select_option("#cd-filter", "all")
+    # saved dimensions: Save on a card, then Add in another project's scheme
+    page.click("#cd-edit")
+    page.wait_for_selector("#cd-form:not([hidden])")
+    page.click("#cd-dims .cd-dim:nth-child(2) button:has-text('Save')")
+    page.wait_for_function("() => [...document.querySelectorAll('#cd-lib option')].some(o => o.value === 'Animacy')")
+    assert any(d["name"] == "Animacy" and d["categories"] == ["human", "non-human"]
+               for d in _api(server, "/api/coding-dimensions")["dimensions"])
+    page.click("#cd-form-cancel")
+    page.click("#cd-new")
+    page.select_option("#cd-lib", "Animacy")
+    page.click("#cd-lib-add")
+    assert page.eval_on_selector_all("#cd-dims .cd-dim .dname", "is => is.map(i => i.value)") == ["Animacy", ""]
+    assert page.input_value("#cd-dims .cd-dim:first-child textarea") == "human\nnon-human"
+    page.click("#cd-form-cancel")
+    page.once("dialog", lambda d: d.accept())
+    page.click("#cd-edit")
+    page.select_option("#cd-lib", "Animacy")
+    page.click("#cd-lib-del")
+    page.wait_for_function("() => ![...document.querySelectorAll('#cd-lib option')].some(o => o.value === 'Animacy')")
+    page.click("#cd-form-cancel")
+    _api(server, f"/api/coding/{pid}", method="DELETE")
+    assert errors == []
+    ctx.close()
+
+
+def test_coding_project_takes_a_new_query(server, browser):
+    """Scheme & sample > Use the current Concordance search: the counts are shown before saving;
+    the lines still drawn keep their codes."""
+    dims = [{"name": "Sense", "categories": [{"name": "emotion"}, {"name": "other"}]}]
+    pid = _api(server, "/api/coding", {"query": '"fear|hope"', "qtype": "cql", "default_attr": "lc",
+                                       "name": "Requery", "sample_size": 20, "seed": 9, "dimensions": dims})["id"]
+    pr = _api(server, f"/api/coding/{pid}")
+    d = pr["dimensions"][0]
+    for v in pr["view"]:
+        _api(server, f"/api/coding/{pid}/code", {"coder": "A", "line": v["i"], "dim": d["id"], "cat": d["categories"][0]["id"]})
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    errors = _watch(page)
+    page.goto(server + "/#kwic")
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    page.evaluate("location.hash = 'code'")
+    page.wait_for_selector("#page-code.on")
+    page.wait_for_load_state("networkidle")
+    page.select_option("#cd-proj", pid)
+    page.wait_for_load_state("networkidle")
+    page.wait_for_selector("#cd-lines .cat-pick")
+    page.click("#cd-edit")
+    assert "fear" in page.text_content("#cd-rq-use")
+    page.click("#cd-rq-use")
+    page.wait_for_selector("#cd-rq-preview p")
+    dry = _api(server, f"/api/coding/{pid}/requery", {"query": "fear", "qtype": "simple", "sample_size": 20, "dry_run": True})
+    text = " ".join(page.text_content("#cd-rq-preview").split())
+    assert f"{dry['kept']} stay" in text and f"{dry['dropped']} leave" in text and f"{dry['added']} new lines" in text
+    assert _api(server, f"/api/coding/{pid}")["cql"] == pr["cql"]          # nothing changes before Save
+    page.click("#cd-form-save")
+    page.wait_for_selector("#cd-form[hidden]", state="attached")
+    page.wait_for_function("() => /query changed once/.test(document.querySelector('#cd-info').textContent)")
+    after = _api(server, f"/api/coding/{pid}")
+    assert after["query_text"] == "fear" and len(after["view"]) == 20 and len(after["codes"]["A"]) == dry["kept_coded"]
+    assert page.text_content("#cd-prog").startswith(f"{dry['kept_coded']} / 20")
+    _api(server, f"/api/coding/{pid}", method="DELETE")
+    assert errors == []
+    ctx.close()
+
+
 def test_web_pages_tab(server, browser):
     """Corpora > From web pages: its fields, and the request it sends (answered here by a stub)."""
     import json as _json
