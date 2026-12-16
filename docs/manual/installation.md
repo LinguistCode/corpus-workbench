@@ -54,7 +54,30 @@ application, or to a server ([appendix](advanced.md)).
 
 ## Updating and uninstalling
 
-To update, run the installer of the new version: it replaces the program and keeps your data.
+The **Updates** box of the **Corpora** page (below **Settings**) compares your version with the
+latest release published on the project's
+[Releases page](https://github.com/LinguistCode/corpus-workbench/releases). When the application
+starts, it checks by itself; untick **Check for updates when the app starts** to stop this, and use
+**Check for updates** whenever you want. When a newer version exists, a yellow button,
+**Update:** followed by the new version number, appears in the top bar, and the box shows what is
+new.
+
+1. **Download the update** downloads the installer of the new version (about 100 MB). Its size
+   and its SHA-256 checksum are compared with the ones GitHub publishes for it; a file that does
+   not match is deleted and never run.
+2. **Install and restart** closes the application, installs the new version (only the installer's
+   progress window appears, for about a minute) and opens the application again.
+
+The update replaces the program files only: corpora, subcorpora, lexicons, coding projects,
+reference lists and settings are kept, as are the installation folder and the desktop shortcut you
+chose. **Install and restart** waits until no corpus is being built. Releases marked as
+pre-releases on GitHub are never offered. The installer of a new version is attached to its
+release by an automatic build that ends some time after the release is published (usually within
+an hour); until then the box says that it is still being prepared.
+
+Versions 1.1.0 and earlier cannot update themselves: install a later version once, as described in
+[Installing](#installing), over the installed version. Running the installer of a newer version
+by hand still works too: it replaces the program and keeps your data.
 
 To uninstall, open Windows **Settings › Apps › Installed apps**, find **Corpus Workbench** and
 choose **Uninstall**. Your data folder is not deleted; delete it yourself if you no longer need
@@ -65,7 +88,10 @@ it.
 The application is a small web server that only your own computer can reach: it listens on
 `127.0.0.1` (port 38765, or another free port if that one is taken). It refuses requests that name
 another host and changes that do not come from its own window, so a web page open in your browser
-cannot use it. Nothing is sent over the internet.
+cannot use it. Your texts and corpora are never sent anywhere. The application connects to the
+internet only to check for updates (a request to `api.github.com`, which gives GitHub your IP
+address and the name of the application, nothing else; see [Updating](#updating-and-uninstalling)), to download an update you
+asked for, and to fetch the web pages you ask it to import ([From web pages](corpora.md#from-web-pages)).
 
 ## What is inside
 

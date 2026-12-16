@@ -625,6 +625,97 @@ nothing\tNN\tnothing-n
 """
 
 
+def _update_status(state="idle", done=0, newer=True, asset=True, can_install=True, error=None):
+    size = 101_000_000
+    rel = {"current": "1.1.0", "latest": "9.1.0" if newer else "1.1.0", "newer": newer, "name": "Corpus Workbench 9.1.0",
+           "notes": "Changes since 1.1.0:\n\n- semantic tags (#12)\n- updates from the app", "published": "2026-12-20T10:00:00Z",
+           "url": "https://github.com/LinguistCode/corpus-workbench/releases/tag/v9.1.0",
+           "asset": {"name": "CorpusWorkbench-Setup-9.1.0.exe", "size": size, "url": "x", "sha256": "0" * 64} if asset else None}
+    return {"current": "1.1.0", "can_install": can_install, "checked": 1, "error": error, "release": rel,
+            "download": {"state": state, "done": done, "total": size, "error": None, "version": "9.1.0"}}
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_update_box(server, browser, scheme):
+    """Updates (Corpora page): a newer release shows the top-bar pill, the notes and a Download
+    button; the download shows its progress, then Install and restart, after which the page says
+    that the app is being updated. Other states (up to date, installer not attached yet, no network,
+    not the Windows app) are explained. The server is stubbed (tests/test_updater.py tests it)."""
+    import json as _json
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+    page = ctx.new_page()
+    errors, low = [], {}
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    state = {"get": _update_status(), "posts": []}
+
+    def get(route):
+        route.fulfill(status=200, content_type="application/json", body=_json.dumps(state["get"]))
+
+    def post(route):
+        path = route.request.url.split("/api/update/")[1]
+        state["posts"].append(path)
+        if path == "download":
+            state["get"] = _update_status("downloading", 40_000_000)
+            body = state["get"]
+        else:
+            body = {**_update_status("installing"), "installing": True}
+        route.fulfill(status=200, content_type="application/json", body=_json.dumps(body))
+
+    page.route(re.compile(r".*/api/update(\?.*)?$"), get)
+    page.route(re.compile(r".*/api/update/(download|install|cancel)$"), post)
+
+    def audit(where):
+        page.mouse.move(5, 895)
+        for o in page.evaluate(AUDIT):
+            low.setdefault(f'{o["sel"]} "{o["text"]}" {o["ratio"]}:1 (needs {o["need"]})', []).append(where)
+
+    page.goto(server + "/#dash")
+    page.wait_for_selector("#update-pill:not([hidden])")
+    assert page.inner_text("#update-pill") == "Update: 9.1.0"
+    assert _outside_appbar(page) == []
+    audit("pill")
+    page.click("#update-pill")
+    page.wait_for_selector("#page-corpora.on")
+    page.wait_for_selector("#up-get:not([hidden])")
+    assert page.inner_text("#up-title") == "Version 9.1.0 is available"
+    assert "you have 1.1.0" in page.inner_text("#up-date")
+    assert page.inner_text("#up-get") == "Download the update (96 MB)"
+    assert page.get_attribute("#up-page", "href").endswith("/v9.1.0")
+    page.click("#up-notes-box summary")
+    assert "updates from the app" in page.inner_text("#up-notes")
+    page.locator("#mg-update").scroll_into_view_if_needed()
+    audit("update available")
+    page.click("#up-get")
+    page.wait_for_selector("#up-progress:not([hidden])")
+    assert page.inner_text("#up-pct") == "38 MB of 96 MB"
+    assert page.is_visible("#up-cancel") and page.is_hidden("#up-get")
+    audit("downloading")
+    state["get"] = _update_status("ready")                     # the next poll sees the verified file
+    page.wait_for_selector("#up-install:not([hidden])")
+    assert "checksum" in page.inner_text("#up-msg") and "kept" in page.inner_text("#up-how")
+    audit("downloaded")
+    for st, words in [(_update_status(newer=False), "is the latest version"),
+                      (_update_status(asset=False), "still being prepared"),
+                      ({**_update_status(), "release": None, "error": "Could not reach GitHub (timed out)."}, "Could not check"),
+                      (_update_status(can_install=False), "rebuild the Docker image")]:
+        state["get"] = st
+        page.click("#up-check")
+        page.wait_for_function("w => (document.querySelector('#up-msg').textContent + document.querySelector('#up-how').textContent).includes(w)", arg=words)
+        assert page.is_hidden("#up-get") and page.is_hidden("#up-install")
+        assert page.is_hidden("#update-pill") == (st["release"] is None or not st["release"]["newer"])
+        audit(words)
+    state["get"] = _update_status("ready")
+    page.click("#up-check")
+    page.click("#up-install")
+    page.wait_for_selector("text=Installing Corpus Workbench 9.1.0")
+    audit("installing")
+    assert state["posts"] == ["download", "install"]
+    ctx.close()
+    assert not errors, "\n".join(errors)
+    assert not low, "low contrast:\n" + "\n".join(f"{k} on {', '.join(sorted(set(v)))}" for k, v in low.items())
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_first_run_create_corpus(browser, tmp_path, scheme):
     """No corpus yet: the app opens on the Corpora page; importing a vertical file from the form

@@ -1072,6 +1072,56 @@ def quit_app(request: Request):
     return {"quitting": True}
 
 
+# ---------------------------------------------------------------- updates (app/updater.py)
+from . import __version__  # noqa: E402
+from .updater import Updater, installed_app  # noqa: E402
+
+updater = Updater(CONFIG_DIR, __version__, can_install=DESKTOP and installed_app())
+
+
+@app.get("/api/update")
+def update_status(auto: bool = False, force: bool = False):
+    """The latest release compared with this version, asked of GitHub at most once per 6 hours
+    unless force=1. auto=1 (sent when the page loads): only in the desktop app, and only if the
+    setting allows it."""
+    if auto and not (DESKTOP and manage_router.settings.load().get("check_updates", True)):
+        return {**updater.status(), "skipped": True}
+    return updater.check(force=force)
+
+
+def _update_guard(request: Request):
+    if not DESKTOP:
+        raise HTTPException(403, "Only in the desktop app")
+    if request.headers.get("x-corpus-app") != "1":
+        raise HTTPException(403, "Missing X-Corpus-App header")
+
+
+@app.post("/api/update/download")
+def update_download(request: Request):
+    _update_guard(request)
+    return updater.download()
+
+
+@app.post("/api/update/cancel")
+def update_cancel(request: Request):
+    _update_guard(request)
+    return updater.cancel()
+
+
+@app.post("/api/update/install")
+def update_install(request: Request):
+    """Start the downloaded installer, then close the app (the installer restarts it)."""
+    _update_guard(request)
+    jobs = manage_router.jobs
+    if jobs is not None and any(j.status in ("queued", "running") for j in jobs.jobs.values()):
+        raise HTTPException(409, "A task is still running (building or importing a corpus): wait for it to "
+                                 "finish, or cancel it, before updating")
+    updater.install(CONFIG_DIR / "logs" / "update-install.log")
+    if app.state.shutdown is not None:
+        threading.Timer(1.0, app.state.shutdown).start()
+    return {**updater.status(), "installing": True}
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")

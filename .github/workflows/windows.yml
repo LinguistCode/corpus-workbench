@@ -91,6 +91,13 @@ jobs:
         run: |
           & "$env:APP\python\python.exe" -E -s -X utf8 packaging\windows\smoke_test.py --app "$env:APP" --unitok tests\fake_tools\unitok
           if ($LASTEXITCODE -ne 0) { throw "smoke test failed" }
+      - name: Update from the app (fake release, silent reinstall, relaunch)
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $setup = Get-ChildItem build\windows\CorpusWorkbench-Setup-*.exe | Select-Object -First 1
+          python packaging\windows\update_test.py --app "$env:APP" --installer $setup.FullName
+          if ($LASTEXITCODE -ne 0) { throw "update test failed" }
       - name: Window test (WebView2)
         shell: pwsh
         timeout-minutes: 5

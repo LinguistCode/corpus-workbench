@@ -84,7 +84,7 @@ def auto_processes() -> int:
 # ---------------------------------------------------------------------------------- settings
 class Settings:
     """settings.json in the configuration folder (CORPUS_CONFIG; by default the data folder)."""
-    DEFAULTS = {"treetagger": "", "unitok": "", "n_process": 0, "data_dir": ""}
+    DEFAULTS = {"treetagger": "", "unitok": "", "n_process": 0, "data_dir": "", "check_updates": True}
 
     def __init__(self, path: Path):
         self.path = path
@@ -610,6 +610,7 @@ class SettingsReq(BaseModel):
     unitok: str | None = None
     n_process: int | None = Field(None, ge=0, le=64)
     data_dir: str | None = None
+    check_updates: bool | None = None
 
 
 class RenameReq(BaseModel):
@@ -698,6 +699,8 @@ def make_router(registry, data_dir: Path, config_dir: Path, enabled: bool, deskt
                 changes[key] = v
         if r.n_process is not None:
             changes["n_process"] = r.n_process
+        if r.check_updates is not None:
+            changes["check_updates"] = r.check_updates
         if r.data_dir is not None:
             if not desktop:
                 raise ValueError("The data folder is set by CORPUS_DATA on this server")

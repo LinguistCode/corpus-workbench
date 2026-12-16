@@ -74,7 +74,9 @@ The **Settings** box of the **Corpora** page holds the settings of the applicati
 | **Open data folder** | opens it in Windows Explorer |
 
 Click **Save settings** after a change. The version of the application is shown at the bottom of
-the box.
+the box. Below it, the **Updates** box checks for and installs a newer version, and holds the
+setting **Check for updates when the app starts**, saved as soon as it is ticked or unticked
+(see [Installation](installation.md#updating-and-uninstalling)).
 
 ## Light and dark theme
 
