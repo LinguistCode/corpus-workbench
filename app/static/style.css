@@ -10,6 +10,7 @@
   --node: var(--tertiary-container); --hit-bg: var(--tertiary-fixed);
   --primary-hover: var(--primary-container); --pos: #1f7a4d; --trough: #2f5d8a; --res-neg-bg: #f6d5cb;
   --chip-exact-bg: #f6d5cb; --chip-exact: #7a2e16; --chip-near-bg: #fbefc4; --chip-near: #6b5200; --cls-init-bg: #d8ecd0; --cls-init: #2b5a1d;
+  --cat1: #1b6e5a; --cat2: #b5462b; --cat3: #3a5fa8; --cat4: #8a5a00; --cat5: #7b3f8c; --cat6: #2f7d32; --cat7: #a3305f; --cat8: #4f5b62;
   --bar: var(--primary-fixed-dim); --hover: #eef5f2; --shadow: 0 1px 2px rgba(2, 65, 39, .06), 0 2px 8px rgba(2, 65, 39, .05);
   --sidebar-w: 224px; --appbar-h: 56px;
   --font-body: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -26,6 +27,7 @@
     --error: #ffb4ab; --error-container: #3b1d1b; --node: #ffb5a1; --hit-bg: #4a2a20; --bar: #2f6b5b; --hover: #1a2a25;
     --shadow: none;
     --primary-hover: #afefdd; --pos: #7fd1a3; --trough: #8ab8e6; --res-neg-bg: #4a2a20;
+    --cat1: #7fd1b9; --cat2: #ffab91; --cat3: #9ab8f0; --cat4: #e8c06a; --cat5: #d3a4e3; --cat6: #9ed69f; --cat7: #f29ac0; --cat8: #b0bec5;
     --chip-exact-bg: #4a2a20; --chip-exact: #ffb5a1; --chip-near-bg: #3d3214; --chip-near: #f0d27a; --cls-init-bg: #22361d; --cls-init: #b5dca3;
     color-scheme: dark;
   }
@@ -605,3 +607,21 @@ label.check input { margin: 0 8px 0 4px; }
 #mg-tools-msg { white-space: pre-wrap; margin-top: 8px !important; }
 #mg-tools-msg:empty { display: none; }
 #mg-version { margin: 14px 0 0 !important; overflow-wrap: anywhere; }
+
+/* correspondence analysis (ca.js) */
+.cor-top { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 2.2fr); gap: 12px; align-items: start; margin-bottom: 12px; }
+@media (max-width: 1100px) { .cor-top { grid-template-columns: 1fr; } }
+.cor-top h2, #cor-dendro-card h2 { margin: 0 0 8px; }
+.cor-top .table-card { margin-top: 10px; box-shadow: none; }
+.cor-map-opts { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .9em; }
+.cor-map-opts label { display: inline-flex; align-items: center; gap: 6px; }
+.row.wrap { flex-wrap: wrap; }
+svg.cor-map { max-height: 78vh; }
+.chart text.pt { font-size: 12px; fill: var(--on-surface); }
+.chart text.pt.col { font-size: 13px; font-weight: 700; fill: var(--primary); }
+.chart text.pt.sup { font-style: italic; }
+.chart text.axis, .chart text.lab { fill: var(--on-surface); font-weight: 600; }
+#cor-dendro-card { margin-bottom: 12px; }
+.cor-hi { font-weight: 800; color: var(--primary); }
+.cor-cl { font-weight: 800; }
+.cor-rows { max-height: 640px; overflow: auto; }

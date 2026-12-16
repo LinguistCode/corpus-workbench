@@ -10,6 +10,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="artstein2008"></a>Artstein, Ron & Massimo Poesio. 2008. Inter-coder agreement for computational linguistics. *Computational Linguistics* 34(4). 555–596.
 
+<a id="benzecri1973"></a>Benzécri, Jean-Paul. 1973. *L'analyse des données*, vol. 2: *L'analyse des correspondances*. Paris: Dunod.
+
 <a id="biber1999"></a>Biber, Douglas, Stig Johansson, Geoffrey Leech, Susan Conrad & Edward Finegan. 1999. *Longman grammar of spoken and written English*. Harlow: Longman.
 
 <a id="brezina2018"></a>Brezina, Vaclav. 2018. *Statistics in corpus linguistics: A practical guide*. Cambridge: Cambridge University Press.
@@ -62,6 +64,10 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="gabrielatos2012b"></a>Gabrielatos, Costas, Tony McEnery, Peter J. Diggle & Paul Baker. 2012. The peaks and troughs of corpus-based contextual analysis. *International Journal of Corpus Linguistics* 17(2). 151–175.
 
+<a id="greenacre1984"></a>Greenacre, Michael J. 1984. *Theory and applications of correspondence analysis*. London: Academic Press.
+
+<a id="greenacre2017"></a>Greenacre, Michael. 2017. *Correspondence analysis in practice*, 3rd edn. Boca Raton, FL: CRC Press.
+
 <a id="gries2008"></a>Gries, Stefan Th. 2008. Dispersions and adjusted frequencies in corpora. *International Journal of Corpus Linguistics* 13(4). 403–437.
 
 <a id="gries2013"></a>Gries, Stefan Th. 2013. 50-something years of work on collocations: What is or should be next… *International Journal of Corpus Linguistics* 18(1). 137–166.
@@ -82,6 +88,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="hurlbert1984"></a>Hurlbert, Stuart H. 1984. Pseudoreplication and the design of ecological field experiments. *Ecological Monographs* 54(2). 187–211.
 
+<a id="husson2010"></a>Husson, François, Julie Josse & Jérôme Pagès. 2010. Principal component methods – hierarchical clustering – partitional clustering: Why would we need to choose for visualizing data? Technical report, Applied Mathematics Department, Agrocampus Ouest, Rennes.
+
 <a id="janssen1997"></a>Janssen, Arnold. 1997. Studentized permutation tests for non-i.i.d. hypotheses and the generalized Behrens–Fisher problem. *Statistics & Probability Letters* 36(1). 9–21.
 
 <a id="juilland1964"></a>Juilland, Alphonse & Eugenio Chang-Rodríguez. 1964. *Frequency dictionary of Spanish words*. The Hague: Mouton.
@@ -99,6 +107,14 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 <a id="krippendorff2004"></a>Krippendorff, Klaus. 2004. *Content analysis: An introduction to its methodology*, 2nd edn. Thousand Oaks, CA: Sage.
 
 <a id="kruskal1952"></a>Kruskal, William H. & W. Allen Wallis. 1952. Use of ranks in one-criterion variance analysis. *Journal of the American Statistical Association* 47(260). 583–621.
+
+<a id="lance1967"></a>Lance, Godfrey N. & William T. Williams. 1967. A general theory of classificatory sorting strategies: 1. Hierarchical systems. *The Computer Journal* 9(4). 373–380.
+
+<a id="le2008"></a>Lê, Sébastien, Julie Josse & François Husson. 2008. FactoMineR: An R package for multivariate analysis. *Journal of Statistical Software* 25(1). 1–18.
+
+<a id="lebart1984"></a>Lebart, Ludovic, Alain Morineau & Kenneth M. Warwick. 1984. *Multivariate descriptive statistical analysis: Correspondence analysis and related techniques for large matrices*. New York: Wiley.
+
+<a id="lebart2006"></a>Lebart, Ludovic, Marie Piron & Alain Morineau. 2006. *Statistique exploratoire multidimensionnelle: Visualisation et inférence en fouille de données*, 4th edn. Paris: Dunod.
 
 <a id="levy2015"></a>Levy, Omer, Yoav Goldberg & Ido Dagan. 2015. Improving distributional similarity with lessons learned from word embeddings. *Transactions of the Association for Computational Linguistics* 3. 211–225.
 
@@ -119,6 +135,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 <a id="mohammad2013"></a>Mohammad, Saif M. & Peter D. Turney. 2013. Crowdsourcing a word–emotion association lexicon. *Computational Intelligence* 29(3). 436–465.
 
 <a id="moore2026"></a>Moore, Andrew, Paul Rayson, Dawn Archer, Tim Czerniak, Dawn Knight, Daisy Monika Lal, Gearóid Ó Donnchadha, Mícheál J. Ó Meachair, Scott Piao, Elaine Uí Dhonnchadha, Johanna Vuorinen, Yan Yabo & Xiaobin Yang. 2026. Creating a hybrid rule and neural network based semantic tagger using silver standard data: The PyMUSAS framework for multilingual semantic annotation. In *Proceedings of the Fifteenth Language Resources and Evaluation Conference (LREC 2026)*, 11822–11833. Palma de Mallorca: European Language Resources Association. https://doi.org/10.63317/4ngkupgnrbgc
+
+<a id="nenadic2007"></a>Nenadić, Oleg & Michael Greenacre. 2007. Correspondence analysis in R, with two- and three-dimensional graphics: The ca package. *Journal of Statistical Software* 20(3). 1–13.
 
 <a id="padro2012"></a>Padró, Lluís & Evgeny Stanilovsky. 2012. FreeLing 3.0: Towards wider multilinguality. In *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC 2012)*, 2473–2479. Istanbul: European Language Resources Association.
 
@@ -163,6 +181,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 <a id="turney2010"></a>Turney, Peter D. & Patrick Pantel. 2010. From frequency to meaning: Vector space models of semantics. *Journal of Artificial Intelligence Research* 37. 141–188.
 
 <a id="tweedie1998"></a>Tweedie, Fiona J. & R. Harald Baayen. 1998. How variable may a constant be? Measures of lexical richness in perspective. *Computers and the Humanities* 32(5). 323–352.
+
+<a id="ward1963"></a>Ward, Joe H., Jr. 1963. Hierarchical grouping to optimize an objective function. *Journal of the American Statistical Association* 58(301). 236–244.
 
 <a id="welch1947"></a>Welch, Bernard L. 1947. The generalization of "Student's" problem when several different population variances are involved. *Biometrika* 34(1–2). 28–35.
 

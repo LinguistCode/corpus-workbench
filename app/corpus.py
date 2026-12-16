@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import ca as ca_mod
 from . import ngrams, sampling, stats
 from . import schema as schema_mod
 from . import subcorpora as subc_mod
@@ -17,6 +18,7 @@ from .invindex import InvertedIndex
 
 PUNCT_POS = {"PUNCT", "SYM", "SPACE"}
 NUM_POS = {"NUM"}
+MAX_PARTS = 500          # columns of a lexical table (parts of the corpus)
 
 
 class LRU(OrderedDict):
@@ -2658,3 +2660,200 @@ class Corpus:
         return {"groups": [{"label": g["label"], "f_a": g["f_a"], "n": g["n"], "window": g["w"]} for g in G],
                 "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n,
                 "expected": expected}
+
+    # ------------------------------------------------------------------ lexical tables, CA
+    def part_masks(self, sid=None, group_attr=None, group_subcorpora=None, by_doc=False, max_parts=MAX_PARTS):
+        """Parts of the selection that make the columns of a lexical table: the values of a
+        document attribute, chosen subcorpora (which may overlap), or each document.
+        Returns (labels, document masks)."""
+        base = self.doc_mask(sid)
+        if by_doc:
+            idx = np.flatnonzero(base)
+            if len(idx) > max_parts:
+                raise ValueError(f"{len(idx)} documents: too many columns (max {max_parts}). "
+                                 "Choose a subcorpus or group the documents by an attribute.")
+            labels, seen = [], {}
+            for d in idx:
+                name = re.split(r"[\\/]", str(self.docs[d].get("file", d)))[-1]
+                name = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name) or str(d)
+                seen[name] = seen.get(name, 0) + 1
+                labels.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
+            masks = []
+            for d in idx:
+                m = np.zeros(self.n_docs, bool)
+                m[d] = True
+                masks.append(m)
+            if len(masks) < 2:
+                raise ValueError("At least two documents are needed")
+            return labels, masks
+        groups = self._doc_groups(base, group_attr, group_subcorpora, max_groups=max_parts)
+        return [g[0] for g in groups], [g[1] for g in groups]
+
+    def contingency(self, sid=None, attr="lemma", unit="words", group_attr=None, group_subcorpora=None,
+                    by_doc=False, max_parts=MAX_PARTS):
+        """Lexical table: occurrences of every `attr` item (rows, lexicon ids) in each part
+        (columns), counting the tokens of `unit` only. Returns a dict with "matrix" (scipy.sparse
+        CSR, items x parts, int64), "labels", "sizes" (tokens of the unit per part), "docs" and
+        "overlap" (True when a document belongs to several parts: then the columns are not a
+        partition and some tokens are counted more than once)."""
+        from scipy import sparse
+        if attr not in self.attrs:
+            raise ValueError(f"Unknown attribute {attr}")
+        if unit not in self.unit_masks:
+            raise ValueError(f"Unknown counting unit {unit}")
+        labels, masks = self.part_masks(sid, group_attr, group_subcorpora, by_doc, max_parts)
+        V, P = len(self._lex[attr]), len(masks)
+        member = np.sum(masks, axis=0)
+        overlap = bool((member > 1).any())
+        um = self.unit_masks[unit]
+        col = self._cols[attr]
+        if not overlap:
+            code_doc = np.full(self.n_docs, -1, np.int64)
+            for j, m in enumerate(masks):
+                code_doc[m] = j
+            code = code_doc[self.doc_id]
+            sel = code >= 0
+            if um is not None:
+                sel &= um
+            key = code[sel] * V + col[sel]
+            if V * P <= 20_000_000:
+                counts = np.bincount(key, minlength=V * P).reshape(P, V)
+                M = sparse.csr_matrix(counts.T)
+            else:
+                k, cnt = np.unique(key, return_counts=True)
+                M = sparse.csr_matrix((cnt, (k % V, k // V)), shape=(V, P))
+        else:
+            cols = []
+            for m in masks:
+                t = m[self.doc_id]
+                if um is not None:
+                    t &= um
+                cols.append(sparse.csr_matrix(np.bincount(col[t], minlength=V)[:, None]))
+            M = sparse.hstack(cols, format="csr")
+        M = M.astype(np.int64)
+        sizes = [int(self.udoc(unit)[m].sum()) for m in masks]
+        return {"matrix": M, "labels": labels, "sizes": sizes, "docs": [int(m.sum()) for m in masks],
+                "overlap": overlap, "attr": attr, "unit": unit}
+
+    CA_CLUSTER = ("cols", "rows", "none")
+
+    def correspondence(self, sid=None, attr="lemma", unit="words", group_attr=None, group_subcorpora=None,
+                       by_doc=False, min_freq=10, max_rows=200, item_regex="", row_sup=(), col_sup=(),
+                       cluster="cols", cluster_axes=0, k=0, n_axes=10):
+        """Correspondence analysis of the lexical table items x parts (Greenacre 2017; Lebart, Piron
+        & Morineau 2006) and Ward clustering of the parts or of the items (app/ca.py).
+
+        Active rows: the items with a frequency >= min_freq in the active parts (and matching
+        item_regex), the max_rows most frequent of them; row_sup: items projected as supplementary
+        rows; col_sup: labels of parts projected as supplementary columns. cluster_axes: number of
+        axes used by the clustering (0 = all, i.e. chi-square distances). k: clusters (0 = suggested)."""
+        if cluster not in self.CA_CLUSTER:
+            raise ValueError(f"Unknown clustering {cluster}")
+        ct = self.contingency(sid, attr, unit, group_attr, group_subcorpora, by_doc)
+        M, labels = ct["matrix"], ct["labels"]
+        col_sup = [str(x) for x in (col_sup or [])]
+        unknown_parts = [x for x in col_sup if x not in labels]
+        if unknown_parts:
+            raise ValueError(f"Unknown part(s): {', '.join(unknown_parts)}")
+        act = [j for j, l in enumerate(labels) if l not in col_sup]
+        sup = [j for j, l in enumerate(labels) if l in col_sup]
+        if len(act) < 2:
+            raise ValueError("At least two active parts (columns) are needed")
+        Ma = M[:, act]
+        f = np.asarray(Ma.sum(axis=1)).ravel()
+        lex = self._lex[attr]
+        idx = self.lex_index(attr)
+        sup_items, unknown_items = [], []
+        for it in row_sup or []:
+            it = str(it).strip()
+            if not it or it in sup_items:
+                continue
+            (sup_items if it in idx else unknown_items).append(it)
+        sup_ids = np.array([idx[it] for it in sup_items], np.int64)
+        ok = f >= max(1, int(min_freq))
+        ok[sup_ids] = False
+        rx = ngrams.compile_filter(item_regex)
+        cand = np.flatnonzero(ok)
+        if rx is not None:
+            cand = cand[np.fromiter((rx.fullmatch(lex[i]) is not None for i in cand), bool, len(cand))]
+        n_cand = len(cand)
+        rank = self.rank(attr)
+        cand = cand[np.lexsort((rank[cand], -f[cand]))][:max(2, int(max_rows))]
+        if len(cand) < 2:
+            raise ValueError(f"Only {len(cand)} item(s) with frequency >= {min_freq}: lower the threshold")
+        T = Ma[cand].toarray().astype(float)
+        keep_c = T.sum(axis=0) > 0
+        empty_parts = [labels[act[j]] for j in np.flatnonzero(~keep_c)]
+        act = [a for a, kc in zip(act, keep_c) if kc]
+        T = T[:, keep_c]
+        if len(act) < 2:
+            raise ValueError("Fewer than two parts contain the selected items")
+        Rs = Ma[sup_ids][:, np.flatnonzero(keep_c)].toarray() if len(sup_ids) else None
+        Cs = M[cand][:, sup].toarray() if sup else None
+        res = ca_mod.correspondence(T, Rs, Cs)
+        K = len(res["eig"])
+        if K == 0:
+            raise ValueError("The table has no inertia: every part has the same profile")
+        q = min(K, max(1, int(n_axes)))
+        tot = res["total"]
+
+        def num(a):
+            return [_fin(x) for x in np.asarray(a)[:q]]
+
+        def points(side, names, freqs, extra=None):
+            out = []
+            for i, name in enumerate(names):
+                p = {"label": name, "f": int(freqs[i]), "mass": float(res[side[0]][i]),
+                     "inertia_pct": float(res[side]["inertia"][i] / tot * 100),
+                     "coord": num(res[side]["principal"][i]), "std": num(res[side]["standard"][i]),
+                     "ctr": num(res[side]["ctr"][i] * 100), "cos2": num(res[side]["cos2"][i])}
+                if extra:
+                    p.update(extra(i))
+                out.append(p)
+            return out
+
+        rows = points("row", [lex[i] for i in cand], T.sum(axis=1))
+        cols = points("col", [labels[j] for j in act], T.sum(axis=0),
+                      lambda i: {"size": ct["sizes"][act[i]], "docs": ct["docs"][act[i]]})
+
+        def sup_points(r, names, extra):
+            out = []
+            for i, name in enumerate(names):
+                has = r["n"][i] > 0
+                out.append({"label": name, "f": int(r["n"][i]), "sup": True,
+                            "coord": num(r["principal"][i]) if has else None,
+                            "cos2": num(r["cos2"][i]) if has else None, **extra(i)})
+            return out
+        rows_sup = sup_points(res["row_sup"], sup_items, lambda i: {}) if "row_sup" in res else []
+        cols_sup = sup_points(res["col_sup"], [labels[j] for j in sup], lambda i: {
+            "size": ct["sizes"][sup[i]], "docs": ct["docs"][sup[i]]}) if "col_sup" in res else []
+        out = {
+            "attr": attr, "unit": unit, "n": int(res["n"]), "total_inertia": tot, "chi2": tot * res["n"],
+            "I": len(cand), "J": len(act), "K": K, "candidates": int(n_cand), "min_freq": int(min_freq),
+            "max_rows": int(max_rows), "item_regex": item_regex, "overlap": ct["overlap"],
+            "tokens_in_parts": int(sum(ct["sizes"][j] for j in act)), "empty_parts": empty_parts,
+            "unknown_items": unknown_items,
+            "eig": [{"axis": a + 1, "eigenvalue": float(v), "pct": float(v / tot * 100),
+                     "cum": float(res["eig"][:a + 1].sum() / tot * 100)} for a, v in enumerate(res["eig"])],
+            "rows": rows, "cols": cols, "rows_sup": rows_sup, "cols_sup": cols_sup,
+        }
+        if cluster != "none":
+            side = "col" if cluster == "cols" else "row"
+            pts = res[side]["principal"]
+            n_pts = len(pts)
+            qa = K if not cluster_axes else min(K, max(1, int(cluster_axes)))
+            if n_pts > ca_mod.MAX_CLUSTER_POINTS:
+                raise ValueError(f"Too many {('parts' if side == 'col' else 'items')} to cluster ({n_pts}; "
+                                 f"at most {ca_mod.MAX_CLUSTER_POINTS})")
+            if n_pts >= 3:
+                merges, heights = ca_mod.ward(pts[:, :qa], res[side[0]])
+                W = ca_mod.within(heights)
+                sug = ca_mod.suggest_k(heights)
+                kk = sug if not k else max(1, min(int(k), n_pts))
+                out["clustering"] = {
+                    "of": cluster, "axes": qa, "merges": merges.tolist(), "heights": heights.tolist(),
+                    "within": W.tolist(), "inertia": float(heights.sum()), "suggested": sug, "k": kk,
+                    "clusters": ca_mod.cut(merges, n_pts, kk).tolist(), "order": ca_mod.leaf_order(merges, n_pts),
+                    "between_pct": float((1 - W[kk - 1] / W[0]) * 100) if W[0] > 0 else None,
+                }
+        return out

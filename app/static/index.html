@@ -51,6 +51,7 @@
   <div class="nav-label">Compare</div>
   <a href="#kw" data-page="kw"><i data-icon="key"></i><span>Keywords</span></a>
   <a href="#cmp" data-page="cmp"><i data-icon="cmp"></i><span>Compare groups</span></a>
+  <a href="#ca" data-page="ca"><i data-icon="ca"></i><span>Correspondence analysis</span></a>
   <a href="#time" data-page="time"><i data-icon="time"></i><span>Over time</span></a>
   <a href="#div" data-page="div"><i data-icon="div"></i><span>Lexical diversity</span></a>
   <a href="#lex" data-page="lex"><i data-icon="lex"></i><span>Lexicons</span></a>
@@ -425,6 +426,70 @@
     <h2 class="section-title">Pairwise comparisons</h2>
     <div class="card table-card"><table class="data cmp-pairs" id="cmp-pairs"></table></div>
     <div class="hint" id="cmp-notes"></div>
+  </section>
+
+  <!-- ================================================================ CORRESPONDENCE ANALYSIS -->
+  <section class="page" id="page-ca">
+    <h1>Correspondence analysis</h1>
+    <div class="card opts-card">
+      <label>Rows <select id="cor-attr"><option value="lemma" selected>lemmas</option><option value="lc">word forms (lowercased)</option><option value="word">word forms (case-sensitive)</option><option value="pos">POS</option><option value="tag">tags</option></select></label>
+      <label title="Which tokens are counted. Other tokens are left out of the table">Count <select id="cor-unit">
+        <option value="tokens">all tokens</option>
+        <option value="words" selected>words (no punctuation)</option>
+        <option value="nopunctnum">words, no numbers</option>
+        <option value="alpha">letters only (is_alpha)</option></select></label>
+      <label title="The columns of the table: the values of a document attribute, each document, or chosen subcorpora">Columns <select id="cor-by"></select></label>
+      <div id="cor-subcs" class="vchips" hidden></div>
+      <label title="Rows: the items with at least this frequency in the active columns">Min. frequency <input id="cor-min" type="number" min="1" value="10"></label>
+      <label title="At most this many rows: the most frequent items that pass the other filters">Max. rows <input id="cor-max" type="number" min="2" max="5000" value="200"></label>
+      <label>Item filter <input id="cor-regex" placeholder="regex, e.g. [a-z]+" spellcheck="false"></label>
+      <label title="Items projected on the map without taking part in the analysis (supplementary rows), separated by commas">Supplementary rows <input id="cor-rowsup" placeholder="e.g. war, peace" spellcheck="false"></label>
+      <label title="Ward's hierarchical clustering on the factor coordinates">Clustering <select id="cor-cluster"><option value="cols" selected>of the columns</option><option value="rows">of the rows</option><option value="none">none</option></select></label>
+      <label title="Number of clusters; empty = the number suggested by the ratio of within-cluster inertias (as in FactoMineR's HCPC)">Clusters <input id="cor-k" type="number" min="1" placeholder="auto"></label>
+      <label title="Axes on which the points are clustered. All axes = chi-square distances between profiles; the first axes only = without the noise of the last ones">Clustering axes <select id="cor-caxes"><option value="0">all</option><option value="2">first 2</option><option value="3">first 3</option><option value="5">first 5</option><option value="10">first 10</option></select></label>
+      <button type="button" id="cor-run" class="btn primary">Go</button>
+      <span class="grow"></span>
+      <button type="button" id="cor-csv" class="btn" disabled title="Eigenvalues, and coordinates, contributions and squared cosines of every row and column on the first 10 axes"><i data-icon="download"></i> CSV</button>
+    </div>
+    <div class="card pad" id="cor-colsup-card" hidden>
+      <div class="small dim" style="margin-bottom:6px">Supplementary columns (projected, not analysed): tick them</div>
+      <div id="cor-colsup" class="vchips"></div>
+    </div>
+    <div class="stat-line" id="cor-summary"></div>
+    <div class="cards" id="cor-stats"></div>
+    <div id="cor-results" hidden>
+      <div class="cor-top">
+        <div class="card pad">
+          <h2>Eigenvalues</h2>
+          <div id="cor-scree" class="chart"></div>
+          <div class="table-card"><table class="data" id="cor-eig"></table></div>
+        </div>
+        <div class="card pad cor-map-card">
+          <div class="row between wrap"><h2>Factor map</h2>
+            <div class="cor-map-opts">
+              <label>Horizontal <select id="cor-x"></select></label>
+              <label>Vertical <select id="cor-y"></select></label>
+              <label title="Symmetric: rows and columns both in principal coordinates. Asymmetric: one side in principal coordinates, the other in standard coordinates (Greenacre 2017: chs. 9, 13)">Map <select id="cor-maptype"><option value="sym" selected>symmetric</option><option value="rowp">rows principal, columns standard</option><option value="colp">columns principal, rows standard</option></select></label>
+              <label title="Which rows are drawn">Rows shown <select id="cor-show"><option value="ctr" selected>contribution above average</option><option value="all">all</option><option value="none">none</option></select></label>
+            </div></div>
+          <div id="cor-map" class="chart"></div>
+          <p class="hint" id="cor-map-note"></p>
+        </div>
+      </div>
+      <div class="card pad" id="cor-dendro-card" hidden>
+        <h2 id="cor-dendro-title">Hierarchical clustering</h2>
+        <div id="cor-dendro" class="chart"></div>
+        <p class="hint" id="cor-dendro-note"></p>
+      </div>
+      <h2 class="section-title">Columns</h2>
+      <div class="card table-card"><table class="data" id="cor-cols"></table></div>
+      <h2 class="section-title">Rows</h2>
+      <div class="card table-card cor-rows"><table class="data" id="cor-rows"></table></div>
+      <p class="hint"><b>Mass</b>: share of the table's total. <b>Inertia</b>: share of the total inertia due to the point (mass × squared χ² distance to the average profile).
+        <b>Ctr</b>: contribution to the axis, in % (sums to 100 over the active rows, and over the active columns); the points that make an axis are those whose contribution exceeds the average, 100 / number of points (Greenacre 2017: ch. 11).
+        <b>cos²</b>: squared cosine of the angle between the point and the axis, i.e. the share of the point's inertia shown by the axis (1 = entirely); <b>Quality</b> = the sum of the two cos² of the map: a point of low quality is badly represented and its position on the map must not be interpreted.
+        Supplementary points (<i>sup.</i>) have coordinates and cos² but no contribution.</p>
+    </div>
   </section>
 
   <!-- ================================================================ PATTERNS -->
@@ -983,6 +1048,7 @@
 <div id="busy" class="busy" hidden><div class="spin"></div></div>
 <script src="/static/subcorpora.js"></script>
 <script src="/static/wordlist.js"></script>
+<script src="/static/ca.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/coding.js"></script>
 <script src="/static/patterns.js"></script>

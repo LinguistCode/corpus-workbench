@@ -27,7 +27,7 @@ AUDIT = "\n".join(line for line in (Path(__file__).parent / "ui" / "contrast.js"
 # page -> buttons clicked in order (each runs an analysis); the query is "fear"
 PAGES = [
     ("dash", []), ("kwic", []), ("freq", ["#fr-run"]), ("wl", ["#wl-run"]), ("coll", ["#c-run"]), ("pat", ["#pt-run"]),
-    ("code", []), ("kw", []), ("cmp", ["#cmp-run"]), ("time", ["#t-run", "#u-run"]), ("div", ["#dv-run"]),
+    ("code", []), ("kw", []), ("cmp", ["#cmp-run"]), ("ca", ["#cor-run"]), ("time", ["#t-run", "#u-run"]), ("div", ["#dv-run"]),
     ("lex", []), ("thes", ["#th-run"]), ("subc", []), ("dup", ["#du-run"]), ("info", []), ("corpora", []), ("help", []),
 ]
 
@@ -133,6 +133,15 @@ def test_pages_run_and_are_legible(server, browser, scheme):
                 page.wait_for_load_state("networkidle")
                 audit(f"coll {v}")
             page.click("#c-view button[data-v=table]")
+        if name == "ca":
+            page.select_option("#cor-maptype", "rowp")
+            page.select_option("#cor-cluster", "rows")
+            page.click("#cor-run")
+            page.wait_for_load_state("networkidle")
+            audit("ca rows clustered, asymmetric map")
+            fills = page.eval_on_selector_all("#cor-map svg text, #cor-dendro svg text, #cor-scree svg text",
+                                              "ts => ts.map(t => getComputedStyle(t).fill)")
+            assert fills and "rgb(0, 0, 0)" not in fills
         if name == "div":
             page.click("#dv-metric button[data-m=uber]")
             audit("div Über")
@@ -1006,3 +1015,48 @@ def test_semantic_tags_in_the_interface(browser, tmp_path):
         assert page.locator("#mg-table tr:has-text('Random corpus') td:has-text('yes')").count() >= 1
         assert errors == []
         ctx.close()
+
+
+# ---------------------------------------------------------------- correspondence analysis
+def test_correspondence_analysis_page(server, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(server + "/#ca")
+    page.wait_for_selector("#cor-map svg")                       # runs on entry
+    # default columns: an attribute with at least three values (speaker has 3, year 20)
+    assert page.eval_on_selector("#cor-by", "s => s.value") in ("attr:speaker", "attr:year")
+    page.select_option("#cor-by", "attr:year")
+    page.fill("#cor-min", "5")
+    page.fill("#cor-rowsup", "fact, nope")
+    page.click("#cor-colsup label:has-text('2019')")
+    page.click("#cor-run")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_function("() => document.querySelector('#cor-summary').textContent.includes('× 19 columns')")
+    assert "nope" in page.text_content("#cor-stats")
+    cols = page.eval_on_selector_all("#cor-cols tbody tr", "rs => rs.map(r => r.cells[0].textContent)")
+    assert len(cols) == 20 and cols[-1].startswith("2019") and "sup." in cols[-1]
+    rows = page.eval_on_selector_all("#cor-rows tbody tr", "rs => rs.map(r => r.cells[0].textContent)")
+    assert any(r.startswith("fact") and "sup." in r for r in rows)
+    # map: columns drawn as squares (one hollow: the supplementary column), equal units on both axes
+    assert page.eval_on_selector_all("#cor-map svg rect", "rs => rs.length") == 20
+    assert page.eval_on_selector_all("#cor-map svg rect[fill=none]", "rs => rs.length") == 1
+    # the dendrogram has one label per column, coloured by cluster
+    assert page.eval_on_selector_all("#cor-dendro svg text.pt", "ts => ts.length") == 19
+    page.select_option("#cor-x", "1")
+    page.select_option("#cor-y", "2")
+    assert "Axis 2" in page.text_content("#cor-map svg")
+    with page.expect_download() as dl:
+        page.click("#cor-csv")
+    text = Path(dl.value.path()).read_text(encoding="utf-8")
+    assert "# eigenvalues" in text and "# columns" in text and "# rows" in text
+    assert "2019,1," in text and "fact,1," in text
+    # two columns: a single axis, drawn as a line
+    page.select_option("#cor-by", "attr:speaker")
+    page.click("#cor-colsup label:has-text('C')")
+    page.click("#cor-run")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_function("() => document.querySelector('#cor-map-note').textContent.includes('One axis only')")
+    assert page.eval_on_selector("#cor-y", "s => s.disabled")
+    page.close()
+    assert not errors, errors

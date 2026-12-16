@@ -26,6 +26,13 @@ The list of the hits of a query, each shown in its context (keyword in context, 
 Corpus Query Language: the query language of CQP and Sketch Engine, used by the workbench for every
 search. See [The Corpus Query Language](cql.md).
 
+## Correspondence analysis
+
+A map of a table of counts (items × parts of the corpus) on which parts with similar distributions
+of the items are close, and items lie towards the parts where they are over-represented. Its axes
+are ranked by their share of the total inertia. See
+[Correspondence analysis](correspondence-analysis.md).
+
 ## Counting unit
 
 What the size $N$ of a corpus or document counts: all tokens, words (no punctuation), or letter-only
@@ -55,6 +62,12 @@ One match of a query. A query of several tokens has one hit per matching sequenc
 
 The searchable form of a corpus, built once from the texts: one column per token attribute, the
 lexicons of their values, the documents' metadata, and optionally an inverted index (*Fast search*).
+
+## Inertia
+
+In correspondence analysis, the weighted sum of the squared χ² distances of the profiles to the
+average profile, equal to χ² / n. Each axis shows a share of it (its eigenvalue). See
+[Correspondence analysis › Statistics](correspondence-analysis.md#statistics).
 
 ## Keyword
 

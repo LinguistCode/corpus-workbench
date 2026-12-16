@@ -58,6 +58,7 @@ CHAPTERS = [
     ("patterns.md", "patterns", "Analysis tools"),
     ("keywords.md", "keywords", "Analysis tools"),
     ("compare-groups.md", "compare-groups", "Analysis tools"),
+    ("correspondence-analysis.md", "correspondence-analysis", "Analysis tools"),
     ("over-time.md", "over-time", "Analysis tools"),
     ("lexical-diversity.md", "lexical-diversity", "Analysis tools"),
     ("lexicons.md", "lexicons", "Analysis tools"),
