@@ -44,7 +44,7 @@ The adverbs skipped exclude *not* and the *wh*-words. Pattern labels follow
 1. Open **Patterns**, tab **What follows a word**.
 2. Type a lemma (*fear*, *afraid*, *decision*). The word of the query bar is copied in if it is a
    single word.
-3. Choose **Compare by** (a document attribute, or *none*) and **Min. frequency** (default 2:
+3. Choose **Compare by** (a document attribute, *chosen subcorpora…*, or *none*) and **Min. frequency** (default 2:
    patterns seen once are hidden), and click **Go**.
 4. **P** opens the concordance of a pattern; **Code** starts a [coding project](coding.md) on those
    lines.
@@ -74,6 +74,10 @@ With **Compare by**, the cards test whether the groups use the lemma in differen
 table crosses the groups ($r$ rows) with the patterns shown ($c$ columns; patterns below the minimum
 frequency are left out, all parts of speech together). With $O_{ij}$ the counts, $R_i$, $C_j$ the
 margins and $n$ the total, $E_{ij} = R_i C_j / n$ and
+
+With *chosen subcorpora…*, the subcorpora must not share documents (each use of the lemma must fall
+in one row of the table); uses in documents outside the ticked subcorpora are counted in the
+frequencies but left out of the test, and the card **Outside the subcorpora** gives their number.
 
 $$\chi^2 = \sum_{i,j}\frac{(O_{ij}-E_{ij})^2}{E_{ij}}, \quad df = (r-1)(c-1), \qquad V = \sqrt{\frac{\chi^2}{n\,(\min(r,c)-1)}}$$
 

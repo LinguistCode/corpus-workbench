@@ -1519,3 +1519,63 @@ def test_corpus_archive_and_table_tabs(browser, tmp_path):
         assert page.get_attribute("#ex-go", "href").startswith("/api/export/archive?corpus=")
         ctx.close()
     assert not errors, "\n".join(errors)
+
+
+def test_subcorpora_as_groups(browser, tmp_path):
+    """Patterns, Similar words, Lexicons and Over time bands offer "chosen subcorpora…"; Patterns
+    refuses subcorpora that share documents."""
+    data = tmp_path / "data"
+    write_index(data / "corpora" / "rand", random_docs(), "Random corpus")
+    with serve(data) as url:
+        ids = [_api(url, "/api/subcorpora", {"name": f"Speaker {s}", "filters": {"speaker": [s]}})["id"] for s in "ABC"]
+        _api(url, "/api/subcorpora", {"name": "A or B", "filters": {"speaker": ["A", "B"]}})
+        page = browser.new_page(viewport={"width": 1400, "height": 900})
+        errors = _watch(page)
+        page.goto(url + "/#pat")
+        page.wait_for_selector("#pt-by option[value=__subc]", state="attached")
+        assert page.is_hidden("#pt-by-subcs")
+        page.fill("#pt-lemma", "fear")
+        page.select_option("#pt-by", "__subc")
+        assert page.is_visible("#pt-by-subcs")
+        page.click("#pt-by-subcs label:has-text('Speaker A')")
+        page.click("#pt-run")
+        assert "Tick at least 2 subcorpora" in page.text_content("#error")
+        page.click("#pt-by-subcs label:has-text('Speaker B')")
+        page.click("#pt-run")
+        page.wait_for_function("() => document.querySelector('#pt-stats').textContent.includes('Patterns × subcorpora')")
+        heads = page.eval_on_selector_all("#pt-table thead th", "ts => ts.map(t => t.textContent)")
+        assert "Speaker A" in heads and "Speaker B" in heads and "Speaker C" not in heads
+        assert "Outside the subcorpora" in page.text_content("#pt-stats")
+        # overlapping subcorpora: refused, with the reason
+        page.click("#pt-by-subcs label:has-text('A or B')")
+        page.click("#pt-run")
+        page.wait_for_function("() => !document.querySelector('#error').hidden && document.querySelector('#error').textContent.includes('share documents')")
+        errors.clear()           # the refusal is an HTTP 400 by design
+        # the choice survives leaving and coming back
+        page.goto(url + "/#thes")
+        page.goto(url + "/#pat")
+        page.wait_for_timeout(300)
+        assert page.eval_on_selector("#pt-by", "s => s.value") == "__subc"
+        # similar words: one column per ticked subcorpus
+        page.goto(url + "/#thes")
+        page.wait_for_selector("#th-by option[value=__subc]", state="attached")
+        page.fill("#th-lemma", "fear")
+        page.fill("#th-min", "2")
+        page.select_option("#th-by", "__subc")
+        for n in ("Speaker A", "Speaker C"):
+            page.click(f"#th-by-subcs label:has-text('{n}')")
+        page.click("#th-run")
+        page.wait_for_function("() => document.querySelectorAll('#th-out .th-col').length === 2")
+        assert page.eval_on_selector_all("#th-out h3", "hs => hs.map(h => h.textContent)") == ["Speaker A", "Speaker C"]
+        # over time: bands from subcorpora
+        page.goto(url + "/#time")
+        page.wait_for_selector("#t-band option[value=__subc]", state="attached")
+        page.select_option("#t-band", "__subc")
+        page.click("#t-band-subcs label:has-text('Speaker A')")
+        page.fill("#page-time .qbar input", "fear")
+        page.press("#page-time .qbar input", "Enter")
+        page.wait_for_selector("#t-chart svg .band", state="attached")
+        labels = set(page.eval_on_selector_all("#t-chart svg .band-label", "ts => ts.map(t => t.textContent)"))
+        assert labels <= {"Speaker A", "(none)"} and labels
+        page.close()
+        assert not errors, errors

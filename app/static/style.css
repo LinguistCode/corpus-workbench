@@ -684,3 +684,4 @@ svg.cor-map { max-height: 78vh; }
 .prog-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 6px; font-size: .92em; color: var(--on-surface-variant); }
 .prog-key b { color: var(--on-surface); }
 .prog-swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.subc-ticks { flex-basis: 100%; }

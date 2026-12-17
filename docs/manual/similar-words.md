@@ -18,8 +18,8 @@ how the neighbourhood of a word differs between groups.
 ## Step by step
 
 1. Open **Similar words**, type a lemma.
-2. Choose **As** (a part of speech, or *any*), **Compare by** (none, or an attribute with at most 12
-   values), the **Window**, the **Min. frequency** and how many words to **Show** (5–200, default 30).
+2. Choose **As** (a part of speech, or *any*), **Compare by** (none, an attribute with at most 12
+   values, or *chosen subcorpora…*), the **Window**, the **Min. frequency** and how many words to **Show** (5–200, default 30).
 3. Click **Go**. Hover a word for the collocates it shares with the lemma; click it to make it the
    new lemma.
 

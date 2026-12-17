@@ -18,7 +18,7 @@ that do not express the category in your corpus.
 1. Open **Lexicons**.
 2. Make a list with **New list** (name, category, one word per line), or **Upload…** a file.
 3. Choose the **Category**, what to **Match** (lemmas or word forms), and optionally **Compare by**
-   an attribute, then click **Go**.
+   an attribute or *chosen subcorpora…*, then click **Go**.
 4. Read the **Words that make up the hits**. Tick the words that do not belong (a homonym, an
    idiom) and click **Exclude checked words from this category**. The analysis runs again.
 5. Open the hits in the **Concordance**, or send the category to **Compare groups** (for text-level

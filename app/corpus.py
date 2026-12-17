@@ -354,9 +354,11 @@ class Corpus:
             return "(end)", None
         return f"other ({ps})", None
 
-    def pattern_profile(self, lemma, sid=None, group_attr=None, min_freq=2, n_sim=2000):
+    def pattern_profile(self, lemma, sid=None, group_attr=None, min_freq=2, n_sim=2000, group_subcorpora=None):
         """What follows each use of a lemma, by part of speech of the node: complementation patterns
-        in the style of Hunston & Francis (2000), e.g. N that, N of n, V to-inf, ADJ about n."""
+        in the style of Hunston & Francis (2000), e.g. N that, N of n, V to-inf, ADJ about n.
+        Groups: the values of group_attr, or the subcorpora group_subcorpora, which must not share
+        documents (the chi-squared test needs each use in one group only)."""
         lemma = lemma.strip()
         if not lemma:
             raise ValueError("Type a lemma")
@@ -391,9 +393,10 @@ class Corpus:
             rows.append({"pattern": lab, "node_pos": npos, "n": int(c), "pct_pos": c / tot_pos[npos],
                          "pct_all": c / len(labels), "pm": c / size * 1e6 if size else 0, "cql": cqls.get(lab)})
         out = {"lemma": lemma, "total": int(len(labels)), "by_pos": tot_pos, "rows": rows, "size": size}
-        if group_attr:
+        if group_attr or group_subcorpora:
             dm = self.doc_mask(sid)
-            grp = self._doc_groups(dm, group_attr, None, max_groups=40)
+            grp = self._doc_groups(dm, group_attr, group_subcorpora, max_groups=40)
+            self._require_disjoint(grp, "a chi-squared test needs each use of the lemma in one group only")
             gi = np.full(self.n_docs, -1)
             for k, (_, m) in enumerate(grp):
                 gi[m] = k
@@ -411,7 +414,9 @@ class Corpus:
                                 "res": (ct.get("adj_residuals") or [[None] * len(rows)] * len(grp))[gk][k]} for gk in range(len(grp))]
             out["groups"] = [{"label": l, "n": int(tbl[k].sum()), "size": gsize[k]} for k, (l, _) in enumerate(grp)]
             out["test"] = {k: ct.get(k) for k in ("chi2", "df", "p", "p_sim", "cramers_v", "small_expected", "cells", "n")}
-            out["group_attr"] = group_attr
+            out["group_attr"] = None if group_subcorpora else group_attr
+            out["grouped_by"] = "subcorpora" if group_subcorpora else self.attr_meta(group_attr)["label"]
+            out["ungrouped"] = int(len(labels) - (g >= 0).sum())     # uses outside every chosen subcorpus
         return out
 
     SHELL_PATTERNS = [
@@ -425,17 +430,16 @@ class Corpus:
          '[pos="DET|PRON" & lc!="no"]? [pos="ADJ|ADV"]{0,2} NODE', "this is the fear …"),
     ]
 
-    def shell_patterns(self, nouns, sid=None, group_attr=None):
-        """Schmid's (2000) lexico-grammatical patterns of shell nouns, for each noun lemma."""
+    def shell_patterns(self, nouns, sid=None, group_attr=None, group_subcorpora=None):
+        """Schmid's (2000) lexico-grammatical patterns of shell nouns, for each noun lemma.
+        Groups (descriptive, no test): the values of group_attr or the subcorpora group_subcorpora;
+        a document in several subcorpora counts in each."""
         nouns = [n.strip().replace('"', "") for n in nouns if n.strip()]
         if not nouns:
             raise ValueError("Type one or more noun lemmas")
         self._pattern_tags()
         dm = self.doc_mask(sid)
-        grp = self._doc_groups(dm, group_attr, None, max_groups=40) if group_attr else []
-        gi = np.full(self.n_docs, -1)
-        for k, (_, m) in enumerate(grp):
-            gi[m] = k
+        grp = self._doc_groups(dm, group_attr, group_subcorpora, max_groups=40) if (group_attr or group_subcorpora) else []
         gsize = [int(self.doc_len[m].sum()) for _, m in grp]
         size = self.size(sid)
         rows = []
@@ -443,7 +447,7 @@ class Corpus:
             node = f'[lemma=="{noun}"%c & pos="NOUN"]'
             s_all, _ = self.hits(node, sid)
             nall = int(len(s_all))
-            g_all = np.bincount(gi[self.doc_id[s_all]][gi[self.doc_id[s_all]] >= 0], minlength=len(grp)) if grp else []
+            g_all = [int(m[self.doc_id[s_all]].sum()) for _, m in grp]
             for label, family, tmpl, example in self.SHELL_PATTERNS:
                 cql = self._pattern_cql(tmpl).replace("NODE", node) + " within s"
                 s, _ = self.hits(cql, sid)
@@ -451,15 +455,15 @@ class Corpus:
                      "noun_total": nall, "pct_noun": len(s) / nall if nall else None,
                      "pm": len(s) / size * 1e6 if size else 0, "docs": int(len(np.unique(self.doc_id[s]))) if len(s) else 0}
                 if grp:
-                    gg = gi[self.doc_id[s]]
-                    cnt = np.bincount(gg[gg >= 0], minlength=len(grp))
+                    cnt = [int(m[self.doc_id[s]].sum()) for _, m in grp]
                     r["groups"] = [{"n": int(cnt[k]), "pm": float(cnt[k] / gsize[k] * 1e6) if gsize[k] else None,
                                     "pct_noun": float(cnt[k] / g_all[k]) if g_all[k] else None} for k in range(len(grp))]
                 rows.append(r)
         out = {"rows": rows, "size": size, "nouns": nouns}
         if grp:
             out["groups"] = [{"label": l, "size": gsize[k]} for k, (l, _) in enumerate(grp)]
-            out["group_attr"] = group_attr
+            out["group_attr"] = None if group_subcorpora else group_attr
+            out["overlap_docs"] = self._overlap(grp)[0]
         return out
 
     # ------------------------------------------------------------------ distributional thesaurus
@@ -573,19 +577,22 @@ class Corpus:
                 "rows": out, "n_tok": model["n_tok"], "vocab": int(len(cand)),
                 "top_contexts": [names[int(model["ctx"][c])] for c in np.argsort(-vt)[:10] if vt[c] > 0]}
 
-    def similar_words(self, lemma, pos=None, sid=None, group_attr=None, window=4, min_freq=10, top=30):
+    def similar_words(self, lemma, pos=None, sid=None, group_attr=None, window=4, min_freq=10, top=30,
+                      group_subcorpora=None):
         lemma = lemma.strip()
         if not lemma:
             raise ValueError("Type a lemma")
         dm = self.doc_mask(sid)
         out = {"lemma": lemma, "window": window, "min_freq": min_freq}
-        if group_attr:
+        if group_attr or group_subcorpora:
             res = []
-            for label, m in self._doc_groups(dm, group_attr, None, max_groups=12):
+            grp = self._doc_groups(dm, group_attr, group_subcorpora, max_groups=12)
+            for label, m in grp:
                 r = self._neighbours(self._dist_model(m, window, min_freq), lemma, pos, top)
                 res.append({"label": label, **(r or {"rows": [], "missing": True})})
             out["groups"] = res
-            out["group_attr"] = group_attr
+            out["group_attr"] = None if group_subcorpora else group_attr
+            out["overlap_docs"] = self._overlap(grp)[0]
         else:
             r = self._neighbours(self._dist_model(dm, window, min_freq), lemma, pos, top)
             if r is None:
@@ -2322,7 +2329,8 @@ class Corpus:
         strip = lambda g: {k: v for k, v in g.items() if not k.startswith("_")}
         return {"overall": strip(overall), "groups": [strip(g) for g in groups], "tests": tests, "trend": trend,
                 "docs": rows, "window": W, "attr": attr, "unit": unit, "excluded_small": excluded,
-                "min_size": int(min_size), "short_docs": int((usable & ~long).sum()), "units": units}
+                "min_size": int(min_size), "short_docs": int((usable & ~long).sum()), "units": units,
+                "overlap_docs": self._overlap(dg)[0] if grouped else 0}
 
     # ------------------------------------------------------------------ change over time
     def time_attrs(self):
@@ -2403,7 +2411,7 @@ class Corpus:
 
     def over_time(self, cql, sid=None, default_attr="word", flt=None, unit="tokens", time_attr=None,
                   granularity="year", bin_size=1, band_attr=None, frac=0.5, n_boot=1000, min_size=0, seed=7,
-                  cluster="auto"):
+                  cluster="auto", band_subcorpora=None):
         """Frequency per period with bootstrap 95% CIs (units of observation resampled within
         each period), LOWESS fit, peaks/troughs, Mann-Kendall trend over periods, and Spearman's
         rho between the time and the relative frequency of each unit (resolve_units: documents,
@@ -2431,6 +2439,9 @@ class Corpus:
         rng = np.random.default_rng(seed)
         rows = []
         tu, ru = [], []
+        # bands (descriptive): each period is labelled by the value of band_attr, or the subcorpus
+        # among band_subcorpora, that holds most of its documents
+        band_masks = [(self.subcorpus_name(b), self.doc_mask(b)) for b in band_subcorpora or []]
         for key, label, idx in groups:
             h, z = hits_doc[idx], ud[idx]
             H, Z = int(h.sum()), int(z.sum())
@@ -2445,7 +2456,15 @@ class Corpus:
                 row["ci_lo"], row["ci_hi"] = (float(v) for v in np.percentile(bs, [2.5, 97.5]))
             else:
                 row["ci_lo"] = row["ci_hi"] = None
-            if band_attr:
+            if band_masks:
+                cnt = {l: int(m[idx].sum()) for l, m in band_masks}
+                rest = int((~np.any([m[idx] for _, m in band_masks], axis=0)).sum())
+                if rest:
+                    cnt["(none)"] = rest
+                cnt = {k: v for k, v in cnt.items() if v}
+                row["band"] = max(cnt, key=cnt.get)
+                row["band_mixed"] = len(cnt) > 1
+            elif band_attr:
                 vals = [str(self.docs[i].get(band_attr, "")) for i in idx]
                 cnt = {}
                 for v in vals:
@@ -2627,6 +2646,29 @@ class Corpus:
         um = self.unit_masks[unit]
         return m if um is None else m & um
 
+    @staticmethod
+    def _overlap(groups):
+        """(number of documents in more than one of the groups, labels of the first two groups
+        that share documents) for a list of (label, document mask)."""
+        if len(groups) < 2:
+            return 0, None
+        M = np.array([m for _, m in groups])
+        n = int((M.sum(axis=0) > 1).sum())
+        if not n:
+            return 0, None
+        for i in range(len(groups)):
+            for j in range(i + 1, len(groups)):
+                if (M[i] & M[j]).any():
+                    return n, (groups[i][0], groups[j][0])
+        return n, None
+
+    def _require_disjoint(self, groups, why):
+        """Refuse groups (chosen subcorpora) that share documents where a test needs disjoint groups."""
+        n, pair = self._overlap(groups)
+        if n:
+            raise ValueError(f"The subcorpora {pair[0]} and {pair[1]} share documents ({n} documents are in more "
+                             f"than one of the chosen subcorpora): {why}. Choose subcorpora that do not overlap.")
+
     def _doc_groups(self, base, group_attr=None, group_subcorpora=None, max_groups=8):
         groups = []
         if group_subcorpora:
@@ -2702,6 +2744,10 @@ class Corpus:
         alpha = p_max / n_tests
         tot_fab = sum(g["fab"] for g in G)
         tot_w = sum(g["w"] for g in G)
+        # the "key for" test sets a group against the others pooled: with groups that share
+        # documents the two samples are not independent (shared co-occurrences on both sides), so
+        # it is left out and only the side-by-side collocates are given
+        overlap = self._overlap(groups)[0]
         for gi, g in enumerate(G):
             if len(cand) and g["f_a"]:
                 st = assoc(g, cand)
@@ -2709,7 +2755,7 @@ class Corpus:
                 st = None
             rest_fab = tot_fab[cand] - g["fab"][cand] if len(cand) else np.zeros(0)
             rest_w = tot_w - g["w"]
-            if len(cand) and g["w"] and rest_w:
+            if len(cand) and g["w"] and rest_w and not overlap:
                 k = stats.keyness(g["fab"][cand], rest_fab, g["w"], rest_w)
             else:
                 k = None
@@ -2737,7 +2783,7 @@ class Corpus:
         rows.sort(key=lambda r: np.inf if r["max_score"] is None else -r["max_score"])
         return {"groups": [{"label": g["label"], "f_a": g["f_a"], "n": g["n"], "window": g["w"]} for g in G],
                 "rows": rows, "attr": attr, "sort": sort, "alpha": alpha, "n_tests": n_tests, "top_n": top_n,
-                "expected": expected}
+                "expected": expected, "overlap_docs": overlap}
 
     # ------------------------------------------------------------------ lexical tables, CA
     def parts(self, sid=None, group_attr=None, group_subcorpora=None, by_doc=False, max_parts=MAX_PARTS):

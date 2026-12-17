@@ -348,6 +348,7 @@ class TimeReq(Q):
     granularity: str = "year"     # year | quarter | month (for a date attribute)
     bin_size: int = Field(1, ge=1, le=100)
     band_attr: str | None = None
+    band_subcorpora: list[str] | None = None
     frac: float = Field(0.5, gt=0.05, le=1)
     n_boot: int = Field(1000, ge=0, le=10000)
     min_size: int = Field(0, ge=0)
@@ -834,7 +835,8 @@ def over_time(r: TimeReq):
     c = registry.get(r.corpus)
     t = time.time()
     res = c.over_time(r.cql(), r.subcorpus, r.default_attr, r.flt(), r.unit, r.time_attr, r.granularity,
-                      r.bin_size, r.band_attr, r.frac, r.n_boot, r.min_size, cluster=r.cluster)
+                      r.bin_size, r.band_attr, r.frac, r.n_boot, r.min_size, cluster=r.cluster,
+                      band_subcorpora=r.band_subcorpora)
     res["cql"] = r.cql()
     res["ms"] = round((time.time() - t) * 1000)
     return res
@@ -938,6 +940,7 @@ class PatternReq(BaseModel):
     subcorpus: str | None = None
     lemma: str
     group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
     min_freq: int = Field(2, ge=1)
 
 
@@ -946,6 +949,7 @@ class ShellReq(BaseModel):
     subcorpus: str | None = None
     nouns: list[str]
     group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
 
 
 class DupReq(BaseModel):
@@ -966,7 +970,7 @@ class ExclReq(BaseModel):
 def patterns(r: PatternReq):
     c = registry.get(r.corpus)
     t = time.time()
-    res = c.pattern_profile(r.lemma, r.subcorpus, r.group_attr, r.min_freq)
+    res = c.pattern_profile(r.lemma, r.subcorpus, r.group_attr, r.min_freq, group_subcorpora=r.group_subcorpora)
     res["ms"] = round((time.time() - t) * 1000)
     return res
 
@@ -975,7 +979,7 @@ def patterns(r: PatternReq):
 def shell(r: ShellReq):
     c = registry.get(r.corpus)
     t = time.time()
-    res = c.shell_patterns(r.nouns, r.subcorpus, r.group_attr)
+    res = c.shell_patterns(r.nouns, r.subcorpus, r.group_attr, r.group_subcorpora)
     res["ms"] = round((time.time() - t) * 1000)
     return res
 
@@ -1009,6 +1013,7 @@ class SimReq(BaseModel):
     lemma: str
     pos: str | None = None
     group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
     window: int = Field(4, ge=1, le=10)
     min_freq: int = Field(10, ge=2)
     top: int = Field(30, ge=5, le=200)
@@ -1018,7 +1023,8 @@ class SimReq(BaseModel):
 def similar(r: SimReq):
     c = registry.get(r.corpus)
     t = time.time()
-    res = c.similar_words(r.lemma, r.pos or None, r.subcorpus, r.group_attr, r.window, r.min_freq, r.top)
+    res = c.similar_words(r.lemma, r.pos or None, r.subcorpus, r.group_attr, r.window, r.min_freq, r.top,
+                          r.group_subcorpora)
     res["ms"] = round((time.time() - t) * 1000)
     return res
 
@@ -1049,6 +1055,7 @@ class LexAnalyse(BaseModel):
     category: str
     attr: str = "lemma"
     group_attr: str | None = None
+    group_subcorpora: list[str] | None = None
     unit: str = "tokens"
 
 
@@ -1103,7 +1110,7 @@ def lexicon_analyse(lid: str, r: LexAnalyse):
     if r.attr not in ("lemma", "lc"):
         raise ValueError("Match on lemma or lc")
     t = time.time()
-    res = LEX.analyse(c, lid, r.category, r.attr, r.subcorpus, r.group_attr, r.unit)
+    res = LEX.analyse(c, lid, r.category, r.attr, r.subcorpus, r.group_attr, r.unit, group_subcorpora=r.group_subcorpora)
     res["ms"] = round((time.time() - t) * 1000)
     return res
 

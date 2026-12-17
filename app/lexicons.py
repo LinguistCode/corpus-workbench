@@ -141,7 +141,8 @@ class LexiconStore:
         rx = "|".join(exact + pref)
         return f'[{attr}="{rx}"%c]', len(words)
 
-    def analyse(self, corpus, lid, category, attr="lemma", sid=None, group_attr=None, unit="tokens", top=60):
+    def analyse(self, corpus, lid, category, attr="lemma", sid=None, group_attr=None, unit="tokens", top=60,
+                group_subcorpora=None):
         lex = self.load(lid)
         cql, n_words = self.cql(lex, category, attr)
         c = corpus
@@ -178,8 +179,8 @@ class LexiconStore:
                "top": top_rows, "stop": lex.get("stop", {}).get(category, []), "attr": attr, "unit": unit}
         # top-word concentration: share of the category's hits made by its 5 most frequent words
         out["top5_share"] = sum(r["n"] for r in top_rows[:5]) / total if total else None
-        if group_attr:
-            grp = c._doc_groups(dm, group_attr, None, max_groups=40)
+        if group_attr or group_subcorpora:
+            grp = c._doc_groups(dm, group_attr, group_subcorpora, max_groups=40)
             hits_doc = np.bincount(c.doc_id[s], minlength=c.n_docs)
             gl = []
             for label, m in grp:
@@ -191,5 +192,6 @@ class LexiconStore:
                            "mean_doc": float(rel.mean()) if len(rel) else None,
                            "median_doc": float(np.median(rel)) if len(rel) else None})
             out["groups"] = gl
-            out["group_attr"] = group_attr
+            out["group_attr"] = None if group_subcorpora else group_attr
+            out["overlap_docs"] = c._overlap(grp)[0]
         return out

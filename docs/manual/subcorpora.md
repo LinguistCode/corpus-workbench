@@ -4,7 +4,10 @@ A subcorpus is a named set of documents of the corpus: the speeches of one presi
 published between 1850 and 1870, the chapters of a given author, or documents ticked one by one.
 Subcorpora restrict searches and analyses, and serve as focus and reference in
 [Keywords](keywords.md) and as groups in [Compare groups](compare-groups.md),
-[Collocations › By group](collocations.md#by-group) and [Lexical diversity](lexical-diversity.md).
+[Collocations › By group](collocations.md#by-group), [Lexical diversity](lexical-diversity.md),
+[Correspondence analysis](correspondence-analysis.md), [Patterns](patterns.md),
+[Similar words](similar-words.md) and [Lexicons](lexicons.md), and as bands in
+[Over time](over-time.md).
 
 A subcorpus is made of two kinds of definition, as in Sketch Engine:
 
@@ -120,7 +123,11 @@ selects another one.
 - **The concordance form.** **Advanced › Text types › Search in** sets the same selector.
 - **Keywords** has its own **Focus corpus** and **Reference corpus** selectors.
 - **Groups.** In Compare groups, Collocations › By group and Lexical diversity, **Groups ›
-  chosen subcorpora…** lets you tick the subcorpora to compare.
+  chosen subcorpora…** lets you tick the subcorpora to compare; in Patterns, Similar words and
+  Lexicons, **Compare by › chosen subcorpora…** does the same. Documents in none of the ticked
+  subcorpora are left out of the groups.
+- **Bands.** In Over time, **Bands › chosen subcorpora…** colours each period by the ticked
+  subcorpus that holds most of its documents (*(none)* when most are in none of them).
 
 Every count and statistic on a subcorpus is computed on its documents only: relative frequencies
 use the size of the subcorpus (in the counting unit chosen in the top bar), not that of the whole
@@ -138,7 +145,26 @@ computed again after its definition changes.
 - A selection with no document cannot be saved.
 - Documents excluded on the [Duplicates](duplicates.md) page are left out of every subcorpus; the
   table and the size show how many of the selected documents this leaves out.
-- Subcorpora used as groups should not overlap. [Compare groups](compare-groups.md) warns when
-  documents belong to more than one group, because its tests assume independent groups.
+- **Subcorpora used as groups should not overlap.** A document in two subcorpora is counted in
+  both groups, so the groups are no longer independent samples, which every test between groups
+  assumes. The tools therefore treat overlap as follows:
+
+  | Tool | Subcorpora that share documents |
+  |---|---|
+  | Patterns (*What follows a word*) | refused: the χ² test needs each use of the lemma in exactly one group |
+  | Collocations › By group | the collocates are shown side by side, but none is tested as *key for* a group (the group and the other groups pooled would share co-occurrences) |
+  | Compare groups, Lexical diversity | the tests are run, with a warning card giving the number of shared documents |
+  | Correspondence analysis | run, with a warning: the columns are not a partition of the corpus |
+  | Shell nouns, Similar words, Lexicons | descriptive only: a shared document counts in each group, and the summary says how many there are |
+
+- **Groups must not be defined by what is measured.** A subcorpus made from a concordance (the
+  documents that contain the hits of a query) and then compared with the rest on the frequency of
+  the same query, or of a correlated one, is a circular analysis: the groups differ by
+  construction, and the test is significant whatever the language does (“double dipping”,
+  [Kriegeskorte et al. 2009](references.md#kriegeskorte2009)). Such a subcorpus is fine for
+  studying something else in those documents.
+- **Hand-picked lists.** A subcorpus of documents ticked one by one is a valid group, but the
+  tests then generalise only to the population those documents represent; they say nothing about
+  documents that would have been picked on other grounds.
 - Subcorpora are saved in `subcorpora.json` in the corpus's folder (see
   [Advanced](advanced.md)).
