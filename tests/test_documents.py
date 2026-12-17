@@ -225,7 +225,7 @@ def test_fetch_depth_0(sites):
     pages = web.fetch([s.base + "/", s.base + "/b.html", s.base + "/missing"], depth=0, delay=0, log=lambda m: None)
     assert [p["url"] for p in pages] == [s.base + "/", s.base + "/b.html"]
     assert pages[0]["title"] == "Home" and pages[0]["paragraphs"][0] == "Home page text." and pages[0]["depth"] == 0
-    assert all(ua.startswith("CorpusWorkbench/") for _, ua in s.hits)
+    assert all(ua.startswith("Lexidion/") for _, ua in s.hits)
     assert "/robots.txt" not in [h for h, _ in s.hits]           # the listed pages are fetched as asked
 
 

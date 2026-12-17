@@ -10,6 +10,6 @@ __pycache__/
 /data/corpora/*
 !/data/corpora/us-presidents-demo/
 # the PDF of the manual is printed from app/static/manual/index.html when the app is built (docs/manual/pdf.py)
-/app/static/manual/corpus-workbench-manual.pdf
+/app/static/manual/lexidion-manual.pdf
 # PyMUSAS models, unpacked by python -m annotation.usas --install-models (CC BY-NC-SA 4.0, not redistributed here)
 /models/

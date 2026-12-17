@@ -5,7 +5,7 @@ Format handled
   token lines   tab-separated columns; by default word, tag, lemma, as in Sketch Engine's
                 documentation. A lemma column holding lempos values (lemma + "-" + one lower-case
                 letter, e.g. "nation-n", "the-x") is detected and the suffix removed.
-                A 4th column of Universal POS tags (as in Corpus Workbench's own export) is
+                A 4th column of Universal POS tags (as in Lexidion Lab's own export) is
                 detected and copied as `pos`; otherwise `pos` is derived from the tags.
                 XML entities (&amp; &lt; ...) are decoded when the file has them and no bare & < >.
   <g/>          "glue": no space between the tokens on either side.
@@ -108,7 +108,7 @@ def sniff(paths, n_lines=200_000):
     n = max(ncols, key=ncols.get) if ncols else 0
     return {"ncols": n, "lempos": third > 0 and lempos_like / third >= 0.95, "tagset": detect_tagset(tags),
             "tags": tags,
-            # a 4th column of Universal POS: the export of Corpus Workbench (word, tag, lemma, pos ...)
+            # a 4th column of Universal POS: the export of Lexidion Lab (word, tag, lemma, pos ...)
             "pos": fourth > 0 and upos_like == fourth,
             # XML entities and no bare & < >: the file is escaped (Corpus Workbench, cwb-encode -x input)
             "escaped": ent > 0 and raw == 0}

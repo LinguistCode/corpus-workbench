@@ -1,6 +1,6 @@
 # Statistics reference
 
-This chapter brings together the statistics used by the workbench: where each one appears, its
+This chapter brings together the statistics used by Lexidion Lab: where each one appears, its
 definition, and its reference. The formulas are given in full in the chapters of the tools.
 
 ## General principles
@@ -9,7 +9,7 @@ definition, and its reference. The formulas are given in full in the chapters of
 token as an independent observation. Occurrences of a word are not independent: they cluster in
 documents (a speech about freedom says *freedom* many times). Token-level tests are therefore far
 too liberal on corpus data ([Kilgarriff 2005](references.md#kilgarriff2005);
-[Lijffijt et al. 2016](references.md#lijffijt2016)). The workbench shows token-level statistics
+[Lijffijt et al. 2016](references.md#lijffijt2016)). Lexidion Lab shows token-level statistics
 where they are the field's convention (keywords, collocations, goodness of fit), and text-level
 tests, on the frequency of each document or unit, where differences between groups are tested
 ([Compare groups](compare-groups.md), [Over time](over-time.md),
@@ -27,7 +27,7 @@ group, trends of several categories), p-values are Bonferroni-corrected: each p 
 the number of tests (capped at 1), or the threshold divided by it ([Dunn 1961](references.md#dunn1961)).
 The correction is conservative.
 
-**Log-likelihood.** Every log-likelihood G² in the workbench is the full statistic over all cells
+**Log-likelihood.** Every log-likelihood G² in Lexidion Lab is the full statistic over all cells
 of the table ([Dunning 1993](references.md#dunning1993)), with $0 \ln 0 = 0$.
 
 **Reproducibility.** Random procedures use fixed seeds, so the same analysis gives the same result:
@@ -156,12 +156,12 @@ Cochran's sample size for a proportion, with design effect and finite-population
 
 ## Comparability with Sketch Engine
 
-The workbench follows the definitions published in Sketch Engine's documentation for relative
+Lexidion Lab follows the definitions published in Sketch Engine's documentation for relative
 frequencies per million tokens (counted on *tokens*), ARF, the collocation measures (with *Sketch
 Engine* counting) and simple maths. With an index imported from Sketch Engine (same tokens, tags
 and lemmas) and the same settings (range, thresholds, *within sentence*), values should therefore
 agree, up to details that the documentation does not specify, such as the order in which documents
 are concatenated for ARF. Keyword lists differ by default: Sketch Engine ranks keywords by simple
-maths, the workbench by G² (choose **Sort by › simple maths**, **Count › all tokens** and the same
+maths, Lexidion Lab by G² (choose **Sort by › simple maths**, **Count › all tokens** and the same
 $n$ to compare). With a corpus annotated by spaCy, counts differ anyway, because tokenisation and
 lemmatisation differ (see [Comparing two annotations](corpora.md#comparing-two-annotations)).

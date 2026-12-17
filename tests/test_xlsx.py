@@ -155,7 +155,7 @@ def test_concordance_matches_csv(setup, extra):
         assert p["Sample"] == "none (all lines)"
     assert p["Context"].startswith(f"{extra.get('ctx', 8)} tokens")
     assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC[+-]\d{4}", p["Exported"])
-    assert p["Software"] == f"Corpus Workbench {__version__}"
+    assert p["Software"] == f"Lexidion Lab {__version__}"
 
 
 def test_concordance_types_metadata_and_keeps_formulas_as_text(setup):

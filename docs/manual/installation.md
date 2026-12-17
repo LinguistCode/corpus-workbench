@@ -1,18 +1,18 @@
 # Installation
 
-Corpus Workbench runs on Windows 10 (version 1809 or later) and Windows 11, 64-bit. Installing
+Lexidion Lab runs on Windows 10 (version 1809 or later) and Windows 11, 64-bit. Installing
 it, creating corpora and analysing them need no administrator rights, no Python installation and
 no internet connection, except to download the installer and, if you want it, TreeTagger.
 
 ## Installing
 
-1. Download `CorpusWorkbench-Setup-<version>.exe` from the
+1. Download `Lexidion-Setup-<version>.exe` from the
    [Releases page](https://github.com/LinguistCode/corpus-workbench/releases) of the project.
 2. Run it. The installer is not code-signed, so Windows SmartScreen may show **Windows protected
    your PC**. Click **More info**, then **Run anyway**. Your browser may also ask you to confirm
    that you want to keep the file.
 3. Follow the installer. It installs the application for your Windows account only, in
-   `%LOCALAPPDATA%\Programs\Corpus Workbench` (about 370 MB; the installer itself is about 90 MB),
+   `%LOCALAPPDATA%\Programs\Lexidion Lab` (about 370 MB; the installer itself is about 90 MB),
    with an entry in the Start menu and, if you tick the box, a desktop shortcut.
 
 > [!NOTE]
@@ -21,7 +21,7 @@ no internet connection, except to download the installer and, if you want it, Tr
 
 ## Starting and closing
 
-Open **Corpus Workbench** from the Start menu. The application opens in its own window. The first
+Open **Lexidion Lab** from the Start menu. The application opens in its own window. The first
 time, it copies the **demo corpus** into your data folder (see [the tour](tour.md)).
 
 Closing the window stops the application. If a corpus is still being built, the application asks
@@ -36,7 +36,7 @@ in the browser.
 ## Where your data is kept
 
 Corpora, subcorpora, word lists, coding projects and reference lists are kept in
-`%LOCALAPPDATA%\CorpusWorkbench\data`. **Corpora › Settings › Open data folder** opens it. This
+`%LOCALAPPDATA%\Lexidion\data`. **Corpora › Settings › Open data folder** opens it. This
 folder is deliberately outside OneDrive: an index takes about 25 bytes per token (45 with the fast
 search index), that is about 0.45 GB for 10 million tokens, which is not worth synchronising.
 
@@ -47,7 +47,7 @@ corpus ends up in `<new folder>\corpora\<name>\index`. Then start the applicatio
 whole `data` folder was moved instead (`<new folder>\data\corpora\…`), or a corpus folder was put
 directly in the new folder, the Corpora page lists it under **Corpora in the wrong place** and
 **Move** puts it where the application looks for it. The settings and the log file
-(`%LOCALAPPDATA%\CorpusWorkbench\logs\app.log`) stay in `%LOCALAPPDATA%\CorpusWorkbench`.
+(`%LOCALAPPDATA%\Lexidion\logs\app.log`) stay in `%LOCALAPPDATA%\Lexidion`.
 
 A corpus folder (`data\corpora\<name>`) can be copied as it is to another computer running the
 application, or to a server ([appendix](advanced.md)).
@@ -79,7 +79,15 @@ Versions 1.1.0 and earlier cannot update themselves: install a later version onc
 [Installing](#installing), over the installed version. Running the installer of a newer version
 by hand still works too: it replaces the program and keeps your data.
 
-To uninstall, open Windows **Settings › Apps › Installed apps**, find **Corpus Workbench** and
+Versions up to 1.3.1 were called *Corpus Workbench*. Updating one of them to 1.3.2 or later
+renames it: the Start-menu entry and the entry in **Installed apps** become **Lexidion Lab**, and
+the first start moves the folder of settings and data, `%LOCALAPPDATA%\CorpusWorkbench`, to
+`%LOCALAPPDATA%\Lexidion` (a data folder chosen elsewhere in **Settings** stays where it is). The
+program itself stays in `%LOCALAPPDATA%\Programs\Corpus Workbench`. If the folder cannot be moved
+(a file in it is open in another program), the application keeps using the old one and tries
+again at the next start.
+
+To uninstall, open Windows **Settings › Apps › Installed apps**, find **Lexidion Lab** and
 choose **Uninstall**. Your data folder is not deleted; delete it yourself if you no longer need
 it.
 

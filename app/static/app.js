@@ -1819,7 +1819,7 @@ const EXPORT_FORMATS = {
   vert: ["Vertical file (.vert)", "One token per line: word, tag, lemma, then the other attributes; <doc>, <p>, <s> and <g/> (no space). For Sketch Engine, NoSketch Engine, CQPweb (cwb-encode) or a re-import here."],
   xml: ["XML, one file per document (.zip)", "<text> with the metadata, <p>, <s>, and one <w lemma tag pos …> element per token. For #LancsBox (XML with word elements) and other XML-aware tools."],
   txt: ["Plain text, one file per document (.zip)", "The running text rebuilt from the index, one paragraph per line, without annotation."],
-  archive: ["Corpus archive (.zip)", "The whole corpus as it is here: annotation, metadata schema, subcorpora, excluded documents (still excluded) and coding projects, to import into Corpus Workbench on another computer (Corpora › From an archive)."],
+  archive: ["Corpus archive (.zip)", "The whole corpus as it is here: annotation, metadata schema, subcorpora, excluded documents (still excluded) and coding projects, to import into Lexidion Lab on another computer (Corpora › From an archive)."],
 };
 function exportCard() {
   const I = S.info;

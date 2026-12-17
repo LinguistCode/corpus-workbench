@@ -2,7 +2,7 @@
 
 1. check(): ask GitHub for the latest published release (drafts and pre-releases are never
    offered) and compare its tag (v<major>.<minor>.<patch>) with the running version.
-2. Updater.download(): download that release's installer, CorpusWorkbench-Setup-<version>.exe,
+2. Updater.download(): download that release's installer, Lexidion-Setup-<version>.exe,
    into <config>/updates, checking its size and the SHA-256 digest that GitHub publishes for every
    release asset. A file that does not match is deleted, never run.
 3. Updater.install(): check the digest again and start the installer without questions
@@ -29,17 +29,22 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-REPO = "LinguistCode/corpus-workbench"
-GITHUB_API = f"https://api.github.com/repos/{REPO}/releases/latest"
-DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
+REPO = "LinguistCode/lexidion"
+# the repository's name before the app was renamed (1.3.2): asked when REPO does not exist (yet)
+LEGACY_REPO = "LinguistCode/corpus-workbench"
+REPOS = (REPO, LEGACY_REPO)
+DOWNLOAD_PREFIXES = tuple(f"https://github.com/{r}/releases/download/" for r in REPOS)
+ASSET_PREFIX = "Lexidion-Setup-"
+LEGACY_ASSET_PREFIX = "CorpusWorkbench-Setup-"   # installers downloaded by versions <= 1.3.1
 ROOT = Path(__file__).resolve().parent.parent
 TIMEOUT = 20
 CACHE_SECONDS = 6 * 3600          # automatic checks: at most one request to GitHub per 6 hours
 VERSION_RE = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$")
 
 
-def api_url() -> str:
-    return os.environ.get("CORPUS_UPDATE_API") or GITHUB_API
+def api_urls() -> list[str]:
+    test = os.environ.get("CORPUS_UPDATE_API")
+    return [test] if test else [f"https://api.github.com/repos/{r}/releases/latest" for r in REPOS]
 
 
 def parse_version(s: str) -> tuple[int, int, int] | None:
@@ -49,7 +54,7 @@ def parse_version(s: str) -> tuple[int, int, int] | None:
 
 
 def asset_name(version: str) -> str:
-    return f"CorpusWorkbench-Setup-{version}.exe"
+    return f"{ASSET_PREFIX}{version}.exe"
 
 
 def installed_app(root: Path = ROOT) -> bool:
@@ -61,15 +66,19 @@ class UpdateError(ValueError):
     """Shown to the user as it is (a ValueError: the server answers 400 with this message)."""
 
 
+class NotFound(UpdateError):
+    pass
+
+
 def _get_json(url: str) -> dict:
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
-                                               "User-Agent": "CorpusWorkbench-updater"})
+                                               "User-Agent": "Lexidion-updater"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as ex:
         if ex.code == 404:
-            raise UpdateError("No release has been published yet") from None
+            raise NotFound("No release has been published yet") from None
         if ex.code in (403, 429):
             raise UpdateError("GitHub refused the request for now (too many requests); try again in an hour") from None
         raise UpdateError(f"GitHub answered {ex.code} {ex.reason}") from None
@@ -82,7 +91,14 @@ def _get_json(url: str) -> dict:
 
 def check(current: str) -> dict:
     """What the latest release offers, compared with `current`."""
-    rel = _get_json(api_url())
+    urls = api_urls()
+    for i, url in enumerate(urls):
+        try:
+            rel = _get_json(url)
+            break
+        except NotFound:
+            if i == len(urls) - 1:
+                raise
     if not isinstance(rel, dict) or rel.get("draft") or rel.get("prerelease"):
         raise UpdateError("GitHub's answer is not a published release")
     tag = str(rel.get("tag_name") or "")
@@ -91,7 +107,7 @@ def check(current: str) -> dict:
         raise UpdateError(f"The latest release has an unexpected tag: {tag!r}")
     latest = ".".join(map(str, latest_t))
     out = {"current": current, "latest": latest, "newer": current_t is not None and latest_t > current_t,
-           "name": rel.get("name") or f"Corpus Workbench {latest}", "notes": (rel.get("body") or "").replace("\r\n", "\n"),
+           "name": rel.get("name") or f"Lexidion Lab {latest}", "notes": (rel.get("body") or "").replace("\r\n", "\n"),
            "url": rel.get("html_url") or f"https://github.com/{REPO}/releases", "published": rel.get("published_at"),
            "asset": None}
     for a in rel.get("assets") or []:
@@ -147,8 +163,11 @@ class Updater:
     def cleanup(self):
         """Remove installers of versions not newer than the running one (left by an earlier update)."""
         cur = parse_version(self.current)
-        for p in self.dir.glob("CorpusWorkbench-Setup-*.exe*") if self.dir.is_dir() else []:
-            v = parse_version(p.name.removeprefix("CorpusWorkbench-Setup-").split(".exe")[0])
+        for p in self.dir.glob("*-Setup-*.exe*") if self.dir.is_dir() else []:
+            prefix = next((x for x in (ASSET_PREFIX, LEGACY_ASSET_PREFIX) if p.name.startswith(x)), None)
+            if prefix is None:
+                continue
+            v = parse_version(p.name.removeprefix(prefix).split(".exe")[0])
             if v is None or cur is None or v <= cur:
                 try:
                     p.unlink()
@@ -167,7 +186,7 @@ class Updater:
             raise UpdateError(f"The installer of version {info['latest']} is not on GitHub yet; try again in an hour")
         if not a["sha256"]:
             raise UpdateError("GitHub gives no checksum for this installer, so it cannot be verified")
-        if not str(a["url"]).startswith(DOWNLOAD_PREFIX) and not os.environ.get("CORPUS_UPDATE_API"):
+        if not str(a["url"]).startswith(DOWNLOAD_PREFIXES) and not os.environ.get("CORPUS_UPDATE_API"):
             raise UpdateError(f"Unexpected download address: {a['url']}")
         return a
 
@@ -192,7 +211,7 @@ class Updater:
         try:
             self.dir.mkdir(parents=True, exist_ok=True)
             h = hashlib.sha256()
-            req = urllib.request.Request(a["url"], headers={"User-Agent": "CorpusWorkbench-updater"})
+            req = urllib.request.Request(a["url"], headers={"User-Agent": "Lexidion-updater"})
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r, open(part, "wb") as f:
                 while True:
                     if self._cancel.is_set():

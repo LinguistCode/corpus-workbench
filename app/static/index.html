@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Corpus</title>
+<title>Lexidion Lab</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23024127%22/%3E%3Crect x=%223%22 y=%224%22 width=%2210%22 height=%221.6%22 fill=%22%2394d3c1%22/%3E%3Crect x=%225%22 y=%227.2%22 width=%226%22 height=%221.6%22 fill=%22white%22/%3E%3Crect x=%223%22 y=%2210.4%22 width=%2210%22 height=%221.6%22 fill=%22%2394d3c1%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/style.css">
@@ -11,14 +11,14 @@
 <body>
 <header class="appbar">
   <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Menu" aria-controls="sidebar" aria-expanded="false" title="Show the menu"><i data-icon="menu"></i></button>
-  <a class="logo" href="#dash"><span class="logo-mark"><i data-icon="kwic"></i></span><span>Corpus<span class="logo-sub">workbench</span></span></a>
+  <a class="logo" href="#dash"><span class="logo-mark"><i data-icon="kwic"></i></span><span>Lexidion<span class="logo-sub">lab</span></span></a>
   <label class="corpus-chip" id="corpus-chip" title="Corpus: switch between the corpora you have built">
     <i data-icon="db"></i>
     <select id="corpus" aria-label="Corpus"></select>
     <span class="dim" id="corpus-size"></span>
   </label>
   <span class="grow"></span>
-  <a class="update-pill" id="update-pill" href="#corpora" hidden title="A newer version of Corpus Workbench is available: see Updates on the Corpora page"></a>
+  <a class="update-pill" id="update-pill" href="#corpora" hidden title="A newer version of Lexidion Lab is available: see Updates on the Corpora page"></a>
   <label class="subc-chip" title="All searches, frequencies and collocations use this subcorpus">
     <i data-icon="subc"></i><span class="dim">Subcorpus</span>
     <select id="subc" aria-label="Subcorpus"></select>
@@ -978,7 +978,7 @@
                 <input id="mg-doc-struct" placeholder="doc" spellcheck="false"></label>
             </div>
             <div data-src="archive" hidden>
-              <p class="hint mg-lead">A corpus archive (<code>.zip</code>) exported from Corpus Workbench (the <i>Archive</i> button below, or <i>Corpus info › Export</i>): the corpus as it was annotated, with its metadata schema, subcorpora, excluded documents and coding projects. Every file is checked before the corpus is added.</p>
+              <p class="hint mg-lead">A corpus archive (<code>.zip</code>) exported from Lexidion Lab (the <i>Archive</i> button below, or <i>Corpus info › Export</i>): the corpus as it was annotated, with its metadata schema, subcorpora, excluded documents and coding projects. Every file is checked before the corpus is added.</p>
               <label class="block">Corpus archive
                 <span class="path-row"><input id="mg-in-archive" placeholder="e.g. C:\Users\me\Downloads\my-corpus-archive.zip" spellcheck="false">
                 <button type="button" class="btn small browse" data-browse="archive" data-target="#mg-in-archive">Browse…</button></span></label>
@@ -1079,7 +1079,7 @@
     <div class="row between help-head">
       <h1>User manual</h1>
       <div class="row">
-        <a class="btn small" id="help-pdf" href="/static/manual/corpus-workbench-manual.pdf" download="Corpus Workbench manual.pdf"><i data-icon="download"></i> PDF</a>
+        <a class="btn small" id="help-pdf" href="/static/manual/lexidion-manual.pdf" download="Lexidion Lab manual.pdf"><i data-icon="download"></i> PDF</a>
       </div>
     </div>
     <iframe id="help-frame" class="help-frame" title="User manual" src="about:blank"></iframe>

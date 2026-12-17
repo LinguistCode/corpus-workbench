@@ -1,10 +1,11 @@
 """Desktop app: start the server on this computer and show the interface in its own window.
 
-Started by the Windows Start-menu shortcut (`pythonw.exe -E -s -X utf8 CorpusWorkbench.pyw`), or with
+Started by the Windows Start-menu shortcut (`pythonw.exe -E -s -X utf8 Lexidion.pyw`), or with
 `python -m app.desktop` from a source checkout. Nothing is typed at any point:
 
 - data (corpora, subcorpora, lexicons, coding projects) lives in a per-user folder,
-  %LOCALAPPDATA%\\CorpusWorkbench\\data on Windows, changeable on the Corpora page;
+  %LOCALAPPDATA%\\Lexidion\\data on Windows, changeable on the Corpora page (moved there from
+  %LOCALAPPDATA%\\CorpusWorkbench, the folder of versions <= 1.3.1, on the first start);
 - on the first start the demo corpus shipped with the app is copied there;
 - the server listens on 127.0.0.1 only, on a fixed port when it is free (the window's saved
   preferences are tied to it), with corpus management (CORPUS_JOBS) on;
@@ -30,23 +31,60 @@ import traceback
 import urllib.request
 from pathlib import Path
 
-APP_NAME = "Corpus Workbench"
-APP_ID = "LinguistCode.CorpusWorkbench"          # Windows AppUserModelID (taskbar grouping, icon)
+APP_NAME = "Lexidion Lab"
+APP_ID = "LinguistCode.Lexidion"          # Windows AppUserModelID (taskbar grouping, icon)
 DEFAULT_PORT = 38765
 ROOT = Path(__file__).resolve().parent.parent     # install folder (Windows app) or checkout
 DEMO = ROOT / "demo"                              # demo/corpora/<id>, copied on first start
-ICON = ROOT / "packaging" / "windows" / "corpus-workbench.ico"
+ICON = ROOT / "packaging" / "windows" / "lexidion.ico"
 log = logging.getLogger("desktop")
 
 
-def config_dir() -> Path:
+CONFIG_NAME = "Lexidion"
+LEGACY_CONFIG_NAME = "CorpusWorkbench"            # per-user folder of versions <= 1.3.1 (before the rename)
+
+
+def config_base() -> Path:
     if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-    else:
-        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    return base / "CorpusWorkbench"
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+
+
+def config_dir() -> Path:
+    base = config_base()
+    new, old = base / CONFIG_NAME, base / LEGACY_CONFIG_NAME
+    if not new.exists() and old.is_dir():
+        return old                                # not moved (migrate_config failed): keep using it
+    return new
+
+
+def _inside(path: str, folder: Path) -> bool:
+    p, f = os.path.normcase(os.path.normpath(path)), os.path.normcase(os.path.normpath(str(folder)))
+    return p == f or p.startswith(f.rstrip(os.sep) + os.sep)
+
+
+def migrate_config(base: Path | None = None) -> Path | None:
+    """Move the per-user folder of versions <= 1.3.1 (<base>/CorpusWorkbench) to <base>/Lexidion,
+    once: data, settings, logs, tools, the window's profile. Settings that hold a path inside the
+    old folder (the data folder, TreeTagger, unitok) are rewritten; a data folder chosen elsewhere is
+    left as it is. Returns the new folder when it moved; None when there was nothing to move, or
+    when the move failed (a file in use): config_dir() then keeps using the old folder."""
+    base = base or config_base()
+    new, old = base / CONFIG_NAME, base / LEGACY_CONFIG_NAME
+    if new.exists() or not old.is_dir():
+        return None
+    try:
+        os.rename(old, new)                       # same volume: all or nothing
+    except OSError:
+        return None
+    s = read_settings(new)
+    changes = {k: str(new) + os.path.normpath(v)[len(os.path.normpath(str(old))):]
+               for k, v in s.items() if isinstance(v, str) and v and _inside(v, old)}
+    if changes:
+        write_settings(new, changes)
+    return new
 
 
 def read_settings(cfg: Path) -> dict:
@@ -191,9 +229,14 @@ def main(argv=None):
     p.add_argument("--config", type=Path, help="configuration folder (default: per-user app data)")
     a = p.parse_args(argv)
 
+    moved = None if a.config else migrate_config()
     cfg = a.config or config_dir()
     cfg.mkdir(parents=True, exist_ok=True)
     logfile = setup_logging(cfg)
+    if moved:
+        log.info("per-user folder moved from %s to %s (app renamed)", moved.parent / LEGACY_CONFIG_NAME, moved)
+    elif not a.config and cfg.name == LEGACY_CONFIG_NAME:
+        log.warning("could not move %s to %s (a file in use?): still using it", cfg, cfg.parent / CONFIG_NAME)
     settings = read_settings(cfg)
     data = (a.data or Path(settings.get("data_dir") or cfg / "data")).resolve()
     try:

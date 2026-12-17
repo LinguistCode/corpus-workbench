@@ -1,15 +1,15 @@
 # Introduction
 
-Corpus Workbench is a desktop application for the analysis of annotated text corpora. It is
+Lexidion Lab is a desktop application for the analysis of annotated text corpora. It is
 written for linguists: you search a corpus, read the results in context, count, compare and test,
 and every statistic is documented with its formula and its source. You need no programming and no
-command line.
+command line. Versions up to 1.3.1 were called *Corpus Workbench*.
 
 This manual explains every tool of the application: what it does, when to use it, how to use it
 step by step, what each option changes, how to read the results, the statistics behind them, and
 their limits. It is the same text in the application (the **Help** page) and in the PDF version.
 
-Corpus Workbench was conceived by **Aurélien Amet**, who also supervised the project: the choice of
+Lexidion Lab was conceived by **Aurélien Amet**, who also supervised the project: the choice of
 its tools, the statistical methods and their documentation.
 
 ## What the application does

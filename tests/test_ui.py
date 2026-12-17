@@ -1001,10 +1001,10 @@ nothing\tNN\tnothing-n
 
 def _update_status(state="idle", done=0, newer=True, asset=True, can_install=True, error=None):
     size = 101_000_000
-    rel = {"current": "1.1.0", "latest": "9.1.0" if newer else "1.1.0", "newer": newer, "name": "Corpus Workbench 9.1.0",
+    rel = {"current": "1.1.0", "latest": "9.1.0" if newer else "1.1.0", "newer": newer, "name": "Lexidion Lab 9.1.0",
            "notes": "Changes since 1.1.0:\n\n- semantic tags (#12)\n- updates from the app", "published": "2026-12-20T10:00:00Z",
            "url": "https://github.com/LinguistCode/corpus-workbench/releases/tag/v9.1.0",
-           "asset": {"name": "CorpusWorkbench-Setup-9.1.0.exe", "size": size, "url": "x", "sha256": "0" * 64} if asset else None}
+           "asset": {"name": "Lexidion-Setup-9.1.0.exe", "size": size, "url": "x", "sha256": "0" * 64} if asset else None}
     return {"current": "1.1.0", "can_install": can_install, "checked": 1, "error": error, "release": rel,
             "download": {"state": state, "done": done, "total": size, "error": None, "version": "9.1.0"}}
 
@@ -1082,7 +1082,7 @@ def test_update_box(server, browser, scheme):
     state["get"] = _update_status("ready")
     page.click("#up-check")
     page.click("#up-install")
-    page.wait_for_selector("text=Installing Corpus Workbench 9.1.0")
+    page.wait_for_selector("text=Installing Lexidion Lab 9.1.0")
     audit("installing")
     assert state["posts"] == ["download", "install"]
     ctx.close()
@@ -1479,7 +1479,7 @@ def test_corpus_archive_and_table_tabs(browser, tmp_path):
         assert dl.value.suggested_filename == "random-corpus-archive.zip"
         z = tmp_path / "rand.zip"
         dl.value.save_as(z)
-        assert "corpus-workbench.json" in zipfile.ZipFile(z).namelist()
+        assert "lexidion.json" in zipfile.ZipFile(z).namelist()
         # From an archive
         page.click("[data-mgtab=archive]")
         assert page.is_visible("#mg-in-archive") and page.is_hidden("#mg-meta") and page.is_hidden("input[name=mg-lang]")

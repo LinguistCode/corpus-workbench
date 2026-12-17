@@ -2,7 +2,7 @@
 or to keep it with a publication, and its import.
 
 Layout of an archive
-  corpus-workbench.json   the manifest: archive_format, index_format (meta.json's "format"), the
+  lexidion.json           the manifest (corpus-workbench.json in archives written before 1.3.2): archive_format, index_format (meta.json's "format"), the
                           version of the app that wrote it, when, the corpus's name, size, attributes
                           and language, and the path, size and SHA-256 of every other member
   README.txt              what the archive is (not imported)
@@ -44,7 +44,8 @@ import numpy as np
 
 ARCHIVE_FORMAT = 1          # layout of the archive
 INDEX_FORMAT = 1            # meta.json "format" read by app/corpus.py
-MANIFEST = "corpus-workbench.json"
+MANIFEST = "lexidion.json"
+LEGACY_MANIFEST = "corpus-workbench.json"   # written by the app before it was renamed (<= 1.3.1)
 README = "README.txt"
 CORPUS_FILES = ("schema.json", "subcorpora.json", "excluded.json")
 CORE_ATTRS = ("word", "lc", "lemma", "tag", "pos")
@@ -114,7 +115,7 @@ def write_archive(corpus_dir: Path, fh: BinaryIO, log: Callable[[str], None] | N
         manifest = {
             "archive_format": ARCHIVE_FORMAT,
             "index_format": int(meta.get("format", 1)),
-            "app": "Corpus Workbench",
+            "app": "Lexidion Lab",
             "app_version": __version__,
             "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "corpus": {"id": Path(corpus_dir).name, "name": meta.get("name"), "n_tokens": meta.get("n_tokens"),
@@ -130,12 +131,12 @@ def write_archive(corpus_dir: Path, fh: BinaryIO, log: Callable[[str], None] | N
 
 def readme(manifest: dict) -> str:
     c = manifest["corpus"]
-    return (f"Corpus Workbench archive of the corpus \"{c['name']}\" ({c['n_tokens']:,} tokens, "
-            f"{c['n_docs']:,} documents), written by Corpus Workbench {manifest['app_version']} on "
+    return (f"Lexidion Lab archive of the corpus \"{c['name']}\" ({c['n_tokens']:,} tokens, "
+            f"{c['n_docs']:,} documents), written by Lexidion Lab {manifest['app_version']} on "
             f"{manifest['created']}.\n\n"
-            "To use it, open Corpus Workbench, go to the Corpora page, choose \"From an archive\" "
+            "To use it, open Lexidion Lab, go to the Corpora page, choose \"From an archive\" "
             "and select this .zip file. Do not unpack it or change it: the import checks every file "
-            "against corpus-workbench.json.\n\n"
+            "against lexidion.json.\n\n"
             "Contents: index/ holds the corpus (tokens and their annotation as numpy arrays, the "
             "lexicons and the documents' metadata as JSON); schema.json, subcorpora.json and "
             "excluded.json hold the metadata schema, the subcorpora and the excluded documents; "
@@ -150,7 +151,7 @@ def _check_name(name: str) -> str | None:
     parts = name.split("/")
     if any(p in ("", ".", "..") for p in parts):
         return "a path with an empty, . or .. component"
-    if name == MANIFEST or name == README:
+    if name in (MANIFEST, LEGACY_MANIFEST, README):
         return None
     if parts[-1].split(".")[0].lower() in WINDOWS_DEVICES:
         return "a name Windows reserves for a device"
@@ -160,44 +161,45 @@ def _check_name(name: str) -> str | None:
 
 
 def read_manifest(z: zipfile.ZipFile) -> dict:
-    try:
-        info = z.getinfo(MANIFEST)
-    except KeyError:
-        raise ArchiveError(f"Not a Corpus Workbench archive: {MANIFEST} is missing") from None
+    names = set(z.namelist())
+    name = next((n for n in (MANIFEST, LEGACY_MANIFEST) if n in names), None)
+    if name is None:
+        raise ArchiveError(f"Not a Lexidion Lab archive: {MANIFEST} is missing") from None
+    info = z.getinfo(name)
     if info.file_size > 16 << 20:
-        raise ArchiveError(f"{MANIFEST} is too large")
+        raise ArchiveError(f"{name} is too large")
     try:
-        m = json.loads(z.read(MANIFEST).decode("utf-8"))
+        m = json.loads(z.read(name).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as ex:
-        raise ArchiveError(f"{MANIFEST} is not valid JSON ({ex})") from None
+        raise ArchiveError(f"{name} is not valid JSON ({ex})") from None
     if not isinstance(m, dict):
-        raise ArchiveError(f"{MANIFEST} is not a JSON object")
+        raise ArchiveError(f"{name} is not a JSON object")
     for key, have in (("archive_format", ARCHIVE_FORMAT), ("index_format", INDEX_FORMAT)):
         v = m.get(key)
         if not isinstance(v, int) or isinstance(v, bool) or v < 1:
-            raise ArchiveError(f"{MANIFEST}: {key} is missing or not a positive integer")
+            raise ArchiveError(f"{name}: {key} is missing or not a positive integer")
         if v > have:
-            raise ArchiveError(f"This archive was written by Corpus Workbench {m.get('app_version', '(unknown)')} "
+            raise ArchiveError(f"This archive was written by Lexidion Lab {m.get('app_version', '(unknown)')} "
                                f"({key.replace('_', ' ')} {v}); this version reads {key.replace('_', ' ')} "
-                               f"{have} only. Update Corpus Workbench to import it.")
+                               f"{have} only. Update Lexidion Lab to import it.")
     files = m.get("files")
     if not isinstance(files, list) or not files:
-        raise ArchiveError(f"{MANIFEST}: the list of files is missing")
+        raise ArchiveError(f"{name}: the list of files is missing")
     seen = set()
     for f in files:
         if not isinstance(f, dict) or not isinstance(f.get("path"), str):
-            raise ArchiveError(f"{MANIFEST}: a file entry has no path")
+            raise ArchiveError(f"{name}: a file entry has no path")
         p = f["path"]
-        why = _check_name(p) or ("the manifest itself" if p in (MANIFEST, README) else None)
+        why = _check_name(p) or ("the manifest itself" if p in (MANIFEST, LEGACY_MANIFEST, README) else None)
         if why:
             raise ArchiveError(f"Refused: the manifest lists {p!r}, {why}")
         if p.lower() in seen:            # Windows file names ignore case
-            raise ArchiveError(f"{MANIFEST} lists {p} twice")
+            raise ArchiveError(f"{name} lists {p} twice")
         seen.add(p.lower())
         if not isinstance(f.get("size"), int) or isinstance(f.get("size"), bool) or f["size"] < 0:
-            raise ArchiveError(f"{MANIFEST}: no valid size for {p}")
+            raise ArchiveError(f"{name}: no valid size for {p}")
         if not isinstance(f.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", f["sha256"]):
-            raise ArchiveError(f"{MANIFEST}: no valid SHA-256 for {p}")
+            raise ArchiveError(f"{name}: no valid SHA-256 for {p}")
     if "index/meta.json" not in seen:
         raise ArchiveError("The archive holds no index (index/meta.json is missing)")
     corpus = m.get("corpus")
@@ -225,7 +227,7 @@ def check_members(z: zipfile.ZipFile, manifest: dict) -> list[zipfile.ZipInfo]:
             raise ArchiveError(f"Refused: {name} is encrypted")
         if name in found:
             raise ArchiveError(f"Refused: {name} appears twice in the archive")
-        if name in (MANIFEST, README):
+        if name in (MANIFEST, LEGACY_MANIFEST, README):
             found[name] = info
             continue
         if name not in listed:

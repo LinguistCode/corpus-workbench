@@ -5,7 +5,7 @@ a Universal part of speech, and divided into sentences. The application creates 
 **Corpora** page, in five ways: by annotating document files (plain text, Word, PowerPoint, Excel,
 PDF, HTML), by annotating web pages downloaded for the purpose, by annotating the rows of a table
 (CSV or TSV), by importing a corpus annotated by Sketch Engine, or by importing a corpus archive
-written by Corpus Workbench on another computer.
+written by Lexidion Lab on another computer.
 
 ![The Corpora page](../../app/static/manual/img/corpora.webp)
 
@@ -141,7 +141,7 @@ item, heading, table cell) is a paragraph.
 site (same scheme, host and port) are followed once each, in the order they appear in the page;
 links to other sites, to files that are not web pages (PDF, images…) and pages linked from linked
 pages (depth 2) are not. A page reached twice (the same address after redirection, or the same
-text) is kept once. The program identifies itself as `CorpusWorkbench` and follows the site's
+text) is kept once. The program identifies itself as `Lexidion` and follows the site's
 `robots.txt` for the linked pages (the listed pages are downloaded as a browser would download
 them), and waits one second between two requests to the same site.
 
@@ -272,7 +272,7 @@ Engine's.
 **What is copied, what is derived.** `word`, `tag` and `lemma` are copied (the lemma is the
 *lempos* column without its final `-x` suffix: `nation-n` → *nation*). `lc` is the lower-cased
 form. `pos` is derived from the tag with the same tables as the TreeTagger pipeline, unless a fourth
-column holds Universal POS tags only, as in Corpus Workbench's own vertical export
+column holds Universal POS tags only, as in Lexidion Lab's own vertical export
 ([Exporting](exporting.md#the-corpus)): it is then copied. XML entities (`&amp;`, `&lt;`…) are
 decoded when the file contains them and no bare `&`, `<` or `>` (Sketch Engine's exports are not
 escaped). `<s>`
@@ -299,7 +299,7 @@ To import an archive:
 1. Choose the tab **From an archive**.
 2. **Corpus archive**: **Browse…** to the `.zip` file. The line below shows the corpus's name, its
    numbers of documents and tokens, its attributes and language, what it contains besides the
-   index, the version of Corpus Workbench that wrote it, and its size once unpacked.
+   index, the version of Lexidion Lab that wrote it, and its size once unpacked.
 3. **Corpus name**: filled in with the archive's corpus name. It must not be the name of an existing
    corpus: an import never replaces a corpus.
 4. Click **Import the corpus**. The import runs as a task (see [Tasks](#tasks)).
@@ -313,9 +313,9 @@ a corpus built from a table (`index/sources`) are not in the archive either.
 **Checks.** An archive is a file that may come from someone else, so nothing in it is used before
 it has been checked:
 
-- the archive holds a manifest (`corpus-workbench.json`) that lists every file with its size and
+- the archive holds a manifest (`lexidion.json`; `corpus-workbench.json` in archives written before version 1.3.2) that lists every file with its size and
   SHA-256 checksum, and the version numbers of its layout (*archive format*) and of the index
-  (*index format*). An archive whose formats are newer than this version of Corpus Workbench reads
+  (*index format*). An archive whose formats are newer than this version of Lexidion Lab reads
   is refused, with a message to update the application. This version writes and reads archive
   format 1 and index format 1;
 - every name in the archive must be a relative path to one of the files listed above: absolute
@@ -517,7 +517,7 @@ its author), and unitok is distributed by its authors only. To use them:
      files `english.par.gz` and/or `french.par.gz`;
    - from [corpus.tools](https://corpus.tools/wiki/Downloads): `unitok-4.0.tar.gz`.
 2. In **Corpora › Settings**, click **Add downloaded files…** and select all the files at once. The
-   application unpacks TreeTagger into `%LOCALAPPDATA%\CorpusWorkbench\tools\TreeTagger`, the
+   application unpacks TreeTagger into `%LOCALAPPDATA%\Lexidion\tools\TreeTagger`, the
    parameter files into its `lib` folder and unitok into `…\tools\unitok`, and fills in both
    folders. The lines under the folders say which languages are ready.
 

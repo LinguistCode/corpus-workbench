@@ -24,7 +24,7 @@ archive.
 | Vertical file | `<corpus>.vert` | Sketch Engine and NoSketch Engine, CQPweb (through `cwb-encode`), or a new import here |
 | XML, one file per document | `<corpus>-xml.zip` | #LancsBox ("XML with word elements") and other XML-aware tools |
 | Plain text, one file per document | `<corpus>-txt.zip` | any tool that annotates its own texts |
-| Corpus archive | `<corpus>-archive.zip` | Corpus Workbench on another computer |
+| Corpus archive | `<corpus>-archive.zip` | Lexidion Lab on another computer |
 
 **Vertical file.** One token per line, its attributes in tab-separated columns: `word`, `tag`,
 `lemma` (Sketch Engine's order), then `pos` and any other attribute of the index (such as `sem`, see
@@ -90,7 +90,7 @@ The zip `<corpus>[-<subcorpus>]-<rows>-matrix.zip` holds:
 | `matrix.csv` | the wide table; first column: the item (or the part), then one column per part (or item) |
 | `matrix_long.csv` | the long ("tidy") table, one line per non-zero cell: `item`, `part`, `f` (raw count), `part_size`, `relative` (in the chosen base); cells with $f = 0$ are not listed |
 | `parts.csv` | each part with its number of documents and its size; for documents, also the file name and the metadata |
-| `parameters.json` | every setting, the number of items kept and of items that passed the filters, the total of the table and the size of the parts, and the version of the workbench |
+| `parameters.json` | every setting, the number of items kept and of items that passed the filters, the total of the table and the size of the parts, and the version of Lexidion Lab |
 | `README.txt` | the same in words, the definitions, and how to read the files in R and Python |
 
 With $f_{ij}$ the frequency of item $i$ in part $j$ and $N_j$ the size of part $j$ (every token of
@@ -133,7 +133,7 @@ workbook of two sheets:
   size, annotation model and tagset, date of the index), the subcorpus, the filter, the number of
   hits (and of hits the filter keeps), the sample (as in the CSV's first line), the number of
   lines exported, the sort, the context, what each column holds, and the date of the export and
-  the version of Corpus Workbench.
+  the version of Lexidion Lab.
 
 Every text is stored as text: a token or context beginning with `=`, `+`, `-` or `@` is never
 read as a formula. Characters that an Excel file cannot hold (control characters other than tab and
