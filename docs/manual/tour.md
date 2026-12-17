@@ -37,9 +37,9 @@ You can delete it on the **Corpora** page; it does not come back.
 Collocations, Patterns, Coding), *Compare* (Keywords, Compare groups, Correspondence analysis, Over
 time, Lexical diversity, Lexicons, Similar words) and *Corpus* (Subcorpora, Duplicates, Corpus info, Corpora, Help). It shows
 its labels on the dashboard only: on the other pages it keeps only the icons (hover one for its
-name), to leave the width to the results. The ☰ button at the top left opens it in full over the
-page; it closes when you choose a page or click elsewhere. On a narrow window it folds into the ☰
-button on every page.
+name), to leave the width to the results. A click on the app's icon, at the top left, opens it in
+full over the page; it closes when you choose a page or click elsewhere. On a narrow window it
+folds into the app's icon on every page. The pages use the whole width of the window.
 
 **The dashboard** sums up the corpus (tokens, words, documents, sentences, subcorpora), links to
 every tool, and lists your **recent searches**: click one to run it again.

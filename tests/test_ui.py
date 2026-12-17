@@ -488,7 +488,12 @@ def test_sidebar_collapses_off_the_dashboard(server, browser):
     margin = "() => parseFloat(getComputedStyle(document.querySelector('main')).marginLeft)"
     page.goto(server + "/#dash")
     page.wait_for_selector("#page-dash.on")
-    assert page.evaluate(width) == 224 and page.evaluate(label) != "none" and page.is_hidden("#menu-btn")
+    assert page.evaluate(width) == 224 and page.evaluate(label) != "none"
+    # the app icon is the menu button: no separate menu icon in the top bar
+    assert page.eval_on_selector("#menu-btn", "b => b.classList.contains('logo-mark')")
+    assert page.query_selector(".appbar .menu-btn") is None
+    page.click("#menu-btn")                        # full menu: stays as it is
+    assert page.evaluate(width) == 224 and page.get_attribute("#menu-btn", "aria-expanded") == "false"
     page.click("#sidebar a[data-page=kwic]")
     page.wait_for_selector("#page-kwic.on")
     page.wait_for_timeout(250)
@@ -507,9 +512,26 @@ def test_sidebar_collapses_off_the_dashboard(server, browser):
     page.click("#menu-btn")
     page.click("#sidebar a[data-page=dash]")
     page.wait_for_selector("#page-dash.on")
-    assert page.evaluate(width) == 224 and page.is_hidden("#menu-btn")
+    assert page.evaluate(width) == 224
+    # wide screens: the page uses the whole width (no maximum width)
+    page.set_viewport_size({"width": 2560, "height": 1200})
+    page.goto(server + "/#cmp")
+    page.wait_for_selector("#page-cmp.on")
+    right = page.evaluate("() => document.querySelector('#page-cmp .opts-card').getBoundingClientRect().right")
+    assert right > 2560 - 60, right
     assert errors == []
     ctx.close()
+
+
+# Rows whose left context's last character is cut off (it must end next to the node).
+LEFT_END_VISIBLE_JS = """() => [...document.querySelectorAll('table.kwic tbody td.left .kx')].filter(kx => {
+  const w = document.createTreeWalker(kx, NodeFilter.SHOW_TEXT, { acceptNode: n => n.data.trim() ? 1 : 2 });
+  let t = null; for (let x = w.nextNode(); x; x = w.nextNode()) t = x;
+  if (!t) return false;
+  const i = t.data.trimEnd().length - 1, r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1);
+  const c = r.getBoundingClientRect(), b = kx.getBoundingClientRect();
+  return c.right > b.right + 1 || c.left < b.left - 1;
+}).length ? ['cut'] : []"""
 
 
 # The left context ends, and the node and the right context begin, on the same line of the row.
@@ -554,8 +576,12 @@ def test_kwic_columns_resize_and_contexts_wrap(server, browser, scheme):
     page.mouse.click(1200, 100)
     page.wait_for_timeout(300)
     rows = page.evaluate(ALIGN_JS, "table.kwic")
-    assert max(r["lines"] for r in rows) >= 2 and max(r["rlines"] for r in rows) >= 2   # contexts wrap…
-    _check_aligned(rows)                                                                # …the node stays on its line
+    assert all(r["lines"] <= 1 and r["rlines"] <= 1 for r in rows), rows    # one line per hit, however long the context…
+    _check_aligned(rows)
+    # …the left context is cut at its start, so its end (next to the node) stays visible
+    assert page.evaluate(LEFT_END_VISIBLE_JS) == []
+    assert page.evaluate("() => [...document.querySelectorAll('table.kwic td.left .kx')].some(kx => "
+                         "kx.firstElementChild.getBoundingClientRect().width > kx.clientWidth + 1)")   # (some are longer than the cell)
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     for o in page.evaluate(AUDIT):
         raise AssertionError(f"low contrast: {o}")
@@ -581,8 +607,24 @@ def test_kwic_columns_resize_and_contexts_wrap(server, browser, scheme):
     assert abs(page.evaluate(col) - (w0 + 120)) <= 2
     page.dblclick("table.kwic thead th.left .col-grip")
     assert page.evaluate("localStorage.getItem('corpus.cols.kwic')") == "null" and abs(page.evaluate(col) - w0) <= 2
-    # the sentence view has no column header
+    # shade alternate lines: a setting kept between pages and sessions
     page.click("[data-menu=view]")
+    page.check("#menu-view .zebra-opt")
+    bg = "n => getComputedStyle(document.querySelector(`table.kwic tbody tr:nth-child(${n})`)).backgroundColor"
+    assert page.evaluate(bg, 2) != page.evaluate(bg, 1)
+    assert page.evaluate("localStorage.getItem('corpus.zebra')") == "true"
+    page.uncheck("#menu-view .zebra-opt")
+    assert page.evaluate(bg, 2) == page.evaluate(bg, 1)
+    page.click("[data-menu=view]")
+    # paragraph lines: one cell per line, the contexts run on as wrapped text, no column header
+    page.click("[data-menu=view]")
+    page.select_option("#kwic-layout", "para")
+    page.wait_for_selector("table.kwic.sentence td.sent")
+    assert page.query_selector("table.kwic thead") is None
+    assert page.evaluate("() => Math.max(...[...document.querySelectorAll('table.kwic td.sent')].map(td => td.getBoundingClientRect().height))") > 40
+    page.select_option("#kwic-layout", "line")
+    page.wait_for_selector("table.kwic thead")
+    # the sentence view has no column header either
     page.click("#view-mode button[data-v=sentence]")
     page.wait_for_selector("table.kwic.sentence td.sent")
     assert page.query_selector("table.kwic thead") is None

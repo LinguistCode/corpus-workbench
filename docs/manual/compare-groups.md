@@ -60,7 +60,9 @@ few use it heavily.
 pooled relative frequency, and the mean, median and standard deviation of the relative frequency
 per unit.
 
-**Pairwise table.** For each pair of groups A vs B:
+**Pairwise table** (*Pairwise comparisons: significance of each difference*, right under the
+summary cards, above the plot). It answers whether the difference between two groups, for
+example two subcorpora, is statistically significant. For each pair of groups A vs B:
 
 | Column | Level | Meaning |
 |---|---|---|

@@ -103,7 +103,8 @@ the keyboard:
 **Context** sets the number of tokens on each side of the node (5 to 40). As in the
 [Concordance](concordance.md#reading-the-results), the columns can be resized by dragging the edge
 of their header, and long contexts wrap over several lines with the node on the line where the
-left context ends.
+left context ends. **Shade alternate lines** puts a light background on every other line (the same
+setting as in the Concordance's View menu).
 
 With **Next line when done** checked, the cursor moves on once every dimension of a line is coded.
 **Show** filters the lines: all, not fully coded, fully coded, with a note, removed from the
