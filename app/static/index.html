@@ -10,8 +10,10 @@
 </head>
 <body>
 <header class="appbar">
-  <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Menu" aria-controls="sidebar" aria-expanded="false" title="Show the menu"><i data-icon="menu"></i></button>
-  <a class="logo" href="#dash"><span class="logo-mark"><i data-icon="kwic"></i></span><span>Lexidion<span class="logo-sub">lab</span></span></a>
+  <div class="brand">
+    <button type="button" class="logo-mark" id="menu-btn" aria-label="Menu" aria-controls="sidebar" aria-expanded="false" title="Show the menu"><i data-icon="kwic"></i></button>
+    <a class="logo" href="#dash" title="Dashboard">Lexidion<span class="logo-sub">lab</span></a>
+  </div>
   <label class="corpus-chip" id="corpus-chip" title="Corpus: switch between the corpora you have built">
     <i data-icon="db"></i>
     <select id="corpus" aria-label="Corpus"></select>
@@ -220,6 +222,8 @@
               <div class="seg" id="view-mode"><button type="button" data-v="kwic" class="on">KWIC</button><button type="button" data-v="sentence">Sentence</button></div>
               <label>Show <select id="show-attr"><option value="word">word</option><option value="word/lemma">word + lemma</option><option value="word/tag">word + tag</option><option value="word/pos">word + POS</option><option value="word/sem" data-sem>word + semantic tag</option></select></label>
               <label>Context <input id="ctx" type="number" min="1" max="60" value="10"> tokens</label>
+              <label title="One line: three columns, the contexts cut at the edges (drag a column edge to see more). Paragraph: the context, the node and the context run on as one text, wrapped.">Lines <select id="kwic-layout"><option value="line">one line, columns</option><option value="para">paragraph</option></select></label>
+              <label title="Shade every other line of concordances, coding tables and result tables"><input type="checkbox" class="zebra-opt"> Shade alternate lines</label>
               <label>Lines per page <select id="page-size"><option>20</option><option selected>50</option><option>100</option><option>250</option></select></label>
             </div>
           </div>
@@ -435,15 +439,15 @@
     </div>
     <div class="stat-line" id="cmp-summary"></div>
     <div class="cards" id="cmp-stats"></div>
-    <div class="card pad" id="cmp-plot-card" hidden>
+    <h2 class="section-title" title="Is the difference between two groups significant? Token-level (log-likelihood, Log Ratio) and text-level tests (Mann-Whitney U, Welch, bootstrap, permutation), Bonferroni-adjusted">Pairwise comparisons: significance of each difference</h2>
+    <div class="card table-card"><table class="data cmp-pairs" id="cmp-pairs"></table></div>
+    <div class="hint" id="cmp-notes"></div>
+    <div class="card pad" id="cmp-plot-card" style="margin-top:12px" hidden>
       <h2 id="cmp-plot-title">Relative frequency per document</h2>
       <div id="cmp-plot"></div>
       <p class="hint">Boxes: quartiles of the relative frequency (<span class="rf-long">per million</span>, the base chosen in the top bar) per unit of observation (document, or the level chosen under Units); line: median; ◆: mean; whiskers: 1.5 × IQR; ▲: corpus-level frequency of the group (all its documents pooled).</p>
     </div>
     <div class="card table-card" style="margin-top:12px"><table class="data" id="cmp-groups"></table></div>
-    <h2 class="section-title">Pairwise comparisons</h2>
-    <div class="card table-card"><table class="data cmp-pairs" id="cmp-pairs"></table></div>
-    <div class="hint" id="cmp-notes"></div>
   </section>
 
   <!-- ================================================================ CORRESPONDENCE ANALYSIS -->
@@ -641,6 +645,7 @@
           <label>Order <select id="cd-order"><option value="sample">sample (random)</option><option value="corpus">corpus</option></select></label>
           <label title="Tokens of context on each side of the node">Context <select id="cd-ctx"></select></label>
           <label><input type="checkbox" id="cd-auto" checked> Next line when done</label>
+          <label title="Shade every other line of concordances, coding tables and result tables"><input type="checkbox" class="zebra-opt"> Shade alternate lines</label>
           <span class="grow"></span>
           <div class="cd-progress"><div class="bar"><span id="cd-bar"></span></div><span id="cd-prog"></span></div>
         </div>

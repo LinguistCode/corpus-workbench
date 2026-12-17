@@ -70,15 +70,17 @@ i[data-icon] svg { width: 100%; height: 100%; }
 .appbar { position: fixed; inset: 0 0 auto 0; height: var(--appbar-h); z-index: 30; display: flex; align-items: center; gap: 14px;
   padding: 0 16px; background: var(--primary); color: #fff; }
 @media (prefers-color-scheme: dark) { .appbar { background: #0b2a20; } }
-.logo { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-family: var(--font-head); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; width: calc(var(--sidebar-w) - 32px); }
-.logo-mark { display: inline-flex; background: rgba(255,255,255,.12); border-radius: 8px; padding: 5px; }
+.brand { display: flex; align-items: center; gap: 10px; width: calc(var(--sidebar-w) - 32px); flex-shrink: 0; }
+.logo { display: flex; align-items: center; color: #fff; text-decoration: none; font-family: var(--font-head); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; white-space: nowrap; }
+/* the app icon opens the menu over the page (when the menu shows only its icons) */
+.logo-mark { display: inline-flex; background: rgba(255,255,255,.12); border: 0; border-radius: 8px; padding: 5px; color: #fff; cursor: pointer; }
+.logo-mark:hover, .logo-mark[aria-expanded="true"] { background: rgba(255,255,255,.24); }
 .logo-sub { font-family: var(--font-body); font-size: .62rem; text-transform: uppercase; letter-spacing: .16em; margin-left: 8px; color: #94d3c1; font-weight: 600; }
 .corpus-chip, .subc-chip { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,.1); border-radius: 999px; padding: 5px 14px; font-size: .9em; white-space: nowrap; }
 .corpus-chip .dim, .subc-chip .dim { color: #b3ccc3; }
 .subc-chip select { background: transparent; border: 0; color: #fff; font-weight: 600; padding: 2px 4px; max-width: 220px; }
 .subc-chip select option, .corpus-chip select option, select option { color: var(--on-surface); background: var(--surface-lowest); }
 .corpus-chip select { background: transparent; border: 0; color: #fff; font-weight: 700; padding: 2px 4px; max-width: 280px; }
-.menu-btn { display: none; color: #fff; }
 
 /* sidebar */
 .sidebar { position: fixed; top: var(--appbar-h); bottom: 0; left: 0; width: var(--sidebar-w); background: var(--surface-lowest);
@@ -89,7 +91,7 @@ i[data-icon] svg { width: 100%; height: 100%; }
 .sidebar a.on { background: var(--secondary-container); color: var(--primary); }
 .nav-label { font-size: .7rem; text-transform: uppercase; letter-spacing: .14em; color: var(--outline); margin: 16px 14px 4px; font-weight: 700; }
 
-main { margin-left: var(--sidebar-w); padding: calc(var(--appbar-h) + 22px) 28px 60px; max-width: 1600px; }
+main { margin-left: var(--sidebar-w); padding: calc(var(--appbar-h) + 22px) 28px 60px; }
 h1 { font-family: var(--font-head); font-weight: 500; font-size: 2rem; color: var(--primary); margin: 0 0 18px; }
 h1.inline { display: inline-block; margin: 0 14px 0 0; vertical-align: middle; }
 h2 { font-family: var(--font-head); font-weight: 600; font-size: 1.25rem; color: var(--primary); margin: 0 0 12px; }
@@ -208,8 +210,13 @@ table.kwic td.n { text-align: right; font-size: .78em; color: var(--outline); fo
 table.kwic td.ref { font-size: .78em; color: var(--surface-tint); cursor: pointer; text-overflow: ellipsis; font-weight: 600; padding-top: 8px; }
 table.kwic td.ref:hover { color: var(--primary); text-decoration: underline; }
 table.kwic td.node { text-align: center; color: var(--node); font-weight: 700; cursor: pointer; }
-/* KWIC tables (Concordance, Coding): contexts wrap, the left one ends on the line of the node (kwic.js) */
-table.kwic td.left, table.kwic td.right, table.kwic td.node,
+/* Concordance: one line per hit; the left context is cut at its start, the right one at its end
+   (the Paragraph view shows whole lines). Coding: contexts wrap, the left one ends on the line of
+   the node (kwic.js). */
+table.kwic td.left .kx { display: flex; justify-content: flex-end; white-space: nowrap; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 2em); mask-image: linear-gradient(to right, transparent, #000 2em); }
+table.kwic td.left .kx > span { flex: none; }
+table.kwic td.right .kx, table.kwic td.node .kx { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.cd-lines td.left, table.cd-lines td.right, table.cd-lines td.node { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 table.kwic td.left, table.cd-lines td.left { text-align: right; }
 table.kwic thead th { position: relative; padding: 6px 8px; font-size: .72em; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; text-align: left;
@@ -356,23 +363,20 @@ code, kbd, input, textarea, .mono { font-variant-ligatures: none; font-feature-s
 /* responsive */
 /* the menu shows only its icons except on the dashboard; the menu button opens it over the page */
 body.nav-rail { --sidebar-w: 68px; }
-body.nav-rail .menu-btn { display: inline-flex; }
-body.nav-rail .logo { width: auto; }
+body.nav-rail .brand { width: auto; }
 body.nav-rail .sidebar:not(.open) span, body.nav-rail .sidebar:not(.open) .nav-label { display: none; }
 body.nav-rail .sidebar:not(.open) a { justify-content: center; padding: 10px; }
 main { transition: margin-left .15s; }
 @media (max-width: 1100px) {
   :root { --sidebar-w: 68px; }
-  .menu-btn { display: inline-flex; }
   .sidebar span, .nav-label { display: none; }
   .sidebar a { justify-content: center; padding: 10px; }
-  .logo > span:last-child { display: none; }
-  .logo { width: auto; }
+  .logo { display: none; }
+  .brand { width: auto; }
   .twocol { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
   :root, body.nav-rail { --sidebar-w: 0px; }
-  .menu-btn { display: inline-flex; }
   .sidebar { width: 230px; transform: translateX(-100%); transition: transform .2s; }
   .sidebar.open { transform: none; box-shadow: 8px 0 24px rgba(0,0,0,.15); }
   .sidebar.open span, .sidebar.open .nav-label { display: initial; }
@@ -685,3 +689,9 @@ svg.cor-map { max-height: 78vh; }
 .prog-key b { color: var(--on-surface); }
 .prog-swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .subc-ticks { flex-basis: 100%; }
+
+/* "Shade alternate lines" (View menu of the concordance, coding toolbar): every other row */
+:root { --zebra: #f3f7f5; }
+@media (prefers-color-scheme: dark) { :root { --zebra: #151d1c; } }
+body.zebra table.kwic tbody tr:nth-child(even), body.zebra table.data tbody tr:nth-child(even) { background: var(--zebra); }
+body.zebra table.cd-lines tbody tr.active { background: var(--hover); }

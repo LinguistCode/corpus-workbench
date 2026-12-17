@@ -569,8 +569,10 @@ function renderKwic(res) {
   $$("#view-mode button").forEach(b => b.classList.toggle("on", b.dataset.v === v.view));
   $("#show-attr").value = v.show; $("#ctx").value = v.ctx; $("#page-size").value = String(v.pageSize);
 
+  $("#kwic-layout").value = v.layout || "line";
   const t = $("#k-table");
-  const sentence = v.view === "sentence";
+  // the sentence view, and the paragraph layout of the KWIC view: one cell, the text runs on
+  const sentence = v.view === "sentence" || v.layout === "para";
   t.className = "kwic" + (sentence ? " sentence" : "");
   t.style.width = "";
   if (sentence) t.replaceChildren(el("colgroup", {}, el("col", { style: "width:52px" }), el("col", { style: "width:170px" }), el("col")));
@@ -585,7 +587,7 @@ function renderKwic(res) {
         el("span", { class: "nd", onclick: () => openContext(l) }, tokRun(l.node, v.show)), l.right.length && l.node.at(-1).at(-1) ? " " : "", tokRun(l.right, v.show))));
     } else {
       body.append(el("tr", {}, n, ref,
-        el("td", { class: "left" }, el("div", { class: "kx" }, tokRun(l.left, v.show))),
+        el("td", { class: "left" }, el("div", { class: "kx" }, el("span", {}, tokRun(l.left, v.show)))),
         el("td", { class: "node", onclick: () => openContext(l) }, el("div", { class: "kx" }, tokRun(l.node, v.show))),
         el("td", { class: "right" }, el("div", { class: "kx" }, tokRun(l.right, v.show)))));
     }
@@ -1938,10 +1940,17 @@ function metadataCard() {
 // ------------------------------------------------------------------ wiring
 function init() {
   paintIcons();
+  // the app icon opens the menu over the page when the menu shows only its icons (every page
+  // but the dashboard, or a narrow window); with the full menu, it leads to the dashboard
   $("#menu-btn").addEventListener("click", () => {
+    if (!document.body.classList.contains("nav-rail") && !matchMedia("(max-width: 1100px)").matches) { setPage("dash"); return; }
     const open = $("#sidebar").classList.toggle("open");
     $("#menu-btn").setAttribute("aria-expanded", String(open));
   });
+  // shade alternate lines of concordances, coding tables and result tables (a setting of the app)
+  const zebra = on => { document.body.classList.toggle("zebra", on); $$(".zebra-opt").forEach(c => { c.checked = on; }); store.set("zebra", on); };
+  zebra(!!store.get("zebra", false));
+  $$(".zebra-opt").forEach(c => c.addEventListener("change", () => zebra(c.checked)));
   // the opened menu closes on a click elsewhere
   document.addEventListener("pointerdown", e => {
     if ($("#sidebar").classList.contains("open") && !e.target.closest("#sidebar, #menu-btn")) {
@@ -2020,6 +2029,7 @@ function init() {
   $("#sort-apply").addEventListener("click", () => { S.view.sort = $("#sort-pos").value; S.view.sortAttr = $("#sort-attr").value; runKwic(1); });
   $$("#view-mode button").forEach(b => b.addEventListener("click", () => { S.view.view = b.dataset.v; runKwic(S.kwicPage); }));
   $("#show-attr").addEventListener("change", e => { S.view.show = e.target.value; store.set("view", S.view); renderKwic(S.kwic.res); });
+  $("#kwic-layout").addEventListener("change", e => { S.view.layout = e.target.value; store.set("view", S.view); renderKwic(S.kwic.res); });
   $("#ctx").addEventListener("change", e => { S.view.ctx = Math.max(1, Math.min(60, +e.target.value || 10)); runKwic(S.kwicPage); });
   $("#page-size").addEventListener("change", e => { S.view.pageSize = +e.target.value; runKwic(1); });
   $("[data-act=new]").addEventListener("click", () => { S.showForm = true; showKwicView(); });
