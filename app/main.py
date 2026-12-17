@@ -1442,9 +1442,30 @@ def update_install(request: Request):
     return {**updater.status(), "installing": True}
 
 
+# The interface must never come from the web view's cache after an update: the desktop window keeps
+# its cache between versions on the same address (http://127.0.0.1:38765/). Without a
+# Cache-Control header, Chromium/WebView2 reuses a file without asking for 10% of its age
+# (heuristic freshness, RFC 9111 4.2.2), so after an update the window could run the old
+# interface on the new server. Hence: no-cache (ask each time; unchanged files cost a 304), and the
+# page asks for its scripts and style sheets with ?v=<version>, a new address for each version.
+NO_CACHE = {"Cache-Control": "no-cache"}
+ASSET_RX = re.compile(r'((?:src|href)="/static/[^"?]+\.(?:js|css))"')
+
+
+@app.middleware("http")
+async def revalidate_interface(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    html = ASSET_RX.sub(rf'\1?v={__version__}"', html)
+    html = html.replace("<head>", f'<head>\n<meta name="app-version" content="{__version__}">', 1)
+    return Response(html, media_type="text/html; charset=utf-8", headers=NO_CACHE)
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

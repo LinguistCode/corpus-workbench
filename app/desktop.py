@@ -255,7 +255,8 @@ def main(argv=None):
             message_box(f"{APP_NAME} did not start in time.\n\nSee {logfile}", error=True)
             return 1
         time.sleep(0.05)
-    url = f"http://127.0.0.1:{port}/"
+    # a new address for each version: the window never shows a page cached by an earlier version
+    url = f"http://127.0.0.1:{port}/?v={server_app.__version__}"
     log.info("serving %s (data: %s)", url, data)
 
     if a.server_only:

@@ -339,7 +339,7 @@ const NO_CORPUS_PAGES = new Set(["corpora", "help"]);
 const HELP_OF = { dash: "tour", kwic: "concordance", freq: "frequency", wl: "word-list", coll: "collocations", pat: "patterns", code: "coding",
   kw: "keywords", cmp: "compare-groups", ca: "correspondence-analysis", time: "over-time", div: "lexical-diversity", lex: "lexicons", thes: "similar-words",
   subc: "subcorpora", dup: "duplicates", info: "metadata", corpora: "corpora" };
-const MANUAL = "/static/manual/index.html";
+const MANUAL = "/static/manual/index.html?v=" + (document.querySelector("meta[name=app-version]")?.content || "");
 function showManual(sec) {
   const f = $("#help-frame");
   // The section is opened by the manual's own manualGoTo, not by a #fragment in the URL: a

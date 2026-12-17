@@ -227,3 +227,28 @@ def test_word_list_and_key_ngrams(client):
     assert k["n"] == 2 and k["rows"] and all(" " in x["item"] and x["cql"] for x in k["rows"])
     ok(client.post("/api/keywords", json={"focus": a, "n": 3, "skip": 2, "basis": "texts", "min_freq": 2}))
     assert client.post("/api/keywords", json={"ref_type": "list", "ref_list": "ref.csv", "n": 2}).status_code == 400
+
+
+def test_interface_is_never_taken_from_an_old_cache(client):
+    """After an update, the window (same address, same web view profile) must run the new
+    interface: the page and its files are revalidated (no-cache), and the page asks for its
+    scripts and style sheets at an address that changes with the version."""
+    import re
+    from pathlib import Path
+
+    from app import __version__
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    html = page.text
+    assert f'<meta name="app-version" content="{__version__}">' in html
+    assets = re.findall(r'(?:src|href)="(/static/[^"]+\.(?:js|css)[^"]*)"', html)
+    names = re.findall(r'(?:src|href)="/static/([^"?]+\.(?:js|css))"',
+                       (Path(__file__).parent.parent / "app/static/index.html").read_text(encoding="utf-8"))
+    assert len(assets) == len(names) >= 10 and all(a.endswith(f"?v={__version__}") for a in assets)
+    for a in assets[:3] + ["/static/manual/index.html", "/static/manual/img/coding.webp"]:
+        r = client.get(a)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", a
+    # an unchanged file costs a 304
+    r = client.get("/static/app.js")
+    assert client.get("/static/app.js", headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+    assert "cache-control" not in client.get("/api/info").headers
