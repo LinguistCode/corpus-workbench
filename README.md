@@ -1,6 +1,6 @@
 # Lexidion Lab
 
-A small self-hosted corpus analysis tool for your own annotated corpora: CQL concordances (KWIC), frequency distributions with goodness-of-fit tests and dispersion, collocations, keywords against subcorpora, another corpus or an external frequency list, saved subcorpora and CSV export. It runs in Docker on an ARM NAS (UGREEN DH4300 Plus) as well as on x86.
+A small self-hosted corpus analysis tool for your own annotated corpora: CQL concordances (KWIC), frequency distributions with goodness-of-fit tests and dispersion, collocations, keywords against subcorpora, another corpus or an external frequency list, saved subcorpora and CSV export. It runs in Docker on an ARM NAS (UGREEN DH4300 Plus) as well as on x86. For now, it doesn't have a MacOS port - coming soon ! But you can always run it in Docker. 
 
 The corpus is annotated **once**, on your laptop, with spaCy (tokens, lemmas, Penn Treebank tags, Universal POS, sentences). The NAS only serves the prebuilt index, so it never runs spaCy.
 
@@ -34,7 +34,10 @@ corpusapp/
     └── reference/           # external frequency lists for keywords (shared)
 ```
 
-## Quick start on your PC (no NAS needed)
+
+## Local CLI install.
+
+If you don't want the installer, you can also install Lexidion using Powershell on Windows. 
 
 You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 and everything else into a `.venv` folder inside `corpusapp`; nothing is installed system-wide.
 
