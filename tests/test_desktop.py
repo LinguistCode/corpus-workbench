@@ -148,3 +148,89 @@ def test_changed_data_folder_then_restart(tmp_path):
         finally:
             if p.poll() is None:
                 p.kill()
+
+
+# ------------------------------------------------------------------- renamed app (1.3.2)
+def legacy_folder(base: Path) -> Path:
+    """The per-user folder of version <= 1.3.1, with a corpus, TreeTagger and a log."""
+    old = base / "CorpusWorkbench"
+    write_index(old / "data" / "corpora" / "rand", random_docs(), "Random corpus")
+    (old / "tools" / "TreeTagger" / "bin").mkdir(parents=True)
+    (old / "logs").mkdir()
+    (old / "logs" / "app.log").write_text("old log\n", encoding="utf-8")
+    (old / "settings.json").write_text(json.dumps({
+        "data_dir": str(old / "data"), "treetagger": str(old / "tools" / "TreeTagger"),
+        "unitok": "", "port": 38765, "demo_copied": True}), encoding="utf-8")
+    return old
+
+
+def test_legacy_folder_moved_once(tmp_path):
+    from app import desktop
+    old = legacy_folder(tmp_path)
+    other = tmp_path / "elsewhere"
+    s = json.loads((old / "settings.json").read_text("utf-8"))
+    s["unitok"] = str(other / "unitok.py")           # a path outside the folder is left as it is
+    (old / "settings.json").write_text(json.dumps(s), encoding="utf-8")
+    new = desktop.migrate_config(tmp_path)
+    assert new == tmp_path / "Lexidion" and not old.exists()
+    assert (new / "data" / "corpora" / "rand" / "index" / "meta.json").exists()
+    assert (new / "logs" / "app.log").read_text("utf-8") == "old log\n"
+    s = json.loads((new / "settings.json").read_text("utf-8"))
+    assert s == {"data_dir": str(new / "data"), "treetagger": str(new / "tools" / "TreeTagger"),
+                 "unitok": str(other / "unitok.py"), "port": 38765, "demo_copied": True}
+    assert desktop.migrate_config(tmp_path) is None               # nothing left to move
+
+
+def test_legacy_folder_not_moved_over_a_new_one(tmp_path):
+    from app import desktop
+    old = legacy_folder(tmp_path)
+    (tmp_path / "Lexidion").mkdir()
+    assert desktop.migrate_config(tmp_path) is None
+    assert (old / "settings.json").exists() and list((tmp_path / "Lexidion").iterdir()) == []
+
+
+def test_legacy_folder_kept_when_it_cannot_move(tmp_path, monkeypatch):
+    """A file in use (Windows) makes the move fail: the app keeps using the old folder."""
+    from app import desktop
+    old = legacy_folder(tmp_path)
+    monkeypatch.setattr(desktop, "config_base", lambda: tmp_path)
+
+    def in_use(*a):
+        raise PermissionError("in use")
+    monkeypatch.setattr(desktop.os, "rename", in_use)
+    assert desktop.migrate_config() is None
+    assert desktop.config_dir() == old
+    monkeypatch.undo()
+    monkeypatch.setattr(desktop, "config_base", lambda: tmp_path)
+    assert desktop.migrate_config() == tmp_path / "Lexidion" == desktop.config_dir()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="per-user folder from XDG_DATA_HOME (Linux)")
+def test_first_start_after_the_rename(tmp_path):
+    """The launcher itself, without --config: the old folder is moved before anything is written,
+    the corpus is still there and the data folder setting follows it."""
+    old = legacy_folder(tmp_path)
+    new = tmp_path / "Lexidion"
+    port = free_port()
+    env = {**os.environ, "XDG_DATA_HOME": str(tmp_path)}
+    p = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "app.desktop", "--server-only", "--port", str(port)],
+                         cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    try:
+        t, st = time.time(), None
+        while time.time() - t < 60 and st is None:
+            try:
+                st = get(f"http://127.0.0.1:{port}/api/manage")
+            except OSError:
+                if p.poll() is not None:
+                    raise AssertionError(p.stdout.read()) from None
+                time.sleep(0.2)
+        assert st and Path(st["config_dir"]) == new and Path(st["data_dir"]) == (new / "data").resolve()
+        assert [c["id"] for c in get(f"http://127.0.0.1:{port}/api/corpora")["corpora"]] == ["rand"]
+        assert not old.exists()
+        get(f"http://127.0.0.1:{port}/api/manage/quit", {"X-Corpus-App": "1"}, b"")
+        assert p.wait(30) == 0
+    finally:
+        if p.poll() is None:
+            p.kill()
+    log = (new / "logs" / "app.log").read_text("utf-8")
+    assert log.startswith("old log\n") and "per-user folder moved from" in log

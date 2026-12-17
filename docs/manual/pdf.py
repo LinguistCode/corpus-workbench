@@ -1,7 +1,7 @@
 """Print the user manual to a standalone PDF.
 
     python docs/manual/build.py        # first: the HTML page
-    python docs/manual/pdf.py          # then: app/static/manual/corpus-workbench-manual.pdf
+    python docs/manual/pdf.py          # then: app/static/manual/lexidion-manual.pdf
 
 The PDF is the built page (app/static/manual/index.html) printed by headless Chromium with its print
 style sheet (cover, contents, one chapter per page), with clickable links, PDF bookmarks and page
@@ -19,10 +19,10 @@ from urllib.request import url2pathname
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 PAGE = ROOT / "app" / "static" / "manual" / "index.html"
-PDF = ROOT / "app" / "static" / "manual" / "corpus-workbench-manual.pdf"
+PDF = ROOT / "app" / "static" / "manual" / "lexidion-manual.pdf"
 
 FOOTER = """<div style="width:100%; font: 8pt Manrope, sans-serif; color:#5f6864; padding: 0 18mm;
-display:flex; justify-content:space-between"><span>Corpus Workbench · User manual</span>
+display:flex; justify-content:space-between"><span>Lexidion Lab · User manual</span>
 <span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>"""
 
 

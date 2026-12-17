@@ -61,7 +61,7 @@ def parse_args(argv=None):
     e = p.add_mutually_exclusive_group()
     e.add_argument("--unescape", dest="unescape", action="store_const", const=True, default=None,
                    help="decode XML entities (&amp; &lt; ...) in words, tags and lemmas (default: when the "
-                        "file has entities and no bare & < >, as in Corpus Workbench's export)")
+                        "file has entities and no bare & < >, as in Lexidion Lab's export)")
     e.add_argument("--no-unescape", dest="unescape", action="store_const", const=False,
                    help="keep XML entities as they are")
     p.add_argument("--semantic-tags", action="store_true",

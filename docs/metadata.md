@@ -1,6 +1,6 @@
 # Document metadata, time axes and nested documents
 
-The workbench makes no assumption about what the documents are (speeches, chapters, letters,
+Lexidion Lab makes no assumption about what the documents are (speeches, chapters, letters,
 articles) or which attributes describe them. This page says how attributes are read and typed,
 how time periods are formed, and how text-level statistics take into account documents that are
 nested in larger units (chapters in works, works in authors).
@@ -72,7 +72,7 @@ situation: they are correlated, and a test that counts them as independent under
 variance of group means and rejects the null hypothesis far too often. This is pseudo-replication
 in the sense of Hurlbert (1984); in corpus linguistics see Gries (2015).
 
-### What the workbench does
+### What Lexidion Lab does
 
 The schema's `levels` list attributes that contain documents, outermost first: `["author", "work"]`.
 For each analysis, the **unit of observation** is, by default (*Units: automatic*), the

@@ -11,7 +11,7 @@ missing or broken. The app works the same in the browser. Closing the tab does n
 Microsoft restores the window.
 
 **The app does not start, or closes at once.** Look at the log file
-`%LOCALAPPDATA%\CorpusWorkbench\logs\app.log` (it records the error), and send it with a description
+`%LOCALAPPDATA%\Lexidion\logs\app.log` (it records the error), and send it with a description
 of the problem if you report it.
 
 **The update does not download or does not install.** **Could not reach GitHub** means that
@@ -19,7 +19,7 @@ this computer cannot reach `api.github.com` (no connection, or a proxy or firewa
 it): download the installer from the
 [Releases page](https://github.com/LinguistCode/corpus-workbench/releases) and run it instead.
 If the application does not reopen after **Install and restart**, open it from the Start menu;
-the installer's log is `%LOCALAPPDATA%\CorpusWorkbench\logs\update-install.log`.
+the installer's log is `%LOCALAPPDATA%\Lexidion\logs\update-install.log`.
 
 **I changed the data folder and my corpora are gone.** The application lists a corpus only when it
 is in `<data folder>\corpora\<name>\index`. Corpora found elsewhere in the data folder (for example

@@ -364,7 +364,7 @@ function mgInspect(kind, input, out) {
           r.coding_projects ? `${r.coding_projects} coding project${r.coding_projects > 1 ? "s" : ""}` : ""].filter(Boolean);
         o.textContent = `“${r.name}”: ${fmtInt(r.n_docs)} documents, ${fmtInt(r.n_tokens)} tokens; attributes ${(r.attrs || []).join(", ")}` +
           (r.language ? ` (${LANGS[r.language] || r.language})` : "") + (extra.length ? `; with its ${extra.join(", ")}` : "") +
-          `. Written by Corpus Workbench ${r.app_version || "?"}${r.created ? ` on ${r.created.slice(0, 10)}` : ""}; ${fmtBytes(r.bytes)} once unpacked.`;
+          `. Written by Lexidion Lab ${r.app_version || "?"}${r.created ? ` on ${r.created.slice(0, 10)}` : ""}; ${fmtBytes(r.bytes)} once unpacked.`;
         if (!$("#mg-name").value) $("#mg-name").value = r.name || "";
       } else {
         o.textContent = r.has_file ? `${fmtInt(r.rows)} rows; columns: ${r.columns.join(", ")}`
@@ -447,7 +447,7 @@ function mgFillSettings() {
   const msg = (id, r) => { const o = $(id); o.textContent = r.message; o.classList.toggle("bad", !r.ok && r.message !== "Not set"); o.classList.toggle("good", r.ok); };
   msg("#mg-tt-msg", st.treetagger);
   msg("#mg-ut-msg", st.unitok);
-  $("#mg-version").textContent = `Corpus Workbench ${st.version} · data folder: ${st.data_dir}`;
+  $("#mg-version").textContent = `Lexidion Lab ${st.version} · data folder: ${st.data_dir}`;
   $("#mg-nproc-auto").textContent = `0 = automatic (${st.auto_processes} on this computer)`;
   const pending = st.desktop && s.data_dir && s.data_dir !== st.data_dir;
   $("#mg-data-msg").textContent = (pending ? `In use until the app restarts: ${st.data_dir}. ` : "Changing it takes effect the next time the app starts. ")
@@ -519,7 +519,7 @@ function mgInit() {
   $("#mg-open").addEventListener("click", async () => { try { await api("/api/manage/open", {}); } catch (e) { showError(e.message); } });
   $("#mg-quit").addEventListener("click", async () => {
     try { await api("/api/manage/quit", {}); } catch (e) { showError(e.message); return; }
-    document.body.replaceChildren(el("div", { class: "card pad mg-bye" }, el("h2", {}, "Corpus Workbench has stopped"), el("p", {}, "You can close this tab.")));
+    document.body.replaceChildren(el("div", { class: "card pad mg-bye" }, el("h2", {}, "Lexidion Lab has stopped"), el("p", {}, "You can close this tab.")));
   });
   $("#mg-cmp-go").addEventListener("click", mgCompare);
   $("#mg-reann").addEventListener("submit", e => { e.preventDefault(); mgReannSubmit(); });

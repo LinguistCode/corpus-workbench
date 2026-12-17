@@ -18,7 +18,7 @@ Download (fetch)
   - Depth 1: the links (<a href>, menus included) of the listed pages to other pages of the same host (scheme and
     port included), in the order they appear, without #fragments, up to max_pages pages in all.
   - Links are followed only where the site's robots.txt allows it for this program (user agent
-    CorpusWorkbench); the listed pages themselves are fetched like a browser would.
+    Lexidion); the listed pages themselves are fetched like a browser would.
   - At least `delay` seconds between two requests to the same host; redirects are followed and a
     page reached twice (same final address, or same text) is kept once.
 """
@@ -36,8 +36,8 @@ import urllib.robotparser
 from html.parser import HTMLParser
 from pathlib import Path
 
-USER_AGENT = "CorpusWorkbench/1.1 (corpus builder; +https://github.com/LinguistCode/corpus-workbench)"
-ROBOTS_AGENT = "CorpusWorkbench"
+USER_AGENT = "Lexidion/1.3 (corpus builder; +https://github.com/LinguistCode/corpus-workbench)"
+ROBOTS_AGENT = "Lexidion"
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 MAX_BYTES = 20_000_000
 

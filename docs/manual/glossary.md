@@ -23,7 +23,7 @@ The list of the hits of a query, each shown in its context (keyword in context, 
 
 ## CQL
 
-Corpus Query Language: the query language of CQP and Sketch Engine, used by the workbench for every
+Corpus Query Language: the query language of CQP and Sketch Engine, used by Lexidion Lab for every
 search. See [The Corpus Query Language](cql.md).
 
 ## Correspondence analysis

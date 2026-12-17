@@ -86,7 +86,7 @@ def write_zip(corpus, out, *, sid=None, attr="lemma", unit="words", group_attr=N
         "values_in_wide_table": values, "relative_base": base, "layout": layout, "format": fmt,
         "n_items": len(items), "n_items_passing_filters": int(n_pass), "n_parts": P,
         "total_in_matrix": int(M.sum()), "tokens_in_parts": int(sizes.sum()),
-        "overlapping_parts": bool(ct["overlap"]), "workbench_version": __version__,
+        "overlapping_parts": bool(ct["overlap"]), "app_version": __version__,
     }
 
     def text(zf, name):
@@ -152,7 +152,7 @@ def readme(p: dict, ext: str) -> str:
     sep = "\\t" if ext == "tsv" else ","
     wide = ("items in rows (first column: item), parts in columns" if p["layout"] == "items_parts"
             else "parts in rows (first column: part), items in columns")
-    return f"""Lexical matrix exported by Corpus Workbench {p['workbench_version']}
+    return f"""Lexical matrix exported by Lexidion Lab {p["app_version"]}
 Corpus: {p['corpus']} | subcorpus: {p['subcorpus']}
 Rows: {p['rows']} | columns (parts): {p['columns']} | counted: {p['counted_description']}
 Items: {p['n_items']} of the {p['n_items_passing_filters']} that have frequency >= {p['min_freq']} in at least {p['min_range']} part(s){f" and match the regular expression {p['item_regex']}" if p['item_regex'] else ""}{f", the {p['max_rows']} most frequent" if p['max_rows'] else ""} (ties in alphabetical order).

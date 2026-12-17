@@ -415,7 +415,7 @@ class SplitReq(BaseModel):
 def corpora():
     return {"corpora": registry.listing(), "default": registry.default_id() if registry.available() else None,
             # the PDF of the manual is made when the Windows app is built (docs/manual/pdf.py), not tracked
-            "manual_pdf": (STATIC / "manual" / "corpus-workbench-manual.pdf").is_file()}
+            "manual_pdf": (STATIC / "manual" / "lexidion-manual.pdf").is_file()}
 
 
 @app.get("/api/info")
@@ -529,7 +529,7 @@ def corpus_params(c: Corpus, sid: str | None) -> list[tuple[str, object]]:
 def export_stamp() -> list[tuple[str, object]]:
     # datetime's %z, not time.strftime's (a time zone name on Windows)
     return [("Exported", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S UTC%z")),
-            ("Software", f"Corpus Workbench {__version__}")]
+            ("Software", f"Lexidion Lab {__version__}")]
 
 
 def xlsx_response(data: bytes, name: str) -> Response:

@@ -3,7 +3,7 @@
 End-to-end test, on Windows, of updating the installed app from the app (app/updater.py).
 Uses only the standard library.
 
-    python update_test.py --app "%LOCALAPPDATA%\\Programs\\Corpus Workbench" --installer build\\windows\\CorpusWorkbench-Setup-<v>.exe
+    python update_test.py --app "%LOCALAPPDATA%\\Programs\\Lexidion Lab" --installer build\\windows\\Lexidion-Setup-<v>.exe
 
 A fake GitHub on this computer publishes a release v99.0.0 whose installer is the one just built
 (with its SHA-256 digest, as GitHub gives it). The installed app is started as the Start-menu
@@ -54,11 +54,11 @@ def free_port():
 
 def fake_github(installer: Path):
     data = installer.read_bytes()
-    name = f"CorpusWorkbench-Setup-{VERSION}.exe"
+    name = f"Lexidion-Setup-{VERSION}.exe"
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     release = json.dumps({
-        "tag_name": f"v{VERSION}", "name": f"Corpus Workbench {VERSION}", "draft": False, "prerelease": False,
+        "tag_name": f"v{VERSION}", "name": f"Lexidion Lab {VERSION}", "draft": False, "prerelease": False,
         "html_url": f"{base}/release", "published_at": "2026-12-20T10:00:00Z", "body": "Test release.",
         "assets": [{"name": name, "size": len(data), "state": "uploaded",
                     "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
@@ -112,7 +112,7 @@ def main():
     env = {**os.environ, "CORPUS_UPDATE_API": api}
     # pythonw.exe, as the Start-menu shortcut: no console (a console app would get the Ctrl+C that
     # Restart Manager sends to close console programs, and so would this script, sharing its console)
-    proc = subprocess.Popen([str(app / "python" / "pythonw.exe"), "-E", "-s", "-X", "utf8", str(app / "CorpusWorkbench.pyw"),
+    proc = subprocess.Popen([str(app / "python" / "pythonw.exe"), "-E", "-s", "-X", "utf8", str(app / "Lexidion.pyw"),
                              "--server-only", "--config", str(cfg), "--port", str(port)], cwd=app, env=env)
     base = f"http://127.0.0.1:{port}"
     try:
@@ -145,7 +145,7 @@ def main():
         print("\n".join(text.splitlines()[-15:]))
         assert "Installation process succeeded." in text, "installer failed"
         assert not stale.exists(), "program files not replaced"
-        assert (app / "CorpusWorkbench.pyw").exists() and (app / "python" / "pythonw.exe").exists()
+        assert (app / "Lexidion.pyw").exists() and (app / "python" / "pythonw.exe").exists()
         assert marker.read_text(encoding="utf-8") == "user data", "user data lost"
         assert json.loads((cfg / "settings.json").read_text(encoding="utf-8"))["n_process"] == 3, "settings lost"
 

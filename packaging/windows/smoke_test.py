@@ -115,7 +115,7 @@ def multipart(files):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--app", type=Path, required=True, help="installed app folder (holds CorpusWorkbench.pyw)")
+    p.add_argument("--app", type=Path, required=True, help="installed app folder (holds Lexidion.pyw)")
     p.add_argument("--unitok", type=Path, help="a unitok folder to zip and install (tests/fake_tools/unitok)")
     a = p.parse_args()
     py = a.app / "python" / "python.exe"
@@ -125,7 +125,7 @@ def main():
     cfg = tmp / "config"
     port = free_port()
     print(f"Starting {a.app} on port {port} with {py}", flush=True)
-    proc = subprocess.Popen([str(py), "-E", "-s", "-X", "utf8", str(a.app / "CorpusWorkbench.pyw"), "--server-only",
+    proc = subprocess.Popen([str(py), "-E", "-s", "-X", "utf8", str(a.app / "Lexidion.pyw"), "--server-only",
                              "--config", str(cfg), "--port", str(port)], cwd=a.app)
     app = App(port)
     try:

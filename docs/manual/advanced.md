@@ -1,6 +1,6 @@
 # Appendix: command line and server
 
-This appendix is for users who run the workbench from its source code (Linux, macOS, or Windows
+This appendix is for users who run Lexidion Lab from its source code (Linux, macOS, or Windows
 without the installer), build corpora from the command line, or serve it from a NAS for a team. The
 Windows app needs none of this.
 
@@ -125,7 +125,7 @@ language is the corpus's (`--language en|fr` to override). See
 python -m app.invindex data/corpora/<id>
 ```
 
-## Serving the workbench on a NAS or server (Docker)
+## Serving Lexidion Lab on a NAS or server (Docker)
 
 The repository contains a `docker-compose.yml` that runs the server in the stock
 `python:3.12-slim` image (available for ARM64 and x86-64), and a `Dockerfile` with

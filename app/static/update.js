@@ -28,13 +28,13 @@ function upRender() {
   $("#update-pill").hidden = true;
   if (MG.status && MG.status.settings) $("#up-auto").checked = MG.status.settings.check_updates !== false;
   if (!st || st.skipped && !st.release && !st.error) {
-    msg.textContent = `This is Corpus Workbench ${(st && st.current) || (MG.status && MG.status.version) || ""}.`;
+    msg.textContent = `This is Lexidion Lab ${(st && st.current) || (MG.status && MG.status.version) || ""}.`;
     return;
   }
   if (st.error && !st.release) { msg.textContent = `Could not check for updates: ${st.error}`; msg.classList.add("bad"); return; }
   const r = st.release;
   if (!r.newer) {
-    msg.textContent = `Corpus Workbench ${st.current} is the latest version.`;
+    msg.textContent = `Lexidion Lab ${st.current} is the latest version.`;
     msg.classList.add("good");
     if (st.error) { msg.textContent += ` (Last check failed: ${st.error})`; }
     return;
@@ -103,7 +103,7 @@ function upInit() {
     const r = await upAction("/api/update/install");
     if (!r) return;
     document.body.replaceChildren(el("div", { class: "card pad mg-bye" },
-      el("h2", {}, `Installing Corpus Workbench ${v}…`),
+      el("h2", {}, `Installing Lexidion Lab ${v}…`),
       el("p", {}, "The app closes now and opens again by itself once the new version is installed (about a minute).")));
   });
   $("#up-auto").addEventListener("change", async e => {

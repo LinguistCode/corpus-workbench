@@ -288,7 +288,7 @@ PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Corpus Workbench: user manual</title>
+<title>Lexidion Lab: user manual</title>
 <link rel="stylesheet" href="../fonts/fonts.css">
 <link rel="stylesheet" href="manual.css">
 </head>
@@ -306,7 +306,7 @@ PAGE = """<!DOCTYPE html>
 </nav>
 <main class="content" id="content">
 <section class="cover print-only">
-<p class="cover-kicker">Corpus Workbench {version}</p>
+<p class="cover-kicker">Lexidion Lab {version}</p>
 <h1 class="cover-title">User manual</h1>
 <p class="cover-sub">Corpus queries, frequencies, collocations, keywords and text-level statistics for linguists</p>
 <p class="cover-author">Conceived and supervised by Aurélien Amet</p>
@@ -316,7 +316,7 @@ PAGE = """<!DOCTYPE html>
 {print_toc}
 </nav>
 {body}
-<p class="generated">Built from <code>docs/manual/</code> of Corpus Workbench {version}.</p>
+<p class="generated">Built from <code>docs/manual/</code> of Lexidion Lab {version}.</p>
 </main>
 <script id="search-index" type="application/json">{index}</script>
 <script src="manual.js"></script>

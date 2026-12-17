@@ -151,7 +151,7 @@ $$d_i^2 = \sum_j \frac{(p_{ij}/r_i - c_j)^2}{c_j}, \qquad \text{ctr}_{ik} = \fra
 and the same for the columns. A supplementary row of counts $h$ on the active columns is placed by
 the transition formula $f = (h / \textstyle\sum_j h_j)\,B$
 ([Greenacre 2017](references.md#greenacre2017): chs. 12, 14), and a supplementary column
-likewise, with the rows' standard coordinates $A$ in place of $B$. The signs of the axes are arbitrary; the workbench orients each axis so that the column that
+likewise, with the rows' standard coordinates $A$ in place of $B$. The signs of the axes are arbitrary; Lexidion Lab orients each axis so that the column that
 contributes most to it is on the positive side.
 
 **Validation.** The test suite compares every figure with FactoMineR 2.9

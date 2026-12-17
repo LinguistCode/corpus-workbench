@@ -1,29 +1,29 @@
 # The Windows app
 
-A desktop version of the workbench for Windows 10 (version 1809 or later) and Windows 11, 64-bit.
+Lexidion Lab as a desktop app for Windows 10 (version 1809 or later) and Windows 11, 64-bit.
 Installing it, creating corpora and analysing them need no command line, no Python installation
 and no internet connection (except to download the installer and, optionally, TreeTagger).
 
 ## 1. Install
 
-1. Download `CorpusWorkbench-Setup-<version>.exe`: from the repository's
+1. Download `Lexidion-Setup-<version>.exe`: from the repository's
    [Releases](https://github.com/LinguistCode/corpus-workbench/releases) page, or, for a
    development build, from the *windows* workflow run on the *Actions* tab (artifact
-   `CorpusWorkbench-Setup`, a zip that contains the installer; GitHub sign-in needed).
+   `Lexidion-Setup`, a zip that contains the installer; GitHub sign-in needed).
 2. Run it. The installer is not code-signed, so Windows SmartScreen may show *Windows protected
    your PC*: click **More info**, then **Run anyway**. Your browser may also ask you to confirm
    that you want to keep the download.
 3. No administrator rights are needed. The app is installed for the current user in
-   `%LOCALAPPDATA%\Programs\Corpus Workbench` (about 370 MB; the installer is about 90 MB), with a Start-menu entry and, if
+   `%LOCALAPPDATA%\Programs\Lexidion Lab` (about 370 MB; the installer is about 90 MB), with a Start-menu entry and, if
    you tick it, a desktop shortcut.
 
 To update, run the installer of the new version: it replaces the program files and keeps your
-data. To uninstall: *Settings › Apps › Installed apps › Corpus Workbench › Uninstall*. Your data
+data. To uninstall: *Settings › Apps › Installed apps › Lexidion Lab › Uninstall*. Your data
 folder is not deleted (see §3).
 
 ## 2. First start
 
-*Corpus Workbench* in the Start menu opens the app in its own window. The first start copies a
+*Lexidion Lab* in the Start menu opens the app in its own window. The first start copies a
 **demo corpus** into your data folder: 83 speeches of George W. Bush and Barack Obama, 5 per
 president and year (Bush 2001–2008, Obama 2009–2016) plus Obama's 3 speeches of January 2017,
 drawn at random with a fixed seed from a corpus of 3,326 speeches. It has 222,252 tokens,
@@ -41,12 +41,12 @@ browser.
 ## 3. Your data
 
 Corpora, subcorpora, saved lexicons, coding projects and reference lists are kept in
-`%LOCALAPPDATA%\CorpusWorkbench\data` (**Open data folder** on the Corpora page). This folder is
+`%LOCALAPPDATA%\Lexidion\data` (**Open data folder** on the Corpora page). This folder is
 outside OneDrive on purpose: an index takes 25 bytes per token, 45 with the inverted index
 (about 0.45 GB for 10 million tokens), which is not worth syncing. To keep it elsewhere (another disk,
 a shared folder), set **Data folder** in Settings and restart the app; move the `corpora` folder
 there first if you want to keep your corpora. Settings and the log file
-(`%LOCALAPPDATA%\CorpusWorkbench\logs\app.log`) stay in `%LOCALAPPDATA%\CorpusWorkbench`.
+(`%LOCALAPPDATA%\Lexidion\logs\app.log`) stay in `%LOCALAPPDATA%\Lexidion`.
 
 A corpus folder (`data\corpora\<id>`) is the same as on a NAS or a Linux machine: you can copy it
 between the Windows app and a server deployment.
@@ -117,7 +117,7 @@ unitok is distributed by its authors only. To use them:
      files `english.par.gz` and/or `french.par.gz`;
    - from [corpus.tools](https://corpus.tools/wiki/Downloads): `unitok-4.0.tar.gz`.
 2. On the Corpora page, Settings, click **Add downloaded files…** and select all of them (several
-   files at once). The app unpacks TreeTagger into `%LOCALAPPDATA%\CorpusWorkbench\tools\TreeTagger`,
+   files at once). The app unpacks TreeTagger into `%LOCALAPPDATA%\Lexidion\tools\TreeTagger`,
    decompresses the parameter files into its `lib` folder, unpacks unitok into `…\tools\unitok`,
    and fills in both folders. The status lines say which languages are ready.
 
@@ -126,7 +126,7 @@ folders instead and click **Save settings**.
 
 ## 6. Troubleshooting
 
-- **The app does not open.** Look at `%LOCALAPPDATA%\CorpusWorkbench\logs\app.log`. A message box
+- **The app does not open.** Look at `%LOCALAPPDATA%\Lexidion\logs\app.log`. A message box
   points to it when the app stops on an error.
 - **An antivirus quarantines a file.** The app is an official Python 3.14 (signed by the Python
   Software Foundation) running `.pyw` scripts; the installer itself is not signed. Restore the

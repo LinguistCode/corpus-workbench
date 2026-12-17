@@ -56,7 +56,7 @@ def members(data: bytes) -> dict[str, bytes]:
 
 
 def make_zip(path: Path, files: dict[str, bytes], manifest: dict | None = None, extra: list | None = None,
-             **mf) -> Path:
+             manifest_name: str = archive.MANIFEST, **mf) -> Path:
     """An archive holding `files`, with a manifest listing them (or `manifest`); `extra` adds
     (ZipInfo, bytes) members that the manifest does not list."""
     if manifest is None:
@@ -68,7 +68,7 @@ def make_zip(path: Path, files: dict[str, bytes], manifest: dict | None = None, 
             z.writestr(n, b)
         for info, b in extra or []:
             z.writestr(info, b)
-        z.writestr(archive.MANIFEST, json.dumps(manifest))
+        z.writestr(manifest_name, json.dumps(manifest))
     return path
 
 
@@ -129,6 +129,15 @@ def test_round_trip(tmp_path):
     assert [s["name"] for s in b.subcorpora] == ["A"]
     with pytest.raises(ArchiveError, match="not empty"):
         archive.import_archive(z, out / "index", out)
+
+
+def test_archive_written_before_the_rename(tmp_path):
+    """Archives written by version 1.3.1 or earlier hold corpus-workbench.json: still imported."""
+    z = make_zip(tmp_path / "old.zip", valid_files(tmp_path), manifest_name=archive.LEGACY_MANIFEST)
+    assert archive.MANIFEST not in zipfile.ZipFile(z).namelist()
+    out = tmp_path / "out"
+    meta = archive.import_archive(z, out / "index", out)
+    assert meta["n_docs"] == 13 and (out / "index" / "meta.json").exists()
 
 
 def test_cli_round_trip(tmp_path):
@@ -211,9 +220,9 @@ def test_duplicates(tmp_path):
 def test_newer_format_refused(tmp_path, key):
     files = valid_files(tmp_path)
     z = make_zip(tmp_path / "n.zip", files, **{key: 2, "app_version": "9.0.0"})
-    with pytest.raises(ArchiveError, match=r"written by Corpus Workbench 9\.0\.0 .* Update Corpus Workbench"):
+    with pytest.raises(ArchiveError, match=r"written by Lexidion Lab 9\.0\.0 .* Update Lexidion Lab"):
         archive.inspect_archive(z)
-    refused(tmp_path, z, "Update Corpus Workbench")
+    refused(tmp_path, z, "Update Lexidion Lab")
     refused(tmp_path, make_zip(tmp_path / "m.zip", files, **{key: "1"}), "not a positive integer")
 
 
@@ -244,7 +253,7 @@ def test_disk_space_and_not_a_zip(tmp_path, monkeypatch):
     refused(tmp_path, junk, "not a zip file")
     with zipfile.ZipFile(tmp_path / "plain.zip", "w") as zf:
         zf.writestr("index/meta.json", "{}")
-    refused(tmp_path, tmp_path / "plain.zip", "Not a Corpus Workbench archive")
+    refused(tmp_path, tmp_path / "plain.zip", "Not a Lexidion Lab archive")
 
 
 def test_inconsistent_index_refused(tmp_path):

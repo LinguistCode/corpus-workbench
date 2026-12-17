@@ -67,14 +67,14 @@ class FakeGitHub:
 
     def publish(self, tag="v9.1.0", data=INSTALLER, digest=None, size=None, name=None, **extra):
         version = tag.lstrip("v")
-        name = name or f"CorpusWorkbench-Setup-{version}.exe"
+        name = name or f"Lexidion-Setup-{version}.exe"
         self.files[name] = data
         self.release = {
-            "tag_name": tag, "name": f"Corpus Workbench {version}", "draft": False, "prerelease": False,
+            "tag_name": tag, "name": f"Lexidion Lab {version}", "draft": False, "prerelease": False,
             "html_url": f"https://github.com/x/releases/tag/{tag}", "published_at": "2026-12-20T10:00:00Z",
             "body": "Changes:\r\n\r\n- a\r\n- b",
             "assets": [
-                {"name": f"Corpus-Workbench-{version}-manual.pdf", "size": 3, "state": "uploaded",
+                {"name": f"Lexidion-Lab-{version}-manual.pdf", "size": 3, "state": "uploaded",
                  "digest": "sha256:" + hashlib.sha256(b"pdf").hexdigest(), "browser_download_url": self.url + "/dl/m.pdf"},
                 {"name": name, "size": len(data) if size is None else size, "state": "uploaded",
                  "digest": ("sha256:" + hashlib.sha256(data).hexdigest()) if digest is None else digest,
@@ -117,7 +117,7 @@ def test_check_newer_release(gh):
     assert r["newer"] and r["latest"] == "9.1.0" and r["current"] == "1.1.0"
     assert r["notes"] == "Changes:\n\n- a\n- b"                 # GitHub's CRLF normalised
     a = r["asset"]
-    assert a["name"] == "CorpusWorkbench-Setup-9.1.0.exe" and a["size"] == len(INSTALLER)
+    assert a["name"] == "Lexidion-Setup-9.1.0.exe" and a["size"] == len(INSTALLER)
     assert a["sha256"] == hashlib.sha256(INSTALLER).hexdigest()
     assert r["published"] == "2026-12-20T10:00:00Z"
 
@@ -137,7 +137,7 @@ def test_installer_not_attached_yet(gh):
 
 
 def test_installer_of_another_version_is_ignored(gh):
-    gh.publish("v9.1.0", name="CorpusWorkbench-Setup-9.0.0.exe")
+    gh.publish("v9.1.0", name="Lexidion-Setup-9.0.0.exe")
     assert up.check("1.1.0")["asset"] is None
 
 
@@ -201,7 +201,7 @@ def test_download_verifies_and_keeps_the_installer(gh, tmp_path):
     u.download()
     d = wait_download(u)
     assert d["state"] == "ready" and d["done"] == d["total"] == len(INSTALLER) and d["version"] == "9.1.0"
-    p = tmp_path / "updates" / "CorpusWorkbench-Setup-9.1.0.exe"
+    p = tmp_path / "updates" / "Lexidion-Setup-9.1.0.exe"
     assert p.read_bytes() == INSTALLER and u.path == p
     assert not list((tmp_path / "updates").glob("*.part"))
     n = len(gh.hits)
@@ -262,8 +262,27 @@ def test_download_only_from_the_project_releases(gh, tmp_path, monkeypatch):
     monkeypatch.delenv("CORPUS_UPDATE_API")
     with pytest.raises(up.UpdateError, match="Unexpected download address"):
         u.download()
-    u.info["asset"]["url"] = up.DOWNLOAD_PREFIX + "v9.1.0/CorpusWorkbench-Setup-9.1.0.exe"
-    assert u._target()["name"] == "CorpusWorkbench-Setup-9.1.0.exe"
+    for repo in ("LinguistCode/lexidion", "LinguistCode/corpus-workbench"):    # renamed, and before
+        u.info["asset"]["url"] = f"https://github.com/{repo}/releases/download/v9.1.0/Lexidion-Setup-9.1.0.exe"
+        assert u._target()["name"] == "Lexidion-Setup-9.1.0.exe"
+    u.info["asset"]["url"] = "https://github.com/someone/lexidion/releases/download/v9.1.0/Lexidion-Setup-9.1.0.exe"
+    with pytest.raises(up.UpdateError, match="Unexpected download address"):
+        u._target()
+
+
+def test_repository_asked_under_its_new_then_its_old_name(gh, monkeypatch):
+    """Until the repository is renamed, LinguistCode/lexidion does not exist (404): the release is
+    read from LinguistCode/corpus-workbench."""
+    monkeypatch.delenv("CORPUS_UPDATE_API")
+    assert [u.split("/repos/")[1] for u in up.api_urls()] == [
+        "LinguistCode/lexidion/releases/latest", "LinguistCode/corpus-workbench/releases/latest"]
+    gh.publish("v9.1.0")
+    monkeypatch.setattr(up, "api_urls", lambda: [gh.url + "/missing", gh.url + "/latest"])
+    assert up.check("1.1.0")["latest"] == "9.1.0"
+    assert gh.hits == ["/missing", "/latest"]
+    monkeypatch.setattr(up, "api_urls", lambda: [gh.url + "/missing", gh.url + "/missing2"])
+    with pytest.raises(up.UpdateError, match="No release has been published yet"):
+        up.check("1.1.0")
 
 
 def test_download_can_be_cancelled(gh, tmp_path):
@@ -309,7 +328,7 @@ def test_install_starts_the_installer_silently_and_detached(gh, tmp_path):
     log = tmp_path / "logs" / "update-install.log"
     u.install(log, popen=lambda cmd, **kw: calls.append((cmd, kw)))
     (cmd, kw), = calls
-    assert cmd == [str(tmp_path / "updates" / "CorpusWorkbench-Setup-9.1.0.exe"), "/SILENT", "/SUPPRESSMSGBOXES",
+    assert cmd == [str(tmp_path / "updates" / "Lexidion-Setup-9.1.0.exe"), "/SILENT", "/SUPPRESSMSGBOXES",
                    "/NORESTART", "/CURRENTUSER", "/CLOSEAPPLICATIONS", "/RELAUNCH=1", f"/LOG={log}"]
     assert kw["close_fds"] and kw["stdin"] == kw["stdout"] == kw["stderr"] == up.subprocess.DEVNULL
     assert log.parent.is_dir() and u.dl["state"] == "installing"
@@ -347,7 +366,7 @@ def test_install_refuses_a_file_changed_after_download(gh, tmp_path):
     u.path.write_bytes(b"MZ something else")
     with pytest.raises(up.UpdateError, match="has changed"):
         u.install(tmp_path / "log.txt", popen=lambda *a, **k: pytest.fail("must not run"))
-    assert not (tmp_path / "updates" / "CorpusWorkbench-Setup-9.1.0.exe").exists()
+    assert not (tmp_path / "updates" / "Lexidion-Setup-9.1.0.exe").exists()
     assert u.dl["state"] == "error"
 
 
@@ -364,14 +383,14 @@ def test_install_reports_an_installer_that_cannot_start(gh, tmp_path):
 def test_old_installers_are_removed(gh, tmp_path):
     d = tmp_path / "updates"
     d.mkdir()
-    for n in ("CorpusWorkbench-Setup-1.0.0.exe", "CorpusWorkbench-Setup-1.1.0.exe",
-              "CorpusWorkbench-Setup-9.1.0.exe.part", "CorpusWorkbench-Setup-9.2.0.exe"):
+    for n in ("Lexidion-Setup-1.0.0.exe", "Lexidion-Setup-1.1.0.exe", "CorpusWorkbench-Setup-1.1.0.exe",
+              "Lexidion-Setup-9.1.0.exe.part", "Lexidion-Setup-9.2.0.exe", "notes.txt"):
         (d / n).write_bytes(b"x")
     gh.publish("v9.2.0")
     up.Updater(tmp_path, "1.1.0", can_install=True).check()
-    assert sorted(p.name for p in d.iterdir()) == ["CorpusWorkbench-Setup-9.1.0.exe.part", "CorpusWorkbench-Setup-9.2.0.exe"]
+    assert sorted(p.name for p in d.iterdir()) == ["Lexidion-Setup-9.1.0.exe.part", "Lexidion-Setup-9.2.0.exe", "notes.txt"]
     up.Updater(tmp_path, "9.2.0", can_install=True).check()      # after updating to 9.2.0
-    assert list(d.iterdir()) == []
+    assert [p.name for p in d.iterdir()] == ["notes.txt"]
 
 
 def test_installed_app_detection(tmp_path, monkeypatch):
@@ -433,7 +452,7 @@ def test_api_download_and_install(desktop, gh, monkeypatch):
     assert r.status_code == 200 and r.json()["installing"]
     assert calls == [] and len(at_exit) == 1         # started once the server has stopped
     at_exit[0]()
-    assert calls[0][0].endswith("CorpusWorkbench-Setup-9.1.0.exe")
+    assert calls[0][0].endswith("Lexidion-Setup-9.1.0.exe")
     assert f"/LOG={cfg / 'logs' / 'update-install.log'}" in calls[0]
     assert stopped.wait(5), "the app must close so that the installer can replace it"
 
