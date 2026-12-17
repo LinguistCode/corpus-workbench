@@ -10,6 +10,7 @@ function groupOptions(sel, max = 40, withNone = true) {
   sel.replaceChildren(...(withNone ? [el("option", { value: "" }, "none")] : []), ...attrs.map(a => el("option", { value: a.name }, a.label)));
   sel.value = [...sel.options].some(o => o.value === prev) && sel.dataset.touched ? prev
     : (attrs.some(a => a.name === def) ? def : (attrs[0]?.name || ""));
+  subcChoice(sel, sel.dataset.touched ? prev : undefined);
 }
 async function lexEnter(p) {
   if (LX.builtFor !== S.corpus) {
@@ -46,17 +47,19 @@ function selectLexicon(id) {
 }
 async function runLex() {
   if (!LX.cur) return;
+  const g = groupChoice($("#lx-by"));
+  if (!g) return;
   showError("");
   try {
     LX.res = await api(`/api/lexicons/${LX.cur.id}/analyse`, { category: $("#lx-catsel").value, attr: $("#lx-attr").value,
-      subcorpus: $("#subc").value || null, group_attr: $("#lx-by").value || null, unit: unit() });
+      subcorpus: $("#subc").value || null, ...g, unit: unit() });
     renderLex();
   } catch (e) { showError(e.message); }
 }
 function renderLex() {
   const r = LX.res;
   $("#lx-summary").replaceChildren(el("b", {}, `${r.lexicon} · ${r.category}`), `: ${fmtInt(r.n_words)} words, ${fmtInt(r.words_found)} found in ${subcName()} · `,
-    el("b", {}, fmtInt(r.total)), ` hits · ${fmtRf(r.pm, 1)} ${rfLong()} ${unitLabel(r.unit)} · in ${fmtInt(r.docs_with_hits)} of ${fmtInt(r.n_docs)} documents · ${r.ms} ms`);
+    el("b", {}, fmtInt(r.total)), ` hits · ${fmtRf(r.pm, 1)} ${rfLong()} ${unitLabel(r.unit)} · in ${fmtInt(r.docs_with_hits)} of ${fmtInt(r.n_docs)} documents · ${r.ms} ms${overlapNote(r.overlap_docs)}`);
   $("#lx-stats").replaceChildren();
   const card = (k, v, title, warn) => $("#lx-stats").append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   if (r.top5_share !== null) card("Share of the 5 most frequent words", `${fmtNum(100 * r.top5_share, 1)}%`, "When a few words make most of the hits, the category mostly measures those words", r.top5_share > 0.5);
@@ -68,7 +71,7 @@ function renderLex() {
   if (G.length) {
     const max = Math.max(1e-9, ...G.map(g => g.pm));   // per million: only the ratio to it is used
     renderTable("lx-groups", [
-      { key: "label", label: r.group_attr },
+      { key: "label", label: r.group_attr ? attrLabel(r.group_attr) : "Subcorpus" },
       { key: "docs", label: "Documents", num: true, fmt: x => fmtInt(x.docs) },
       { key: "hits", label: "Hits", num: true, fmt: x => fmtInt(x.hits) },
       { key: "size", label: cap(unitLabel(r.unit)), num: true, fmt: x => fmtInt(x.size) },
@@ -145,10 +148,12 @@ async function runThes(lemma) {
   if (lemma) $("#th-lemma").value = lemma;
   const l = $("#th-lemma").value.trim();
   if (!l) { showError("Type a lemma."); return; }
+  const g = groupChoice($("#th-by"));
+  if (!g) return;
   showError("");
   $("#th-summary").replaceChildren("Building the model (a few seconds the first time)…");
   try {
-    LX.thes = await api("/api/similar", { lemma: l, pos: $("#th-pos").value || null, subcorpus: $("#subc").value || null, group_attr: $("#th-by").value || null,
+    LX.thes = await api("/api/similar", { lemma: l, pos: $("#th-pos").value || null, subcorpus: $("#subc").value || null, ...g,
       window: +$("#th-win").value, min_freq: +$("#th-min").value || 10, top: +$("#th-top").value || 30 });
     renderThes();
   } catch (e) { $("#th-summary").replaceChildren(); showError(e.message); }
@@ -156,7 +161,7 @@ async function runThes(lemma) {
 function renderThes() {
   const r = LX.thes, G = r.groups;
   const first = G.find(g => g.target);
-  $("#th-summary").replaceChildren(first ? el("span", {}, el("b", {}, `${first.target} (${first.target_pos})`), ` · window ±${r.window} content words · min. frequency ${r.min_freq} · ${r.ms} ms`) : "");
+  $("#th-summary").replaceChildren(first ? el("span", {}, el("b", {}, `${first.target} (${first.target_pos})`), ` · window ±${r.window} content words · min. frequency ${r.min_freq} · ${r.ms} ms${overlapNote(r.overlap_docs)}`) : "");
   const counts = {};
   G.forEach(g => (g.rows || []).forEach(x => { const k = x.word + "|" + x.pos; counts[k] = (counts[k] || 0) + 1; }));
   $("#th-out").replaceChildren(...G.map(g => {

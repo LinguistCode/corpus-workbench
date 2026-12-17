@@ -16,6 +16,7 @@ function patEnter(p) {
     const sel = $(id), prev = sel.value;
     sel.replaceChildren(el("option", { value: "" }, "none"), ...attrs.map(a => el("option", { value: a.name }, a.label)));
     sel.value = [...sel.options].some(o => o.value === prev) && prev !== "" ? prev : (attrs.some(a => a.name === def) ? def : (attrs[0]?.name || ""));
+    subcChoice(sel, prev);
   }
   if (p === "pat" && !$("#pt-lemma").value && S.q?.text && /^[\w'-]+$/.test(S.q.text.trim())) $("#pt-lemma").value = S.q.text.trim();
   if (p === "dup") renderExclusions(null);
@@ -25,9 +26,11 @@ function patEnter(p) {
 async function runComp() {
   const lemma = $("#pt-lemma").value.trim();
   if (!lemma) { showError("Type a lemma."); return; }
+  const g = groupChoice($("#pt-by"));
+  if (!g) return;
   showError("");
   try {
-    const res = await api("/api/patterns", { lemma, subcorpus: $("#subc").value || null, group_attr: $("#pt-by").value || null, min_freq: +$("#pt-min").value || 1 });
+    const res = await api("/api/patterns", { lemma, subcorpus: $("#subc").value || null, ...g, min_freq: +$("#pt-min").value || 1 });
     PT.comp = res;
     renderComp();
   } catch (e) { showError(e.message); }
@@ -40,10 +43,11 @@ function renderComp() {
   $("#pt-stats").replaceChildren();
   const card = (k, v, title, warn) => $("#pt-stats").append(el("div", { class: "stat" + (warn ? " warn" : ""), title: title || "" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v)));
   if (res.test?.chi2 !== undefined && res.test.chi2 !== null) {
-    card(`Patterns × ${res.group_attr}: χ² (df = ${res.test.df})`, `${fmtNum(res.test.chi2, 2)} · p = ${fmtP(res.test.p)}`, "Do the groups use the lemma in different patterns? (all parts of speech together; rows below the minimum frequency left out)");
+    card(`Patterns × ${res.grouped_by}: χ² (df = ${res.test.df})`, `${fmtNum(res.test.chi2, 2)} · p = ${fmtP(res.test.p)}`, "Do the groups use the lemma in different patterns? (all parts of speech together; rows below the minimum frequency left out)");
     if (res.test.p_sim !== null && res.test.p_sim !== undefined) card("Monte Carlo p", fmtP(res.test.p_sim));
     card("Cramér's V", fmtNum(res.test.cramers_v, 3));
     if (res.test.small_expected) card("Warning", `${res.test.small_expected} of ${res.test.cells} cells expect < 5: use the Monte Carlo p`, "", true);
+    if (res.ungrouped) card("Outside the subcorpora", `${fmtInt(res.ungrouped)} uses`, "Uses of the lemma in documents that are in none of the chosen subcorpora: counted in the frequencies, left out of the test and the group columns");
   }
   const t = $("#pt-table");
   const head = el("tr", {}, el("th", {}, "Pattern"), el("th", { class: "num" }, "Freq."), el("th", { class: "num", title: "Share of the uses of the lemma with this part of speech" }, "% of POS"),
@@ -84,9 +88,11 @@ function exportComp() {
 async function runShell() {
   const nouns = $("#ps-nouns").value.split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
   if (!nouns.length) { showError("Type one or more noun lemmas."); return; }
+  const g = groupChoice($("#ps-by"));
+  if (!g) return;
   showError("");
   try {
-    PT.shell = await api("/api/shell", { nouns, subcorpus: $("#subc").value || null, group_attr: $("#ps-by").value || null });
+    PT.shell = await api("/api/shell", { nouns, subcorpus: $("#subc").value || null, ...g });
     renderShell();
   } catch (e) { showError(e.message); }
 }
@@ -94,7 +100,7 @@ function renderShell() {
   const res = PT.shell, G = res.groups || [];
   const show = $("#ps-show").value;
   $("#ps-show-l").hidden = !G.length;
-  $("#ps-summary").replaceChildren(`${res.nouns.length} noun${res.nouns.length > 1 ? "s" : ""} · ${subcName()} (${fmtInt(res.size)} tokens) · ${res.ms} ms`);
+  $("#ps-summary").replaceChildren(`${res.nouns.length} noun${res.nouns.length > 1 ? "s" : ""} · ${subcName()} (${fmtInt(res.size)} tokens) · ${res.ms} ms${overlapNote(res.overlap_docs)}`);
   const head = el("tr", {}, el("th", {}, "Noun"), el("th", {}, "Pattern"), el("th", { class: "num" }, "Freq."),
     el("th", { class: "num", title: "Share of all the uses of the lemma as a noun" }, "% of the noun"), el("th", { class: "num" }, `${rfLong()} tokens`), el("th", { class: "num" }, "Docs"),
     ...G.map(g => el("th", { class: "num" }, g.label)), el("th", {}, ""));

@@ -202,6 +202,32 @@ function fillGroupSelect(sel, max, { none = false, keep = true } = {}) {
   else if (def && attrs.some(a => a.name === def)) sel.value = "attr:" + def;
   else sel.value = attrs.length ? "attr:" + attrs[0].name : (none ? "" : "__subc");
 }
+// "chosen subcorpora…" in a Compare by / Bands select whose other options are attribute names:
+// the subcorpora are ticked in a box of chips placed after the select's label (id <select id>-subcs).
+// prev: the value to restore after the options were rebuilt.
+function subcChoice(sel, prev) {
+  if (![...sel.options].some(o => o.value === "__subc")) sel.append(el("option", { value: "__subc" }, "chosen subcorpora…"));
+  if (prev === "__subc") sel.value = "__subc";
+  let box = document.getElementById(sel.id + "-subcs");
+  if (!box) {
+    box = el("div", { id: sel.id + "-subcs", class: "vchips subc-ticks" });
+    sel.closest("label").after(box);
+    sel.addEventListener("change", () => { box.hidden = sel.value !== "__subc"; });
+  }
+  const ticked = new Set($$("input:checked", box).map(i => i.value)), list = S.info?.subcorpora || [];
+  box.replaceChildren(...(list.length ? list.map(sc => el("label", {}, el("input", { type: "checkbox", value: sc.id, checked: ticked.has(sc.id) }), sc.name))
+    : [el("span", { class: "hint" }, "No subcorpora yet: create them on the Subcorpora page.")]));
+  box.hidden = sel.value !== "__subc";
+}
+// the request fields for such a select: {<key>_attr} or {<key>_subcorpora}; null after an error message
+function groupChoice(sel, key = "group", min = 2) {
+  if (sel.value !== "__subc") return { [key + "_attr"]: sel.value || null };
+  const ids = $$(`#${sel.id}-subcs input:checked`).map(i => i.value);
+  if (ids.length < min) { showError(min > 1 ? `Tick at least ${min} subcorpora.` : "Tick at least one subcorpus."); return null; }
+  return { [key + "_subcorpora"]: ids };
+}
+// documents in more than one of the chosen subcorpora: counted in each group
+const overlapNote = n => n ? ` · ${fmtInt(n)} document${n > 1 ? "s are" : " is"} in more than one of the chosen subcorpora and counted in each` : "";
 // unit of observation for text-level statistics: documents, or a level that contains them
 function unitObsOptions(sel) {
   if (!sel) return;
@@ -1113,7 +1139,8 @@ function renderCollGroups() {
   const rows = res.rows.filter(r => filter === "all" || (filter === "key" ? r.key_for : r.shared === n));
   const statName = collStatName(res.sort);
   $("#cg-summary").replaceChildren(`${fmtInt(res.rows.length)} collocates (top ${res.top_n} of each group, union) · `,
-    ...res.groups.flatMap((g, i) => [i ? " · " : "", el("b", {}, g.label), ` ${fmtInt(g.f_a)} hits`]), ` · ${res.ms} ms`);
+    ...res.groups.flatMap((g, i) => [i ? " · " : "", el("b", {}, g.label), ` ${fmtInt(g.f_a)} hits`]), ` · ${res.ms} ms`,
+    res.overlap_docs ? ` · ${fmtInt(res.overlap_docs)} documents are in more than one group, so no collocate is tested as key for a group (the group and the others pooled would share co-occurrences)` : "");
   const sub = $("#subc").value || null;
   const sel = S.cgGroupsSel;
   const lines = (gi, item) => {
@@ -1352,6 +1379,7 @@ function renderDiv() {
   const T = res.tests[metric];
   const un = unitsNoun(res.units);
   unitsCard(card, res.units, "The tests");
+  if (res.overlap_docs) card("Warning", `${fmtInt(res.overlap_docs)} documents are in more than one group: the tests assume independent groups`, "", true);
   if (T?.kruskal) card(`Kruskal-Wallis on ${metric === "mattr" ? "MATTR" : "Über"} (df = ${T.kruskal.df})`, `H = ${fmtNum(T.kruskal.h, 2)} · p = ${fmtP(T.kruskal.p)} · ε² = ${fmtNum(T.kruskal.epsilon2, 3)}`,
     `Do the groups differ in lexical diversity per ${un}? ε² (Tomczak & Tomczak 2014): ≈ .01 small, .08 medium, .26 large.`);
   if (res.trend?.mattr) card(`Trend: Spearman ρ, ${attrLabel(res.trend.attr)} × MATTR`, `ρ = ${fmtNum(res.trend.mattr.rho, 3)} · p = ${fmtP(res.trend.mattr.p)} · n = ${fmtInt(res.trend.mattr.n)}`,
@@ -1421,8 +1449,13 @@ function timeParams() {
   const fine = a && fineDate(a);
   return { time_attr: attr || null, granularity: fine ? $("#t-gran").value : "year",
     bin_size: (!fine || $("#t-gran").value === "year") ? +$("#t-bin").value : 1,
-    band_attr: $("#t-band").value || null, frac: +$("#t-frac").value, n_boot: +$("#t-boot").value, min_size: +$("#t-min").value || 0,
+    ...bandChoice(), frac: +$("#t-frac").value, n_boot: +$("#t-boot").value, min_size: +$("#t-min").value || 0,
     cluster: $("#t-units").value };
+}
+function bandChoice() {
+  const b = $("#t-band");
+  if (b.value !== "__subc") return { band_attr: b.value || null };
+  return { band_subcorpora: $$("#t-band-subcs input:checked").map(i => i.value) };
 }
 const timeKey = () => JSON.stringify(timeParams());
 function syncTimeOpts() {
@@ -1445,6 +1478,7 @@ function buildTimeOptions() {
   const cats = groupAttrs(12).filter(a => a.type === "category");
   b.replaceChildren(el("option", { value: "" }, "none"), ...cats.map(a => el("option", { value: a.name }, a.label)));
   b.value = cats.some(a => a.name === prevB) ? prevB : (cats.some(a => a.name === I.default_group) ? I.default_group : (cats[0]?.name || ""));
+  subcChoice(b, prevB);
   unitObsOptions($("#t-units"));
   syncTimeOpts();
   const page = $("#page-time");
@@ -1564,7 +1598,7 @@ function renderTime(res) {
   $("#t-legend").textContent = `Points: pooled frequency per period. ${res.n_boot ? `Bars: 95% bootstrap CI (${unitsName(res.units).toLowerCase()} resampled within each period). ` : ""}Thick line: LOWESS trend (Cleveland 1979). ▲ peak / ▼ trough: CI entirely above / below the trend. Dashed line joins the observed values.`;
   renderTable("t-table", [
     { key: "label", label: "Period", sortVal: r => r.key },
-    ...(rows[0].band !== undefined ? [{ key: "band", label: attrLabel($("#t-band").value) || "band", fmt: r => r.band + (r.band_mixed ? " *" : "") }] : []),
+    ...(rows[0].band !== undefined ? [{ key: "band", label: $("#t-band").value === "__subc" ? "Subcorpus" : (attrLabel($("#t-band").value) || "band"), fmt: r => r.band + (r.band_mixed ? " *" : "") }] : []),
     { key: "docs", label: "Docs", num: true, fmt: r => fmtInt(r.docs) },
     ...(res.units?.attr ? [{ key: "units", label: res.units.label, num: true, fmt: r => fmtInt(r.units) }] : []),
     { key: "hits", label: "Hits", num: true, fmt: r => fmtInt(r.hits) },
