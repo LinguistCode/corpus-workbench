@@ -154,6 +154,9 @@ class CodingStore:
         return out
 
     def summary(self, pr):
+        if pr.get("kind") == "reading":
+            from . import reading
+            return reading.summary(pr)
         removed = _removed(pr)
         n = len(pr["lines"]) - len(removed)
         dims = [d["id"] for d in pr["dimensions"]]
@@ -396,6 +399,11 @@ class CodingStore:
     def merge_import(self, data):
         """Import a project file. Same project id: the coders it contains are added (or replace
         coders of the same name); otherwise it becomes a new project."""
+        if data.get("kind") == "reading":
+            from . import reading
+            if not ID_RX.match(str(data.get("id", ""))):
+                data["id"] = _new_id()
+            return reading.merge_import(self, data)
         for k in ("id", "cql", "lines", "codes", "dimensions"):
             if k not in data:
                 raise ValueError("This is not a coding project file")

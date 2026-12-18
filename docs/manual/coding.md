@@ -6,7 +6,9 @@
 a query, lets you (and other coders) assign each line to categories on dimensions you define (the
 sense of the word, the type of agent, the evaluation…), and analyses the codes: proportions with
 confidence intervals, estimates for all the hits, cross-tabulations with document attributes or
-with another dimension, trends over time, and agreement between coders.
+with another dimension, trends over time, and agreement between coders. A **reading project** codes
+passages of whole documents instead, while reading them (see
+[Reading projects](#reading-projects-coding-whole-documents)).
 
 ## When to use it
 
@@ -188,6 +190,89 @@ reading treats values above about .80 as reliable and .67–.80 as allowing tent
 ([Artstein & Poesio 2008](references.md#artstein2008)). **Review the disagreements** opens the lines
 on which the coders differ.
 
+## Reading projects: coding whole documents
+
+A **reading project** codes passages of whole documents instead of concordance lines: you read
+each document and code any run of consecutive words, from one word to several paragraphs. Choose
+**New project › Whole documents**, then the documents: all the documents of the corpus or of a
+subcorpus (for instance documents ticked one by one on the [Subcorpora](subcorpora.md) page), in
+corpus order, or a random sample of *n* of them (drawn without replacement with a recorded seed, and
+read in the order drawn). The dimensions and categories are defined as for concordance lines, and a
+passage gets at most one category per dimension, on as many dimensions as the project has.
+
+### Reading and coding
+
+The page shows the list of documents (✓ once marked as read), the text, and a panel with the
+passage being coded and the list of the passages of the document.
+
+| To select | Do |
+|---|---|
+| any words | drag over them, or click the first word and <kbd>Shift</kbd>+click the last |
+| a sentence / a paragraph | double-click / triple-click a word |
+| a long passage | click its first word and press <kbd>[</kbd>, scroll, click its last word and press <kbd>]</kbd> |
+| one sentence more or less | <kbd>Shift</kbd>+<kbd>↓</kbd> / <kbd>Shift</kbd>+<kbd>↑</kbd> |
+
+A selection is coded with a category button or the keys <kbd>1</kbd>–<kbd>9</kbd> (the dimension in
+the frame; <kbd>Tab</kbd> or <kbd>←</kbd> <kbd>→</kbd> moves to the next one). **Keep as passage**
+saves it with no category yet. Clicking a coded word, a bar in the margin or an item of the list
+opens its passage: its categories can then be changed (clicking the chosen category again, or
+<kbd>0</kbd>, removes it), a note added (<kbd>N</kbd>), or the passage deleted (<kbd>Del</kbd>).
+<kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd> moves to the previous or next document. Every change is
+saved at once.
+
+**Passages may overlap**, also within one coder and one category: a long passage can contain
+shorter ones. Coded words are underlined, and the margin shows one bar per passage, in as many
+columns as there are passages over the same lines; the bar has the colour of its category on the
+first dimension coded (hatched: no category yet).
+
+**Highlights** (<kbd>H</kbd>, or a colour in the panel) mark a passage to come back to, in one of five
+colours, with an optional note. They carry no category and never enter the analyses. **Code this
+passage** turns a highlight into a passage.
+
+**Read** (next to the title) marks the document as read by the current coder.
+
+![A reading project: overlapping passages in the margin, a highlight, and the passage being coded on two dimensions (codes entered for illustration)](../../app/static/manual/img/coding-reading.webp)
+
+### Analyses of a reading project
+
+The analyses count the documents the coder has marked as read, or every document of the project as
+long as none is marked (the page says which). Passages are chosen by the reader, not drawn at
+random from a population of passages: the figures describe the documents read, so **no confidence
+interval and no estimate for other documents** is given. (When the documents themselves are a
+random sample, the per-document rates below are a random sample of documents.)
+
+- **Overview**: for each category, the number of passages, their share of all passages, the rate per
+  1,000 words of the documents counted (words = tokens without punctuation), the number of
+  documents with at least one, the tokens covered and their share of the text. Tokens covered by
+  several passages of the category are counted once.
+- **Category × document attribute**: for each group of documents (e.g. per speaker), the pooled rate
+  per 1,000 words, and the mean and median of the documents' rates. Each document is one
+  observation, its rate being its passages of the category per 1,000 words; the groups are compared
+  with a Kruskal–Wallis test on these rates ([Kruskal & Wallis 1952](references.md#kruskal1952)),
+  one test per category, with a Bonferroni correction over the categories of the dimension
+  ($p_{adj} = \min(1, Kp)$ for $K$ categories), and the effect size
+  $\varepsilon^2 = H/(n - 1)$ ([Tomczak & Tomczak 2014](references.md#tomczak2014)). The pooled
+  rate is not tested: it gives long documents more weight.
+- **Agreement between coders**: over the documents both coders marked as read, for each category,
+  every token is *in* (inside at least one passage of the category) or *out* for each coder.
+  Krippendorff's α for nominal data ([Krippendorff 2004](references.md#krippendorff2004)), the
+  formula above with two values, is computed on these binary decisions, with the tokens marked by
+  each coder, by both, the Jaccard index (tokens marked by both / tokens marked by either) and the
+  share of tokens with the same decision. Adjacent tokens are not independent, so no interval is
+  given. This **token-level α** measures agreement on where a category applies; it is not the
+  unitizing α of [Krippendorff (1995)](references.md#krippendorff1995), which compares the
+  boundaries of segments and does not allow one coder's segments to overlap.
+
+### Reading passages in a concordance-line project
+
+A concordance-line project of the same corpus shows, under the right context of a line, the
+passages of reading projects that contain the whole hit, e.g. *In a passage: Stance: fear (Speeches,
+coder A)* (all the passage's categories, the project and the coder; the note in the tooltip). The
+line's own codes are not changed. With **Suggest from reading projects** on, each dimension of the
+line also proposes the category of such a passage when the reading project has a dimension of the
+same name with a category of the same name (case ignored); a click on the proposal codes the line,
+one line at a time. Proposals are a reading aid: the decision on each line stays the coder's.
+
 ## Exporting
 
 - **CSV**: one row per line, with the line number, the file, the document's attributes, the
@@ -198,6 +283,11 @@ on which the coders differ.
   sample and the coding scheme.
 - **Project**: the whole project as JSON (query, seed, sample, scheme, every coder's codes), to back
   it up, archive it with a publication, or send it to a second coder.
+
+A reading project's CSV and Excel exports have one row per passage or highlight and coder: the
+type, the file and the document's attributes, the start and end of the passage (token positions
+within the document, counted from 0; the end is exclusive), the number of tokens, the text, one column per dimension, the colour of a highlight, the
+note, and whether the coder marked the document as read.
 
 Projects are saved automatically, in the corpus's folder (`coding/`).
 
@@ -213,3 +303,6 @@ Projects are saved automatically, in the corpus's folder (`coding/`).
   low despite high agreement. Report the observed agreement and the confusion matrix with it.
 - **Category × category tables cross two decisions of the same coder** on the same lines: an
   association there may come from the coder's reading as much as from the data.
+- **A reading project's analyses describe what was read**: a passage's boundaries are the reader's
+  decision, so two coders rarely mark the same words; compare them with the token-level agreement,
+  and define in the coding guide where a passage starts and ends (sentence, clause, paragraph).

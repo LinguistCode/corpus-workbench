@@ -335,6 +335,25 @@ def coding(s):
     s.p.click("#ca-run")
     s.shot("coding-analyse")
     s.p.click("#cd-tabs [data-t=code]")
+    # a reading project: passages over sentences of the first document (codes entered for illustration)
+    pid = s.p.evaluate("""(async () => {
+      const dims = [{name: 'Stance', categories: [{name: 'threat'}, {name: 'resolve'}, {name: 'hope'}]},
+                    {name: 'Addressee', categories: [{name: 'the nation'}, {name: 'the world'}]}];
+      const p = await api('/api/reading', {corpus: S.corpus, name: 'Stance in speeches', mode: 'random', n: 12, seed: 7, dimensions: dims, coder: 'A'});
+      const pr = await api(`/api/coding/${p.id}?corpus=${S.corpus}`);
+      const D = pr.dimensions, d = await api(`/api/reading/${p.id}/doc/0?corpus=${S.corpus}&coder=A`), st = d.sent, a = d.start;
+      const mark = (i, j, codes, extra = {}) => api(`/api/reading/${p.id}/mark`, {corpus: S.corpus, coder: 'A', what: 'segment', doc: d.doc, s: a + st[i], e: a + st[j], codes, ...extra});
+      await mark(2, 6, {[D[0].id]: D[0].categories[1].id, [D[1].id]: D[1].categories[0].id});
+      await mark(3, 4, {[D[0].id]: D[0].categories[0].id});
+      await mark(8, 9, {[D[0].id]: D[0].categories[0].id, [D[1].id]: D[1].categories[1].id});
+      await api(`/api/reading/${p.id}/mark`, {corpus: S.corpus, coder: 'A', what: 'highlight', doc: d.doc, s: a + st[10], e: a + st[11], color: 'yellow', note: 'check the date'});
+      return p.id;
+    })()""")
+    s.p.evaluate(f"loadProjects('{pid}')")
+    s.idle()
+    s.p.wait_for_selector("#rd-list .rd-item")
+    s.p.click("#rd-list .rd-item:first-child")
+    s.shot("coding-reading")
 
 
 def subcorpora(s):

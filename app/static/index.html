@@ -593,28 +593,44 @@
     <div class="card pad cd-form" id="cd-form" hidden>
       <h2 id="cd-form-title">New coding project</h2>
       <div id="cd-form-new">
-        <p class="hint" id="cd-form-query"></p>
-        <div class="cd-grid">
-          <label>Name <input id="cd-name" type="text" placeholder="e.g. fear: sense and experiencer"></label>
-          <label title="0 = code every hit">Lines to sample <input id="cd-size" type="number" min="0" value="300"></label>
-          <label title="Same seed = same sample. Leave empty for a random seed (it is recorded).">Seed <input id="cd-seed" type="number" min="0" placeholder="random"></label>
-          <label title="At most this many lines from one document (0 = no limit). Limits the weight of documents that repeat the word.">Max. lines per document <input id="cd-maxdoc" type="number" min="0" value="0"></label>
-          <label>First coder <input id="cd-coder-name" type="text" value="A"></label>
+        <div class="seg" id="cd-type" style="margin-bottom:12px"><button type="button" data-t="kwic" class="on">Concordance lines</button><button type="button" data-t="reading">Whole documents</button></div>
+        <div id="cd-new-kwic">
+          <p class="hint" id="cd-form-query"></p>
+          <div class="cd-grid">
+            <label>Name <input id="cd-name" type="text" placeholder="e.g. fear: sense and experiencer"></label>
+            <label title="0 = code every hit">Lines to sample <input id="cd-size" type="number" min="0" value="300"></label>
+            <label title="Same seed = same sample. Leave empty for a random seed (it is recorded).">Seed <input id="cd-seed" type="number" min="0" placeholder="random"></label>
+            <label title="At most this many lines from one document (0 = no limit). Limits the weight of documents that repeat the word.">Max. lines per document <input id="cd-maxdoc" type="number" min="0" value="0"></label>
+            <label>First coder <input id="cd-coder-name" type="text" value="A"></label>
+          </div>
+        </div>
+        <div id="cd-new-reading" hidden>
+          <p class="hint">Read whole documents and code any passage of them: select words, then give the passage a category on each dimension. Passages may overlap.</p>
+          <div class="cd-grid">
+            <label>Name <input id="rd-name" type="text" placeholder="e.g. fear in inaugural addresses"></label>
+            <label title="The documents to read: the whole corpus, or a subcorpus (e.g. documents ticked one by one on the Subcorpora page)">Documents of <select id="rd-subc"></select></label>
+            <label>Take <select id="rd-mode"><option value="all">all of them, in corpus order</option><option value="random">a random sample</option></select></label>
+            <label id="rd-n-l" hidden title="Documents drawn at random without replacement, read in the order drawn">Number <input id="rd-n" type="number" min="1" value="10"></label>
+            <label id="rd-seed-l" hidden title="Same seed = same documents. Leave empty for a random seed (it is recorded).">Seed <input id="rd-seed" type="number" min="0" placeholder="random"></label>
+            <label>First coder <input id="rd-coder-name" type="text" value="A"></label>
+          </div>
         </div>
       </div>
       <div id="cd-form-edit" hidden>
         <div class="cd-grid">
           <label>Name <input id="cd-ename" type="text"></label>
-          <label title="Enlarge the sample: the lines already drawn stay, new ones come from the same seeded order. With a new query, the size of the new sample.">Lines in the sample <input id="cd-esize" type="number" min="0"></label>
+          <label class="kwic-only" title="Enlarge the sample: the lines already drawn stay, new ones come from the same seeded order. With a new query, the size of the new sample.">Lines in the sample <input id="cd-esize" type="number" min="0"></label>
         </div>
         <p class="hint" id="cd-form-info"></p>
-        <h3>Query</h3>
-        <p class="hint" id="cd-rq-cur"></p>
-        <button type="button" class="btn small" id="cd-rq-use" title="Code the lines of the query, subcorpus and filter of the Concordance page instead: lines drawn again keep their codes">Use the current Concordance search</button>
-        <div class="cd-rq-preview" id="cd-rq-preview" hidden></div>
+        <div class="kwic-only">
+          <h3>Query</h3>
+          <p class="hint" id="cd-rq-cur"></p>
+          <button type="button" class="btn small" id="cd-rq-use" title="Code the lines of the query, subcorpus and filter of the Concordance page instead: lines drawn again keep their codes">Use the current Concordance search</button>
+          <div class="cd-rq-preview" id="cd-rq-preview" hidden></div>
+        </div>
       </div>
       <h3>Coding scheme</h3>
-      <p class="hint">One card per dimension; one category per line. Each line gets one category per dimension. Renaming keeps the codes; removing a category removes its codes. <b>Save</b> on a card keeps the dimension for other projects (Saved dimensions, below).</p>
+      <p class="hint">One card per dimension; one category per line. Each line (or passage, in a reading project) gets one category per dimension. Renaming keeps the codes; removing a category removes its codes. <b>Save</b> on a card keeps the dimension for other projects (Saved dimensions, below).</p>
       <div id="cd-dims" class="cd-dims"></div>
       <div class="row cd-lib-row">
         <button type="button" class="btn small" id="cd-dim-add">+ dimension</button>
@@ -629,7 +645,7 @@
     </div>
 
     <div id="cd-empty" class="card pad" hidden>
-      <p>No coding project yet. Run a search (Concordance), then click <b>New project</b>: the app draws a reproducible random sample of its lines, which you code on your own dimensions.</p>
+      <p>No coding project yet. Run a search (Concordance), then click <b>New project</b>: the app draws a reproducible random sample of its lines, which you code on your own dimensions. Or choose <b>New project › Whole documents</b> to read documents and code passages of them.</p>
     </div>
 
     <div id="cd-main" hidden>
@@ -646,6 +662,7 @@
           <label title="Tokens of context on each side of the node">Context <select id="cd-ctx"></select></label>
           <label><input type="checkbox" id="cd-auto" checked> Next line when done</label>
           <label title="Shade every other line of concordances, coding tables and result tables"><input type="checkbox" class="zebra-opt"> Shade alternate lines</label>
+          <label id="cd-sugg-l" hidden title="Some hits lie inside passages coded in a reading project. Propose their categories on the dimensions of the same name (same category names), to accept line by line"><input type="checkbox" id="cd-sugg"> Suggest from reading projects</label>
           <span class="grow"></span>
           <div class="cd-progress"><div class="bar"><span id="cd-bar"></span></div><span id="cd-prog"></span></div>
         </div>
@@ -671,6 +688,51 @@
         <div class="cards" id="ca-stats"></div>
         <div id="ca-out"></div>
         <div class="hint" id="ca-notes"></div>
+      </div>
+    </div>
+
+    <div id="rd-main" hidden>
+      <div class="row cd-head">
+        <div class="seg" id="rd-tabs"><button type="button" data-t="read" class="on">Read</button><button type="button" data-t="analyse">Analyse</button></div>
+        <div class="stat-line" id="rd-info"></div>
+        <span class="grow"></span>
+        <div class="cd-progress"><div class="bar"><span id="rd-bar"></span></div><span id="rd-prog"></span></div>
+      </div>
+      <div class="alert" id="rd-mismatch" hidden></div>
+      <div id="rd-read">
+        <details class="hint cd-keys rd-keys"><summary>Mouse and keys</summary>Select words with the mouse (or click the first word, then <kbd>Shift</kbd>+click the last) · double-click: the sentence · triple-click: the paragraph · <kbd>[</kbd> and <kbd>]</kbd>: start and end of a passage at the last word clicked · <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd>: one sentence less or more · then <kbd>1</kbd>–<kbd>9</kbd> category · <kbd>Tab</kbd> next dimension · <kbd>H</kbd> highlight · <kbd>N</kbd> note · <kbd>Del</kbd> delete · <kbd>Esc</kbd> cancel · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> previous or next document.</details>
+        <div class="rd-layout">
+          <nav class="card rd-docs" id="rd-docs" aria-label="Documents of the project"></nav>
+          <article class="card rd-doc">
+            <header class="rd-doc-head">
+              <button type="button" class="btn small" id="rd-prev" title="Previous document (Alt+↑)">‹</button>
+              <div class="rd-doc-title"><h2 id="rd-title"></h2><div class="hint" id="rd-meta"></div></div>
+              <label class="rd-done" title="Mark the document as read: the analyses count the documents read (or every document of the project while none is marked)"><input type="checkbox" id="rd-done"> Read</label>
+              <button type="button" class="btn small" id="rd-next" title="Next document (Alt+↓)">›</button>
+            </header>
+            <div class="rd-scroll" id="rd-scroll"><div class="rd-gutter" id="rd-gutter" aria-hidden="true"></div><div class="rd-text" id="rd-text"></div></div>
+          </article>
+          <aside class="card rd-panel" id="rd-panel">
+            <div id="rd-edit"></div>
+            <h3 class="rd-list-title">Passages in this document</h3>
+            <div id="rd-list"></div>
+          </aside>
+        </div>
+      </div>
+      <div id="rd-analyse" hidden>
+        <div class="card opts-card">
+          <label>Analysis <select id="ra-kind">
+            <option value="summary">Overview (all dimensions)</option>
+            <option value="groups">Category × document attribute</option>
+            <option value="agreement">Agreement between coders</option></select></label>
+          <label id="ra-dim-l" hidden>Dimension <select id="ra-dim"></select></label>
+          <label id="ra-by-l" hidden>By <select id="ra-by"></select></label>
+          <label id="ra-coder2-l" hidden>Second coder <select id="ra-coder2"></select></label>
+          <button type="button" class="btn primary" id="ra-run">Go</button>
+        </div>
+        <div class="cards" id="ra-stats"></div>
+        <div id="ra-out"></div>
+        <div class="hint" id="ra-notes"></div>
       </div>
     </div>
   </section>
@@ -1107,6 +1169,7 @@
 <script src="/static/app.js"></script>
 <script src="/static/kwic.js"></script>
 <script src="/static/coding.js"></script>
+<script src="/static/reading.js"></script>
 <script src="/static/patterns.js"></script>
 <script src="/static/lexthes.js"></script>
 <script src="/static/manage.js"></script>

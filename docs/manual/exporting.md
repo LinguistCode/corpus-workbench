@@ -185,6 +185,23 @@ Cochran's parameters if any, the coding scheme, the lines (positions and text), 
 codes. Keep it with your data: with the same corpus, it lets anyone check or extend the coding.
 **Import** reads such a file (see [Several coders](coding.md#several-coders)).
 
+A **reading project** ([Reading projects](coding.md#reading-projects-coding-whole-documents)) is
+exported with one row per passage or highlight and coder, after a first line with the project's
+name and its documents:
+
+| Column | Content |
+|---|---|
+| `coder`, `type` | the coder; *segment* (a coded passage) or *highlight* |
+| `file`, document attributes | the document and its metadata |
+| `start`, `end`, `tokens` | token positions within the document (from 0, end exclusive), and the length |
+| `text` | the words of the passage |
+| `Stance`, `Agent`… | for each dimension, the category of the passage (empty if none) |
+| `colour`, `note` | the colour of a highlight; the coder's note |
+| `document read` | *yes* if the coder marked the document as read |
+
+Its **Project** file holds the documents (selection, seed), the scheme and every coder's passages,
+highlights and documents read.
+
 ## Reporting
 
 For a reproducible analysis, report with your results:

@@ -24,12 +24,13 @@ async function loadProjects(selectId) {
     CD.projects = r.projects;
   } catch (e) { showError(e.message); return; }
   const sel = $("#cd-proj");
-  sel.replaceChildren(...CD.projects.map(p => el("option", { value: p.id }, `${p.name} (${fmtInt(p.n_lines)} lines)`)));
+  sel.replaceChildren(...CD.projects.map(p => el("option", { value: p.id },
+    p.kind === "reading" ? `${p.name} (reading, ${fmtInt(p.n_docs)} documents)` : `${p.name} (${fmtInt(p.n_lines)} lines)`)));
   const want = selectId || store.get("code.proj." + S.corpus, null);
   const has = CD.projects.some(p => p.id === want);
   $("#cd-empty").hidden = CD.projects.length > 0 || !$("#cd-form").hidden;
   for (const b of ["#cd-edit", "#cd-csv", "#cd-xlsx", "#cd-json", "#cd-del", "#cd-coder-add"]) $(b).disabled = !CD.projects.length;
-  if (!CD.projects.length) { CD.proj = null; $("#cd-main").hidden = true; $("#cd-coder").replaceChildren(); return; }
+  if (!CD.projects.length) { CD.proj = null; $("#cd-main").hidden = true; $("#rd-main").hidden = true; $("#cd-coder").replaceChildren(); return; }
   sel.value = has ? want : CD.projects[0].id;
   await openProject(sel.value);
 }
@@ -46,6 +47,9 @@ async function openProject(pid, keep) {
   $("#cd-coder").value = CD.coder;
   if (!keep) { CD.page = 1; CD.active = 0; CD.dim = 0; }
   CD.lastAnalysisFor = null;
+  $("#cd-empty").hidden = true;
+  if (P.kind === "reading") { $("#cd-main").hidden = true; rdOpen(P, keep); return; }
+  $("#rd-main").hidden = true;
   $("#cd-main").hidden = false;
   $("#cd-empty").hidden = true;
   const mm = $("#cd-mismatch");
@@ -54,7 +58,29 @@ async function openProject(pid, keep) {
   buildFilterOptions();
   buildAnalysisOptions();
   renderInfo();
+  CD.passages = {};
+  try { CD.passages = (await api(`/api/coding/${P.id}/reading-passages${cq()}`)).lines; } catch (e) { /* the lines are shown without them */ }
+  $("#cd-sugg-l").hidden = !Object.keys(CD.passages).length;
   renderLines(keep);
+}
+// passages of reading projects that contain the line's hit: a read-only note, and (option) the
+// categories they propose on this project's dimensions of the same name, to accept line by line
+const fold = x => x.trim().toLocaleLowerCase();
+function passageNote(i) {
+  const ps = CD.passages?.[i];
+  if (!ps?.length) return "";
+  const txt = p => `${p.codes.map(c => `${c.dim}: ${c.cat}`).join(" · ") || "no category"} (${p.project}, coder ${p.coder})`;
+  return el("span", { class: "rd-in", title: "In a passage of a reading project:\n" + ps.map(p => txt(p) + (p.note ? ` · note: ${p.note}` : "")).join("\n") },
+    "In a passage: " + ps.map(txt).join("; "));
+}
+function suggestions(i, d) {
+  const out = new Map();
+  for (const p of CD.passages?.[i] || []) for (const c of p.codes) {
+    if (fold(c.dim) !== fold(d.name)) continue;
+    const ci = d.categories.findIndex(x => fold(x.name) === fold(c.cat));
+    if (ci >= 0) (out.get(ci) || out.set(ci, []).get(ci)).push(`${p.project}, coder ${p.coder}`);
+  }
+  return out;
 }
 function renderInfo() {
   const P = CD.proj;
@@ -149,7 +175,7 @@ function lineRow(i, other) {
     el("span", {}, refLabel(v.meta))),
     el("td", { class: "left" }, el("div", { class: "kx" }, v.left + (v.ws_left ? " " : ""))),
     el("td", { class: "node", title: "Wider context (Enter)", onclick: () => openContext({ start: v.start, end: v.end }) }, el("div", { class: "kx" }, v.node)),
-    el("td", { class: "right" }, el("div", { class: "kx" }, (v.ws_right ? " " : "") + v.right)));
+    el("td", { class: "right" }, el("div", { class: "kx" }, (v.ws_right ? " " : "") + v.right), passageNote(i)));
   P.dimensions.forEach((d, di) => {
     const ci = d.categories.findIndex(c => c.id === e[d.id]);
     const oi = o ? d.categories.findIndex(c => c.id === o[d.id]) : -1;
@@ -157,8 +183,11 @@ function lineRow(i, other) {
       "aria-label": `${d.name}: ${ci >= 0 ? d.categories[ci].name : "not coded"}`, title: "Choose a category (click, Space, or keys 1–9)",
       style: ci >= 0 ? catStyle(ci) : "", onclick: () => { CD.active = CD.visible.indexOf(i); CD.dim = di; markActive(false); openPicker(i, di); } },
       el("span", { class: "cat-name" }, ci >= 0 ? d.categories[ci].name : "choose"), el("span", { class: "caret", "aria-hidden": "true" }, "▾"));
+    const sugg = $("#cd-sugg").checked ? [...suggestions(i, d)].filter(([k]) => k !== ci) : [];
     tr.append(el("td", { class: "cats", "data-d": di }, btn,
-      oi >= 0 && oi !== ci ? el("div", { class: "cat-other", title: `${other} chose this` }, `${other}: ${d.categories[oi].name}`) : ""));
+      oi >= 0 && oi !== ci ? el("div", { class: "cat-other", title: `${other} chose this` }, `${other}: ${d.categories[oi].name}`) : "",
+      ...sugg.map(([k, from]) => el("button", { type: "button", class: "cat-sugg", style: catStyle(k), title: `Proposed by a passage of ${from.join("; ")}. Click to accept it for this line.`,
+        onclick: () => { CD.active = CD.visible.indexOf(i); CD.dim = di; setCode(i, di, k); } }, `${d.categories[k].name} ✓`))));
   });
   const note = e._note || "";
   tr.append(el("td", { class: "note" }, el("button", { type: "button", class: "note-btn" + (note ? " has" : ""), title: note || "Add a note (N)",
@@ -312,7 +341,7 @@ function editNote(i) {
   inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp && td.contains(inp)) refreshRow(i); }, 150));
 }
 function codingKeys(ev) {
-  if (S.page !== "code" || !CD.proj || $("#cd-code").hidden || !$("#cd-form").hidden || !$("#drawer").hidden && ev.key !== "Escape") return;
+  if (S.page !== "code" || !CD.proj || CD.proj.kind === "reading" || $("#cd-code").hidden || !$("#cd-form").hidden || !$("#drawer").hidden && ev.key !== "Escape") return;
   if (ev.target.closest("input, select, textarea, .cat-menu") || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const P = CD.proj, i = CD.visible[CD.active];
   if (i === undefined) return;
@@ -435,10 +464,19 @@ function openForm(edit) {
   $("#cd-empty").hidden = true;
   $("#cd-form-new").hidden = edit;
   $("#cd-form-edit").hidden = !edit;
-  $("#cd-form-title").textContent = edit ? "Coding scheme and sample" : "New coding project";
+  const rdEdit = edit && CD.proj?.kind === "reading";
+  $$("#cd-form-edit .kwic-only").forEach(x => { x.hidden = rdEdit; });
+  if (!edit) setNewType(CD.newType || "kwic");
+  $("#cd-form-title").textContent = rdEdit ? "Coding scheme" : edit ? "Coding scheme and sample" : "New coding project";
   $("#cd-form-save").textContent = edit ? "Save" : "Create";
   const box = $("#cd-dims");
-  if (edit) {
+  if (rdEdit) {
+    const P = CD.proj;
+    $("#cd-ename").value = P.name;
+    $("#cd-form-info").textContent = `Reading project · ${rdSelectionNote(P)} · created ${P.created}.`;
+    box.replaceChildren(...P.dimensions.map(d => dimCard(d)));
+    if (!P.dimensions.length) box.append(dimCard());
+  } else if (edit) {
     const P = CD.proj;
     $("#cd-ename").value = P.name;
     $("#cd-esize").value = P.view.length;
@@ -470,7 +508,12 @@ async function saveForm() {
   const { dims, lost } = collectDims();
   showError("");
   try {
-    if (!CD.editing) {
+    if (!CD.editing && CD.newType === "reading") {
+      if (!dims.length || dims.some(d => d.categories.length < 2)) { showError("Give each dimension a name and at least two categories."); return; }
+      const r = await rdCreate(dims);
+      $("#cd-form").hidden = true;
+      await loadProjects(r.id);
+    } else if (!CD.editing) {
       if (!S.q?.text?.trim()) { showError("Run a search in Concordance first."); return; }
       if (!dims.length || dims.some(d => d.categories.length < 2)) { showError("Give each dimension a name and at least two categories."); return; }
       const seed = $("#cd-seed").value.trim();
@@ -483,6 +526,12 @@ async function saveForm() {
     } else {
       if (lost.length && !confirm(`These categories will be removed, with their codes:\n${lost.join("\n")}\n\nContinue?`)) return;
       const P = CD.proj, rq = CD.requery;
+      if (P.kind === "reading") {
+        await api(`/api/coding/${P.id}${cq()}`, { name: $("#cd-ename").value, dimensions: dims, corpus: S.corpus }, "PUT");
+        $("#cd-form").hidden = true;
+        await loadProjects(P.id);
+        return;
+      }
       const size = +$("#cd-esize").value || 0;
       if (rq && !rq.res) { showError("Wait for the counts of the new query."); return; }
       await api(`/api/coding/${P.id}${cq()}`, { name: $("#cd-ename").value, dimensions: dims, sample_size: rq || size === P.view.length ? null : size, corpus: S.corpus }, "PUT");
@@ -683,6 +732,14 @@ function setCodingTab(t) {
   if (t === "analyse") { buildAnalysisOptions(); if (!CD.lastAnalysis || CD.lastAnalysisFor !== CD.proj.id + CD.coder) { $("#ca-kind").value = "summary"; syncAnalysisControls(); runAnalysis(); CD.lastAnalysisFor = CD.proj.id + CD.coder; } }
 }
 
+// the kind of a new project: concordance lines (a sample of a query's hits) or whole documents
+function setNewType(t) {
+  CD.newType = t;
+  $$("#cd-type button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $("#cd-new-kwic").hidden = t !== "kwic";
+  $("#cd-new-reading").hidden = t !== "reading";
+  if (t === "reading") rdFormOptions();
+}
 async function codingNewFrom(cql, name) {
   setQuery({ qtype: "cql", text: cql });
   S.filter = null;
@@ -698,6 +755,7 @@ async function codingNewFrom(cql, name) {
   $("#cd-proj").addEventListener("change", () => openProject($("#cd-proj").value));
   $("#cd-coder").addEventListener("change", () => {
     CD.coder = $("#cd-coder").value; store.set("code.coder." + CD.proj.id, CD.coder);
+    if (CD.proj.kind === "reading") { rdOpen(CD.proj, true); return; }
     buildFilterOptions(); buildAnalysisOptions(); renderInfo(); renderLines(); CD.lastAnalysisFor = null;
     if (!$("#cd-analyse").hidden) setCodingTab("analyse");
   });
@@ -711,6 +769,7 @@ async function codingNewFrom(cql, name) {
     } catch (e) { showError(e.message); }
   });
   $("#cd-new").addEventListener("click", () => openForm(false));
+  $$("#cd-type button").forEach(b => b.addEventListener("click", () => setNewType(b.dataset.t)));
   $("#cd-edit").addEventListener("click", () => CD.proj && openForm(true));
   $("#cd-dim-add").addEventListener("click", () => $("#cd-dims").append(dimCard()));
   $("#cd-form-cancel").addEventListener("click", () => { $("#cd-form").hidden = true; $("#cd-empty").hidden = CD.projects.length > 0; });
@@ -755,6 +814,8 @@ async function codingNewFrom(cql, name) {
   window.addEventListener("resize", () => closePicker());
   $("#cd-filter").addEventListener("change", () => { CD.page = 1; renderLines(); });
   $("#cd-order").addEventListener("change", () => { CD.page = 1; renderLines(); });
+  $("#cd-sugg").checked = store.get("code.sugg", false);
+  $("#cd-sugg").addEventListener("change", e => { store.set("code.sugg", e.target.checked); renderLines(true); });
   $$("#cd-tabs button").forEach(b => b.addEventListener("click", () => setCodingTab(b.dataset.t)));
   $("#ca-kind").addEventListener("change", syncAnalysisControls);
   $("#ca-dim").addEventListener("change", syncAnalysisControls);
