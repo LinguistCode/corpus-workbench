@@ -1,5 +1,7 @@
 # Glossary
 
+_Workflow test: this line is removed in the next commit._
+
 ## Attribute
 
 A property recorded for every token (*word*, *lc*, *lemma*, *tag*, *pos*, and *sem* if present; see
