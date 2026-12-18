@@ -98,7 +98,7 @@ def test_exact_coverage_is_close_to_nominal(N, P, conf, d):
 @pytest.mark.parametrize("N,conf,d", [(200, 0.9, 0.05), (1000, 0.9, 0.1), (1000, 0.95, 0.05), (5000, 0.99, 0.02)])
 def test_conservative_p_half_covers_every_true_proportion(N, conf, d):
     # n planned with P = .5 (the default): whatever the true P, exact coverage stays within 2 points
-    # of nominal (README: worst case found -1.9 points, N = 1,000, 90%, +-10 points)
+    # of nominal (docs/source-and-server.md: worst case found -1.9 points, N = 1,000, 90%, +-10 points)
     n = sampling.cochran(N, conf, d)["n"]
     x = np.arange(n + 1)
     for P in np.linspace(0.01, 0.99, 99):
@@ -173,7 +173,7 @@ def test_sample_size_method(random_corpus):
 
 
 def test_cap_per_document_gives_unequal_inclusion_probabilities(tmp_path):
-    # README: with a maximum per document the sample is neither an equal-probability sample of hits
+    # docs/source-and-server.md: with a maximum per document the sample is neither an equal-probability sample of hits
     # nor of documents. One document with 20 hits, 20 documents with 1 hit, cap 1, n = 5.
     from corpus_factory import write_index
     from app.corpus import Corpus

@@ -84,7 +84,7 @@ class Registry:
         av = self.available()
         if not av:
             raise HTTPException(503, "No corpus yet. Create one on the Corpora page "
-                                     "(or with build_corpus.py, see README).")
+                                     "(or with build_corpus.py, see the manual's appendix).")
         return next(iter(sorted(av, key=lambda k: (k != "main", k))))
 
     def get(self, cid: str | None) -> Corpus:
