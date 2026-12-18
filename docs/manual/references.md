@@ -106,6 +106,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="kriegeskorte2009"></a>Kriegeskorte, Nikolaus, W. Kyle Simmons, Patrick S. F. Bellgowan & Chris I. Baker. 2009. Circular analysis in systems neuroscience: The dangers of double dipping. *Nature Neuroscience* 12(5). 535–540.
 
+<a id="krippendorff1995"></a>Krippendorff, Klaus. 1995. On the reliability of unitizing continuous data. *Sociological Methodology* 25. 47–76.
+
 <a id="krippendorff2004"></a>Krippendorff, Klaus. 2004. *Content analysis: An introduction to its methodology*, 2nd edn. Thousand Oaks, CA: Sage.
 
 <a id="kruskal1952"></a>Kruskal, William H. & W. Allen Wallis. 1952. Use of ranks in one-criterion variance analysis. *Journal of the American Statistical Association* 47(260). 583–621.

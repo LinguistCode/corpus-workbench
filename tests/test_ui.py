@@ -1621,3 +1621,148 @@ def test_subcorpora_as_groups(browser, tmp_path):
         assert labels <= {"Speaker A", "(none)"} and labels
         page.close()
         assert not errors, errors
+
+
+READ_DIMS = [{"name": "Stance", "categories": [{"name": "fear"}, {"name": "hope"}]},
+             {"name": "Agent", "categories": [{"name": "self"}, {"name": "other"}]}]
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_reading_project(server, browser, scheme):
+    """Whole documents: create from the form, select words (drag, Shift+click, double-click, [ ]),
+    code on two dimensions, overlap, highlight, mark as read, analyse; legible, no JS error."""
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme=scheme)
+    page = ctx.new_page()
+    errors = _watch(page)
+    page.goto(server + "/#code")
+    page.wait_for_selector("#page-code.on")
+    page.wait_for_load_state("networkidle")
+    page.click("#cd-new")
+    page.click("#cd-type button[data-t='reading']")
+    assert page.is_hidden("#cd-new-kwic") and page.is_visible("#cd-new-reading")
+    page.fill("#rd-name", f"Read {scheme}")
+    page.select_option("#rd-mode", "random")
+    page.fill("#rd-n", "3")
+    page.fill("#rd-seed", "5")
+    page.click("#cd-dim-add")
+    page.fill("#cd-dims .cd-dim:last-child .dname", "Stance")
+    page.fill("#cd-dims .cd-dim:last-child textarea", "fear\nhope")
+    page.click("#cd-dim-add")
+    page.fill("#cd-dims .cd-dim:last-child .dname", "Agent")
+    page.fill("#cd-dims .cd-dim:last-child textarea", "self\nother")
+    page.click("#cd-form-save")
+    page.wait_for_function(f"document.querySelector('#cd-proj').selectedOptions[0]?.textContent.startsWith('Read {scheme}') && RD.proj?.name === 'Read {scheme}'")
+    page.wait_for_selector("#rd-text span[data-i='40']")
+    pid = page.input_value("#cd-proj")
+    pr = _api(server, f"/api/coding/{pid}")
+    assert pr["kind"] == "reading" and len(pr["documents"]) == 3 and [d["name"] for d in pr["dimensions"]] == ["Stance", "Agent"]
+    D = pr["dimensions"]
+    assert page.eval_on_selector_all("#rd-docs .rd-doc-item", "x => x.length") == 3
+    start = _api(server, f"/api/reading/{pid}/doc/0?coder=A")["start"]
+
+    def segs():
+        return sorted(_api(server, f"/api/coding/{pid}")["codes"]["A"]["segments"], key=lambda x: x["s"])
+
+    # click + Shift+click selects words 5..12; key 1 codes the Stance, Tab then 2 the Agent
+    page.click("#rd-text span[data-i='5']")
+    page.click("#rd-text span[data-i='12']", modifiers=["Shift"])
+    assert page.eval_on_selector_all("#rd-text span.sel", "x => x.map(s => +s.dataset.i)") == list(range(5, 13))
+    with page.expect_response(lambda r: r.url.endswith("/mark") and r.ok):
+        page.keyboard.press("1")
+    page.keyboard.press("Tab")
+    with page.expect_response(lambda r: "/mark/" in r.url and r.ok):
+        page.keyboard.press("2")
+    s1 = segs()[0]
+    assert (s1["s"] - start, s1["e"] - start) == (5, 13)
+    assert s1["codes"] == {D[0]["id"]: D[0]["categories"][0]["id"], D[1]["id"]: D[1]["categories"][1]["id"]}
+    assert "Stance: fear · Agent: other" in page.text_content("#rd-list")
+    # an overlapping passage with [ and ] (keys at the last word clicked), kept with no category
+    page.keyboard.press("Escape")
+    page.click("#rd-text span[data-i='10']")
+    page.keyboard.press("[")
+    page.click("#rd-text span[data-i='20']")
+    page.keyboard.press("]")
+    assert page.eval_on_selector_all("#rd-text span.sel", "x => x.length") == 11
+    with page.expect_response(lambda r: r.url.endswith("/mark") and r.ok):
+        page.click("#rd-edit button:has-text('Keep as passage')")
+    assert [(x["s"] - start, x["e"] - start, x["codes"]) for x in segs()][1] == (10, 21, {})
+    assert page.eval_on_selector_all("#rd-gutter .rd-bar", "x => new Set(x.map(b => b.style.left)).size") == 2   # two lanes
+    # a drag selection, then H: a highlight (not a passage)
+    page.keyboard.press("Escape")
+    a, b = page.locator("#rd-text span[data-i='30']").bounding_box(), page.locator("#rd-text span[data-i='34']").bounding_box()
+    page.mouse.move(a["x"] + 1, a["y"] + a["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(b["x"] + b["width"] - 1, b["y"] + b["height"] / 2, steps=5)
+    page.mouse.up()
+    assert page.eval_on_selector_all("#rd-text span.sel", "x => x.map(s => +s.dataset.i)") == list(range(30, 35))
+    with page.expect_response(lambda r: r.url.endswith("/mark") and r.ok):
+        page.keyboard.press("h")
+    hl = _api(server, f"/api/coding/{pid}")["codes"]["A"]["highlights"]
+    assert [(x["s"] - start, x["e"] - start, x["color"]) for x in hl] == [(30, 35, "yellow")]
+    assert page.eval_on_selector_all("#rd-text span.hl-yellow", "x => x.length") == 5
+    # a double-click selects the sentence; the passage is then deleted with Del
+    page.keyboard.press("Escape")
+    page.dblclick("#rd-text span[data-i='60']")
+    sel = page.eval_on_selector_all("#rd-text span.sel", "x => x.map(s => +s.dataset.i)")
+    assert 60 in sel and sel == list(range(sel[0], sel[-1] + 1))
+    with page.expect_response(lambda r: r.url.endswith("/mark") and r.ok):
+        page.keyboard.press("2")
+    assert len(segs()) == 3
+    with page.expect_response(lambda r: "/mark/" in r.url and r.request.method == "DELETE" and r.ok):
+        page.keyboard.press("Delete")
+    assert len(segs()) == 2
+    # mark as read; Alt+Down opens the next document
+    with page.expect_response(lambda r: r.url.endswith("/done") and r.ok):
+        page.check("#rd-done")
+    assert "1 / 3" in page.text_content("#rd-prog")
+    with page.expect_response(lambda r: "/doc/1" in r.url and r.ok):
+        page.keyboard.press("Alt+ArrowDown")
+    assert page.text_content("#rd-title").startswith("2.")
+    for o in page.evaluate(AUDIT):
+        raise AssertionError(f"low contrast: {o}")
+    # analyses: overview counts the document read
+    page.click("#rd-tabs button[data-t='analyse']")
+    page.wait_for_selector("#ra-out table")
+    assert page.text_content("#ra-stats .stat:first-child .v").strip() == "1"
+    page.select_option("#ra-kind", "groups")
+    page.wait_for_selector("#ra-out table")
+    for o in page.evaluate(AUDIT):
+        raise AssertionError(f"low contrast: {o}")
+    assert not errors, errors
+    ctx.close()
+
+
+def test_kwic_lines_show_reading_passages(server, browser):
+    """A concordance-line project shows the reading passages that contain a hit; with the option on,
+    their categories on a dimension of the same name are proposed, and accepted with a click."""
+    kp = _api(server, "/api/coding", {"query": "fear", "qtype": "simple", "name": "With passages", "sample_size": 10, "seed": 2,
+                                      "dimensions": [{"name": "stance", "categories": [{"name": "Hope"}, {"name": "Fear"}]}]})["id"]
+    kv = _api(server, f"/api/coding/{kp}")
+    line = kv["view"][0]
+    rp = _api(server, "/api/reading", {"name": "Passages", "mode": "all", "dimensions": READ_DIMS, "coder": "B"})
+    D = _api(server, f"/api/coding/{rp['id']}")["dimensions"]
+    _api(server, f"/api/reading/{rp['id']}/mark", {"coder": "B", "doc": line["doc"], "s": line["start"], "e": line["end"] + 1,
+                                                   "codes": {D[0]["id"]: D[0]["categories"][0]["id"]}})
+    ctx = browser.new_context(viewport={"width": 1366, "height": 900})
+    page = ctx.new_page()
+    errors = _watch(page)
+    page.goto(server + "/#code")
+    page.wait_for_selector("#page-code.on")
+    page.wait_for_load_state("networkidle")
+    page.select_option("#cd-proj", kp)
+    page.wait_for_load_state("networkidle")
+    page.wait_for_selector("#cd-lines .cat-pick")
+    row = "#cd-lines tr[data-i='0']"
+    assert "Stance: fear (Passages, coder B)" in page.text_content(f"{row} .rd-in")
+    assert page.query_selector(".cat-sugg") is None                       # off by default
+    page.check("#cd-sugg")
+    assert page.text_content(f"{row} .cat-sugg") == "Fear ✓"
+    with page.expect_response(lambda r: r.url.endswith("/code") and r.ok):
+        page.click(f"{row} .cat-sugg")
+    dim = kv["dimensions"][0]
+    assert _api(server, f"/api/coding/{kp}")["codes"]["A"]["0"][dim["id"]] == dim["categories"][1]["id"]
+    assert page.query_selector(f"{row} .cat-sugg") is None                # accepted: no longer proposed
+    assert page.text_content(f"{row} .cat-pick .cat-name") == "Fear"
+    page.uncheck("#cd-sugg")
+    assert not errors, errors
+    ctx.close()

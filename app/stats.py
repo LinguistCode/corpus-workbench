@@ -337,6 +337,8 @@ def kruskal(groups):
         return None
     n = sum(len(g) for g in groups)
     try:
+        if np.ptp(np.concatenate(groups)) == 0:     # all values identical (recent SciPy returns nan)
+            raise ValueError
         h, p = _st.kruskal(*groups)
     except ValueError:  # all values identical
         return {"h": 0.0, "df": len(groups) - 1, "p": 1.0, "epsilon2": 0.0, "n": n}

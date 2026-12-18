@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import reading
 from .coding import CodingStore, DimensionLibrary
 from .lexicons import LexiconStore
 from .corpus import Corpus
@@ -1178,6 +1179,11 @@ def _store(corpus):
     return CodingStore(registry.get(corpus))
 
 
+def _kwic_only(pr):
+    if reading.is_reading(pr):
+        raise ValueError("This is a reading project: it has no concordance lines")
+
+
 @app.get("/api/coding")
 def coding_list(corpus: str | None = None):
     return {"projects": _store(corpus).list()}
@@ -1195,6 +1201,10 @@ def coding_create(r: CodingCreate):
 def coding_get(pid: str, corpus: str | None = None, ctx: int = 10):
     st = _store(corpus)
     pr = st.load(pid)
+    if reading.is_reading(pr):
+        c = st.c
+        meta = [c.docs[x["doc"]] if x["doc"] < c.n_docs else {"file": x.get("file", "")} for x in pr["documents"]]
+        return {**pr, "mismatch": reading.check(st, pr), "summary": st.summary(pr), "doc_meta": meta}
     out = {k: v for k, v in pr.items() if k not in ("lines",)}
     out["view"] = st.view(pr, None, max(1, min(ctx, 40)))
     out["mismatch"] = st.check(pr)
@@ -1208,14 +1218,15 @@ def coding_update(pid: str, r: CodingUpdate):
     pr = st.load(pid)
     if r.name is not None and r.name.strip():
         pr["name"] = r.name.strip()
+    rd = reading.is_reading(pr)
     if r.dimensions is not None:
-        st.set_scheme(pr, r.dimensions)
-    if r.sample_size is not None and r.sample_size != pr.get("sample_size"):
+        (reading.set_scheme if rd else lambda p, d: st.set_scheme(p, d))(pr, r.dimensions)
+    if not rd and r.sample_size is not None and r.sample_size != pr.get("sample_size"):
         if r.sample_size and r.sample_size < len(pr["lines"]):
             raise ValueError("A sample can only be enlarged (the lines already drawn stay)")
         st.extend(pr, r.sample_size)
     if r.add_coder:
-        st.add_coder(pr, r.add_coder, r.copy_from)
+        (reading.add_coder if rd else st.add_coder)(pr, r.add_coder, r.copy_from)
     if r.rename_coder:
         old, new = r.rename_coder
         new = new.strip()
@@ -1242,6 +1253,7 @@ def coding_requery(pid: str, r: CodingRequery):
     """Change the query (and subcorpus, filter) of a project: the lines still drawn keep their codes."""
     st = _store(r.corpus)
     pr = st.load(pid)
+    _kwic_only(pr)
     res = st.requery(pr, r.cql(), r.subcorpus, r.default_attr, r.flt(), r.query, r.qtype, r.sample_size, r.dry_run)
     if not r.dry_run:
         st.save(pr)
@@ -1253,6 +1265,7 @@ def coding_requery(pid: str, r: CodingRequery):
 def coding_line(pid: str, r: LineReq):
     st = _store(r.corpus)
     pr = st.load(pid)
+    _kwic_only(pr)
     st.set_removed(pr, r.line, r.removed)
     st.save(pr)
     return {"summary": st.summary(pr)}
@@ -1280,9 +1293,20 @@ def coding_dimension_delete(name: str):
 def coding_code(pid: str, r: CodeReq):
     st = _store(r.corpus)
     pr = st.load(pid)
+    _kwic_only(pr)
     entry = st.set_code(pr, r.coder, r.line, r.dim, r.cat, r.note)
     st.save(pr)
     return {"entry": entry}
+
+
+@app.get("/api/coding/{pid}/reading-passages")
+def coding_reading_passages(pid: str, corpus: str | None = None):
+    """The passages of the corpus's reading projects that contain each line's hit."""
+    st = _store(corpus)
+    pr = st.load(pid)
+    _kwic_only(pr)
+    lines = [(i, ln["doc"], ln["s"], ln["e"]) for i, ln in enumerate(pr["lines"])]
+    return {"lines": {str(i): v for i, v in reading.passages_over(st, lines).items()}}
 
 
 @app.post("/api/coding/{pid}/analysis")
@@ -1290,7 +1314,10 @@ def coding_analysis(pid: str, r: AnalysisReq):
     st = _store(r.corpus)
     pr = st.load(pid)
     t = time.time()
-    res = st.analyse(pr, r.coder, r.kind, r.dim, r.by, r.coder2, r.granularity, r.bin_size, r.n_sim)
+    if reading.is_reading(pr):
+        res = reading.analyse(st, pr, r.coder, r.kind, r.dim, r.by, r.coder2)
+    else:
+        res = st.analyse(pr, r.coder, r.kind, r.dim, r.by, r.coder2, r.granularity, r.bin_size, r.n_sim)
     res["ms"] = round((time.time() - t) * 1000)
     return res
 
@@ -1315,6 +1342,12 @@ def coding_export_csv(pid: str, corpus: str | None = None):
     buf = io.StringIO()
     buf.write("\ufeff")
     w = csv.writer(buf)
+    if reading.is_reading(pr):
+        w.writerow([f"# {pr['name']} | reading project | {reading_note(pr)}"])
+        w.writerows(reading.export_rows(st, pr))
+        fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "reading"
+        return Response(buf.getvalue(), media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{fn}.csv"'})
     w.writerow([f"# {pr['name']} | query: {pr['cql']} | subcorpus: {pr.get('subcorpus_name')} | "
                 f"{len(pr['lines'])} lines sampled from {pr['total_hits']} hits | seed {pr['seed']} | "
                 f"max per document: {pr.get('max_per_doc') or 'no limit'}"
@@ -1331,6 +1364,8 @@ def coding_export_xlsx(pid: str, corpus: str | None = None):
     """The coding project as an Excel workbook: sheet Coding (the rows of the CSV), sheet Parameters."""
     st = _store(corpus)
     pr = st.load(pid)
+    if reading.is_reading(pr):
+        return reading_xlsx(st, pr)
     head, *rows = st.export_rows(pr)
     numeric = {a["name"] for a in st.c.info()["doc_attrs"] if a["type"] == "number"}
     num = {i for i in range(head.index("file") + 1, head.index("position")) if head[i] in numeric}
@@ -1360,6 +1395,119 @@ def coding_export_xlsx(pid: str, corpus: str | None = None):
     data = xlsx.workbook([xlsx.Sheet("Coding", cols, rows), xlsx.parameters_sheet(par)])
     fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "coding"
     return xlsx_response(data, f"{fn}.xlsx")
+
+
+def reading_note(pr):
+    sel = (f"{len(pr['documents'])} documents drawn at random (seed {pr['seed']}) from {pr.get('n_eligible')}"
+           if pr.get("selection") == "random" else f"all {len(pr['documents'])} documents")
+    return f"{sel} of {pr.get('subcorpus_name') or 'Whole corpus'}"
+
+
+def reading_xlsx(st, pr):
+    head, *rows = reading.export_rows(st, pr)
+    numeric = {a["name"] for a in st.c.info()["doc_attrs"] if a["type"] == "number"}
+    num = {i for i in range(head.index("file") + 1, head.index("start")) if head[i] in numeric}
+    rows = ([as_number(v) if i in num and v not in (None, "") else v for i, v in enumerate(row)] for row in rows)
+    look = {"coder": (10,), "type": (10,), "file": (28,), "start": (8,), "end": (8,), "tokens": (8,), "text": (70, "left"),
+            "note": (40, "left")}
+    cols = [xlsx.Column(h, *look.get(h, (14,))) for h in head]
+    par = [("Project", pr["name"]), ("Kind", "reading: segments marked in whole documents"),
+           *corpus_params(st.c, pr.get("subcorpus")), ("Documents", reading_note(pr)),
+           ("Coding scheme", " | ".join(f"{d['name']}: " + ", ".join(x["name"] for x in d["categories"])
+                                        for d in pr["dimensions"])),
+           ("Coders", ", ".join(pr["codes"])),
+           ("Columns", "coder; type: segment (coded) or highlight (a reminder, never analysed); file and document "
+                       "attributes: metadata; start, end: positions of the first token and after the last token, "
+                       "counted from 0 at the start of the document; tokens: length; text: the words; one column "
+                       "per dimension: the category (empty if not coded); colour: of a highlight; note; document "
+                       "read: the coder marked the document as read"),
+           ("Project created", pr.get("created") or ""), *export_stamp()]
+    data = xlsx.workbook([xlsx.Sheet("Segments", cols, rows), xlsx.parameters_sheet(par)])
+    fn = re.sub(r"[^A-Za-z0-9_-]+", "_", pr["name"])[:60] or "reading"
+    return xlsx_response(data, f"{fn}.xlsx")
+
+
+# ---------------------------------------------------------------- reading projects (coding whole documents)
+class ReadingCreate(BaseModel):
+    corpus: str | None = None
+    subcorpus: str | None = None
+    name: str = ""
+    mode: str = "all"               # all | random
+    n: int | None = Field(None, ge=1, le=reading.MAX_DOCS)
+    seed: int | None = None
+    dimensions: list[dict] = []
+    coder: str = "A"
+
+
+class MarkReq(BaseModel):
+    corpus: str | None = None
+    coder: str
+    what: str = "segment"           # segment | highlight
+    doc: int | None = None
+    s: int | None = None
+    e: int | None = None
+    codes: dict[str, str | None] | None = None
+    note: str | None = None
+    color: str | None = None
+    to_segment: bool = False
+
+
+class DoneReq(BaseModel):
+    corpus: str | None = None
+    coder: str
+    doc: int
+    done: bool = True
+
+
+@app.post("/api/reading")
+def reading_create(r: ReadingCreate):
+    st = _store(r.corpus)
+    pr = reading.create(st, r.name, r.subcorpus, r.mode, r.n, r.seed, r.dimensions, r.coder)
+    return st.summary(pr)
+
+
+@app.get("/api/reading/{pid}/doc/{k}")
+def reading_doc(pid: str, k: int, coder: str, corpus: str | None = None):
+    st = _store(corpus)
+    return reading.document(st, st.load(pid), k, coder)
+
+
+@app.post("/api/reading/{pid}/mark")
+def reading_add(pid: str, r: MarkReq):
+    st = _store(r.corpus)
+    pr = st.load(pid)
+    if r.doc is None or r.s is None or r.e is None:
+        raise ValueError("A segment needs a document, a start and an end")
+    item = reading.add(st, pr, r.coder, r.what, r.doc, r.s, r.e, r.codes, r.note, r.color)
+    st.save(pr)
+    return item
+
+
+@app.put("/api/reading/{pid}/mark/{mid}")
+def reading_update(pid: str, mid: str, r: MarkReq):
+    st = _store(r.corpus)
+    pr = st.load(pid)
+    item = reading.update(st, pr, r.coder, mid, r.codes, r.note, r.color, r.s, r.e, r.to_segment)
+    st.save(pr)
+    return item
+
+
+@app.delete("/api/reading/{pid}/mark/{mid}")
+def reading_delete(pid: str, mid: str, coder: str, corpus: str | None = None):
+    st = _store(corpus)
+    pr = st.load(pid)
+    reading.delete(pr, coder, mid)
+    st.save(pr)
+    return {"ok": True}
+
+
+@app.post("/api/reading/{pid}/done")
+def reading_done(pid: str, r: DoneReq):
+    st = _store(r.corpus)
+    pr = st.load(pid)
+    reading.set_done(pr, r.coder, r.doc, r.done)
+    st.save(pr)
+    return {"summary": st.summary(pr)}
 
 
 @app.get("/api/coding/{pid}/project.json")
