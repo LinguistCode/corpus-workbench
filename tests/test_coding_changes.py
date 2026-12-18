@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Coding projects: changing the query of a project (the lines still drawn keep their codes),
 removing lines from the sample by hand, and the library of saved dimensions."""
 import csv

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Web pages as documents: the text of an HTML page, and the download of a list of pages and,
 optionally, of the pages they link to on the same site (depth 1).
 

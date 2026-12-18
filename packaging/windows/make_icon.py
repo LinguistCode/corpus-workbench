@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Draw the app icon (a serif lambda, for lexidion) and build lexidion.ico.
 
 The lambda is the U+03BB glyph of Gentium Book Plus Bold (SIL, Open Font Licence),

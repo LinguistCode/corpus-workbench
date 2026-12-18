@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 End-to-end test of an installed Windows app (also runs on other systems against a staged or
 checked-out app, with the current interpreter). Uses only the standard library.

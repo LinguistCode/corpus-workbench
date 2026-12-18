@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Read vertical files (one token per line, XML-like structures), such as the export of a
 Sketch Engine user corpus (Manage corpus > Download > vertical), into an index.
 

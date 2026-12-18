@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Sample size for estimating a proportion among the hits of a query (Cochran 1977).
 

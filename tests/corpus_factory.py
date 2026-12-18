@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Write a corpus index in the format of build_corpus.py from pre-tagged tokens (no spaCy needed)."""
 from __future__ import annotations
 

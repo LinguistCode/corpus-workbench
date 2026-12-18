@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Subcorpora: definitions by text types (values, number ranges, date ranges) or by lists of
 documents, their sizes, persistence and caches, and the identity of every analysis on two
 subcorpora that select the same documents in different ways."""

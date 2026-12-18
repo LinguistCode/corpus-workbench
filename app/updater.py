@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Updating the Windows app from the app itself.
 
 1. check(): ask GitHub for the latest published release (drafts and pre-releases are never

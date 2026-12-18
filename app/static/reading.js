@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // ------------------------------------------------------------------ reading projects: code passages of whole documents
 // A coding project of kind "reading" (app/reading.py): the coder reads documents and codes any run of

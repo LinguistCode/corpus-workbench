@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Excel exports: app/xlsx.py, the concordance (/api/kwic.xlsx) and coding projects
 (/api/coding/<id>/export.xlsx). The workbooks are read back with openpyxl and compared with the
 CSV exports, which hold the same lines."""

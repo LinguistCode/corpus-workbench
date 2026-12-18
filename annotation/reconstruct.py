@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Rebuild the running text of the documents of an index, to annotate it again.
 
 The index keeps, after each token, what separated it from the next one (ws.npy): nothing

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The user manual (docs/manual/*.md -> app/static/manual/index.html): the built page is up to date,
 every link, anchor, citation and image resolves, every page of the app has its chapter, the CQL
 examples run, the numbers quoted from the demo corpus are those the app computes, and the page is

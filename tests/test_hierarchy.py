@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Units of observation for text-level statistics when documents are nested (chapters in works
 in authors): choice of the unit, pooled values checked by hand, identity with the document-level
 results when no hierarchy is declared, and the type I error rate that motivates it."""

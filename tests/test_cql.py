@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """CQL engine: hand-counted results on a tiny corpus, and a brute-force comparison on a random one.
 
 Token positions of the hand corpus (documents in brackets, | = sentence boundary):

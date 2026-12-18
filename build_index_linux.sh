@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Usage: ./build_index_linux.sh /path/to/corpus [folder-attribute] [metadata.csv]
 set -e
 cd "$(dirname "$0")"

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Build the Windows app folder (and, with --installer, the setup program).
 
@@ -40,7 +41,7 @@ ROOT = HERE.parent.parent
 PYTHON_VERSION = "3.14.11"
 PYTHON_URL = f"https://api.nuget.org/v3-flatcontainer/python/{PYTHON_VERSION}/python.{PYTHON_VERSION}.nupkg"
 PYTHON_SHA256 = "8a4fa1ea5416120d30b6488ac4757cd0ccca3f132e3b7da22d696ccad30090ae"
-APP_FILES = ["build_corpus.py", "import_vertical.py", "compare_indexes.py", "reannotate.py", "README.md"]
+APP_FILES = ["build_corpus.py", "import_vertical.py", "compare_indexes.py", "reannotate.py", "README.md", "LICENSE.md"]
 APP_DIRS = ["app", "annotation", "docs"]
 TRIM = ["python/include", "python/libs", "python/Lib/ensurepip", "python/Lib/site-packages/numpy/_core/tests",
         "python/Lib/site-packages/numpy/tests"]

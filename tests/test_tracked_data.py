@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """What the repository may contain under data/: only the small demo corpus, never a full corpus."""
 import collections
 import json

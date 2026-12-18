@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Corpus info › Export a lexical matrix (/api/export/matrix, app/matrix.py): items × parts of the
 // corpus, as wide and long CSV/TSV tables in a zip with the parts and the parameters.
 // Functions only: loaded before app.js; loadInfo's Corpus info page calls matrixCard().

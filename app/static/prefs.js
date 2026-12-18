@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // Appearance settings (Settings page): colour scheme, light or dark theme, text size. Loaded in the
 // <head>, before the page is drawn, by the app and by the manual, which follows the app's settings.

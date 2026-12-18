@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Make the document fixtures of tests/test_documents.py with real libraries (python-docx,
 python-pptx, openpyxl) and LibreOffice (PDF). Run with PYTHONPATH=/tmp/ooxml."""
 import subprocess

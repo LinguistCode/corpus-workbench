@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Annotate an existing corpus again, with the other pipeline (spaCy, or unitok + TreeTagger with
 Sketch Engine's conventions), as a new corpus. The source corpus is not changed.

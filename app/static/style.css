@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Palette: aurelienamet.linguist.fr (tailwind.config.js) */
 :root {
   --primary: #024127; --primary-container: #004d40; --on-primary: #ffffff; --surface-tint: #29695b;
@@ -371,7 +372,22 @@ table.sc-doc-table tr.sc-excl td { cursor: default; color: var(--on-surface-vari
 a.btn { text-decoration: none; }
 .info-about .meta-grid { background: none; padding: 0; margin: 0 0 4px; max-width: 640px; font-size: .92em; gap: 4px 18px; }
 .info-corpora { margin-bottom: 16px; }
-.info-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+/* one attribute at a time, values wrapped: the page scrolls, never a box inside it */
+.info-sizes-card h2 { margin-top: 0; }
+.info-attrs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.info-attrs button { border: 1px solid var(--outline-variant); background: none; color: var(--on-surface-variant); border-radius: 999px; padding: 5px 14px; font-weight: 600; cursor: pointer; }
+.info-attrs button:hover { color: var(--primary); border-color: var(--primary); }
+.info-attrs button[aria-selected=true] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.info-sizes .hint { margin: 0 0 8px; }
+.info-filter { width: min(100%, 360px); margin: 0 0 10px; }
+table.info-size-table { width: 100%; max-width: 980px; }
+table.info-size-table td.val { white-space: normal; overflow-wrap: anywhere; min-width: 12em; }
+table.info-size-table td.share { width: 11em; position: relative; }
+table.info-size-table td.share .bar { position: absolute; left: 12px; right: 4.2em; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px;
+  background: linear-gradient(to right, var(--primary) var(--w), var(--surface-container) var(--w)); opacity: .55; }
+.info-sizes .row { margin-top: 10px; }
+#info-export .card { margin-bottom: 16px; }
+.info-h { margin: 28px 0 12px; }
 .info-meta-card { margin-top: 16px; }
 
 /* help */
@@ -617,6 +633,14 @@ tr.excl td:first-child { text-decoration: none; }
 
 /* metadata schema editor (Corpus info) */
 .md-wrap { overflow-x: auto; margin: 8px 0 10px; }
+/* the metadata table fits the page: headers and attribute names wrap, labels take what is left */
+#md-table { width: 100%; }
+#md-table th, #md-table td { white-space: normal; padding: 8px 6px; }
+#md-table th { letter-spacing: .03em; }
+#md-table td:first-child code { overflow-wrap: anywhere; }
+#md-table .md-label { width: 100%; min-width: 5em; max-width: 14em; }
+.info-corpora table.data { width: 100%; }
+.info-corpora td:first-child { white-space: normal; overflow-wrap: anywhere; }
 #md-table td, #md-table th { white-space: nowrap; }
 #md-table select, #md-table input { font: inherit; }
 
@@ -864,9 +888,12 @@ table.cd-lines td .rd-in { display: block; white-space: normal; color: var(--pri
 @media (max-width: 1100px) { .help-btn span { display: none; } .help-btn { padding: 5px 8px; } }
 
 /* Settings page */
-.st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px; align-items: start; }
-.st-server { margin-top: 14px; }
+/* the cards flow in columns (no holes under a short card); read top to bottom, column by column */
+.st-grid { column-width: 400px; column-gap: 14px; }
+.st-grid > .card, .st-server > .card { break-inside: avoid; margin: 0 0 14px; }
+.st-server:not([hidden]) { display: contents; }
 .st-server .mg-update { margin-top: 0; }
+#st-about p { margin: 0 0 10px; }
 .st-card .mg-fs { margin-bottom: 12px; }
 .st-card label.block select, .st-card label.block input { margin-left: 6px; }
 .st-card label.block input[type=number] { display: inline-block; width: 5em; margin-top: 0; }

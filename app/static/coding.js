@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // ------------------------------------------------------------------ coding concordance lines
 // Depends on app.js globals: $, $$, el, api, S, store, fmtInt, fmtNum, fmtP, showError, openContext,

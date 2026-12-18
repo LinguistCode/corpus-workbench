@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Document metadata for imported corpora: file-name dates, folder levels and a CSV.
 
 Same rules as build_corpus.py (kept separate so that the two scripts evolve independently):

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // WCAG 2.x contrast audit, evaluated in the page by tests/test_ui.py.
 // For every visible text node: colour (or SVG fill) against the effective background
 // (ancestor backgrounds composited with their alpha; for SVG text, the topmost <rect> under its centre).

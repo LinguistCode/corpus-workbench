@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // Frequency page, dispersion plot card: the barcode view (one lane per group of documents, dispPlot
 // in app.js), and the progression of one or more queries along the selection (POST

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Per-corpus metadata schema: what each document attribute is, how it is labelled, which
 attributes are the defaults for grouping and time, and how documents are nested.
 

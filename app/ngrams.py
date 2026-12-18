@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Word lists, n-grams and skip-grams: frequency, range, dispersion (DP) and ARF of every item of a
 corpus or subcorpus, and the counts used for key n-grams.

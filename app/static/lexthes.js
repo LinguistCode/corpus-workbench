@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // ------------------------------------------------------------------ lexicons and similar words
 // Depends on app.js / coding.js / patterns.js globals.

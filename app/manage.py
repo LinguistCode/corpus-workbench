@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Corpus management from the interface: create or import corpora, add the inverted index,
 compare two annotations, rename and delete corpora, and the settings these need (TreeTagger and
 unitok folders). This is what the command-line scripts do, for users who never open a terminal.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The relative-frequency base (per million, per 100,000, per 10,000) is a display setting: the server
 computes and returns frequencies per million, and the interface divides them by 10^6 / base
 (app.js: rf). That is only correct if every statistic the server derives from relative frequencies

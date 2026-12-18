@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Word lists and emotion lexicons (e.g. the NRC Word-Emotion Association Lexicon, which users download
 and upload themselves), turned into CQL queries so that every page of the app can use them."""
 from __future__ import annotations

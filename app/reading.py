@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Reading projects: coding whole documents while reading them.
 
 A reading project is a coding project (same folder, dimensions, coders, notes, exports) of kind

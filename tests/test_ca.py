@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Correspondence analysis and Ward clustering (app/ca.py, Corpus.contingency/correspondence).
 
 Reference values: tests/fixtures/ca_reference.json, written by tests/fixtures/ca_reference.R with

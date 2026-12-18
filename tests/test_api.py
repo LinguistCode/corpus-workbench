@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Smoke test of every API endpoint on the random corpus: status 200 and the expected keys."""
 import csv
 import importlib

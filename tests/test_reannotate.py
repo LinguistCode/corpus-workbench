@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Re-annotating a corpus (reannotate.py, annotation/reconstruct.py, /api/manage/reannotate):
 the text rebuilt from an index, the detokeniser for indexes without spacing, the round trip
 through the same annotation, and the job on the Corpora page."""

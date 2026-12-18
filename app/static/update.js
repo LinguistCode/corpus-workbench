@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // Updates (Settings page, "Updates" box, and the top-bar pill): the latest release on GitHub,
 // compared with this version; in the Windows app, download its installer (verified by the server,

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The text of a document file, as a list of paragraphs, for build_corpus.py.
 
 Formats

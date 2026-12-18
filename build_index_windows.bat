@@ -1,4 +1,5 @@
 @echo off
+@REM SPDX-License-Identifier: GPL-3.0-or-later
 setlocal
 rem Annotate your .txt files with spaCy and build data\index
 rem (run once, and again whenever the corpus changes)

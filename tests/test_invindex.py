@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Inverted index and anchor-based start positions.
 
 The planner must never change results: for every query, matching from the candidate

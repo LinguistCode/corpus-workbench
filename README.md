@@ -69,7 +69,7 @@ Lexidion Lab was called *Corpus Workbench* up to version 1.3.1. It was conceived
 
 ## Licence
 
-The code is released under the GNU General Public License v3.0 ([LICENSE](LICENSE)). The user manual (`docs/manual/`) is released under the Creative Commons Attribution 4.0 International licence ([docs/manual/LICENSE](docs/manual/LICENSE)). Third-party components keep their own licences: see [docs/windows-app.md](docs/windows-app.md#7-what-is-inside).
+The code is released under the GNU General Public License v3.0 ([LICENSE.md](LICENSE.md)). The user manual (`docs/manual/`) is released under the Creative Commons Attribution 4.0 International licence ([docs/manual/LICENSE](docs/manual/LICENSE)). Third-party components keep their own licences: see [docs/windows-app.md](docs/windows-app.md#7-what-is-inside).
 
 Copyright (C) 2026 Aurélien Amet
 

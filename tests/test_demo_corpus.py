@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The demo corpus of the Windows app (data/corpora/us-presidents-demo, made by
 packaging/make_demo_corpus.py): the documented selection, and a consistent index. When the full
 sample corpus it was cut from is present (it is not in the public repository), also check that the

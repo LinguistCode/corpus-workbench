@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Desktop app: start the server on this computer and show the interface in its own window.
 
 Started by the Windows Start-menu shortcut (`pythonw.exe -E -s -X utf8 Lexidion.pyw`), or with

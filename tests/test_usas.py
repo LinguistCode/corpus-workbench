@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """USAS semantic tags (annotation/usas.py): tag descriptions, the tagging of an index with PyMUSAS
 (when installed), its faster multi-word matching (same results as PyMUSAS's own), and the sem
 attribute in the app: CQL, word list, keywords (key semantic domains), endpoints, jobs."""

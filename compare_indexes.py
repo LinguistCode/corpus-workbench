@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Compare a corpus index with a reference annotation of the same texts, token by token: e.g. an
 index built with --pipeline treetagger against the Sketch Engine export of the same files.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Corpus export (app/export.py, /api/export): the vertical file read back by import_vertical.py,
 the XML archive parsed and compared with the index, the plain-text archive, subcorpora and
 exclusions, and the endpoint."""

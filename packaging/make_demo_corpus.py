@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Cut the demo corpus shipped with the Windows app out of the full corpus of 3,326 presidential
 speeches (data/corpora/21st-century-presidents, kept locally: it is not in the public repository),

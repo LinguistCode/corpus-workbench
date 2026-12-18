@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // Settings page: appearance (colour scheme, theme, text size: applied by prefs.js), numbers (format
 // and decimals: NUM in app.js), default analysis options, reset of the display preferences. All
@@ -83,5 +84,7 @@ function stInit() {
     location.reload();     // every page drawn again with the defaults
   });
   stApplyDefaults();
+  const v = document.querySelector("meta[name=app-version]")?.content;
+  if (v) $("#st-version").textContent = `Lexidion Lab ${v}`;
 }
 stInit();

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 End-to-end test, on Windows, of updating the installed app from the app (app/updater.py).
 Uses only the standard library.

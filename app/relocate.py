@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Corpora that sit in the wrong place in the data folder, and moving them into place.
 
 The app lists a corpus only when its index is at `<data folder>/corpora/<id>/index/meta.json`.

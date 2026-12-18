@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Run a Python script as `python script.py args`, with the script's folder first on sys.path.
 
     python -X utf8 annotation/runscript.py SCRIPT [ARGS...]

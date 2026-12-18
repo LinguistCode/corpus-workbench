@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* User manual (app/static/manual/index.html, built by docs/manual/build.py). Same palette as
    style.css; colour scheme, light or dark theme and text size follow the app's Settings (prefs.js
    sets data-scheme, data-mode and --ui-scale on <html>). */

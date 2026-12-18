@@ -65,7 +65,8 @@ also decides which items are listed. **Lexical diversity** has its own **Tokens*
 ## The Settings page
 
 **Settings**, at the bottom of the sidebar, holds the settings of the application. They are kept on
-this computer and apply to every corpus. The changes in the first four boxes apply at once.
+this computer and apply to every corpus. The boxes are laid out in columns, read from top to bottom;
+the changes in the first four apply at once.
 
 ![The Settings page](../../app/static/manual/img/settings.webp)
 
@@ -129,3 +130,11 @@ The **Updates** box checks for and installs a newer version, and holds the setti
 updates when the app starts**, saved as soon as it is ticked or unticked (see
 [Installation](installation.md#updating-and-uninstalling)). When a newer version exists, a yellow
 **Update** label in the top bar leads to this box.
+
+### About Lexidion Lab
+
+The last box gives the version and the licences. Lexidion Lab is free software, released under the
+GNU General Public License, version 3 or (at your option) any later version, and comes with no
+warranty. This manual is released under the Creative Commons Attribution 4.0 licence. Links lead to
+the source code, the text of the licence and the licences of the components included in the app
+(Python, spaCy and its models, the fonts…).

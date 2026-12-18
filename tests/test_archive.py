@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Portable corpus archives (app/archive.py, corpus_archive.py, the Corpora page's import and the
 export endpoint): exact round trip, and refusal of unsafe or damaged archives before anything
 is written."""

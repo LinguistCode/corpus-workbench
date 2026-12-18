@@ -10,16 +10,21 @@ info** page. This chapter also explains how to declare documents that are nested
 
 **Corpus info** shows the size of the corpus in each counting unit (tokens, words, words without
 numbers, letter-only words), the number of documents and sentences, the annotation, the date of
-the build, whether hyphenated words were kept whole, and a table of documents and tokens for each
-value of each category attribute. If you have several corpora, a table lists them with a
-**Switch** button. Two cards export the corpus for other tools and a lexical matrix for R or Python
+the build, and whether hyphenated words were kept whole. If you have several corpora, a table lists
+them with a **Switch** button.
+
+**Documents and tokens by attribute** shows one attribute at a time: click its name above the
+table. For each value, the table gives the number of documents, the number of tokens and their
+share of the corpus, with a bar. A long list shows its first 20 values (**Show all** lists the
+others) and has a field to find a value. Then come the **Metadata** table (below) and, under
+**Exports**, two cards that export the corpus for other tools and a lexical matrix for R or Python
 (see [Exporting](exporting.md#the-corpus)).
 
 ![Corpus info](../../app/static/manual/img/corpus-info.webp)
 
 ## The metadata settings
 
-At the bottom of **Corpus info**, the **Metadata** table has one row per attribute:
+In **Corpus info**, the **Metadata** table has one row per attribute:
 
 ![The metadata settings of the demo corpus](../../app/static/manual/img/metadata-editor.webp)
 

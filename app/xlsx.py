@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Excel workbooks (.xlsx, Office Open XML) for exports, written with openpyxl in write-only mode
 (rows go to a temporary file as they come, so 200,000 concordance lines do not sit in memory as
 cells).

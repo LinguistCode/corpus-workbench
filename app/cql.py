@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 A CQL (Corpus Query Language) engine over a positional numpy index.
 

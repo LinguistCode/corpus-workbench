@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Updating the app from the app (app/updater.py and the /api/update endpoints), against a fake
 GitHub on this computer: version comparison, the release's installer found and verified (size and
 SHA-256 digest), refused when it does not match, cancelled, started with the right command line,
