@@ -66,3 +66,7 @@ python -m pytest
 The tests cover the statistics against reference values, the CQL engine, the import pipelines, the interface (including WCAG contrast) and the manual. They run on Linux and Windows on GitHub Actions. See [docs/testing.md](docs/testing.md).
 
 Lexidion Lab was called *Corpus Workbench* up to version 1.3.1. It was conceived and supervised by Aurélien Amet.
+
+## Licence
+
+The code is released under the GNU General Public License v3.0 ([LICENSE](LICENSE)). The user manual (`docs/manual/`) is released under the Creative Commons Attribution 4.0 International licence ([docs/manual/LICENSE](docs/manual/LICENSE)). Third-party components keep their own licences: see [docs/windows-app.md](docs/windows-app.md#7-what-is-inside).
