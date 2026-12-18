@@ -106,7 +106,10 @@ the keyboard:
 [Concordance](concordance.md#reading-the-results), the columns can be resized by dragging the edge
 of their header, and long contexts wrap over several lines with the node on the line where the
 left context ends. **Shade alternate lines** puts a light background on every other line (the same
-setting as in the Concordance's View menu).
+setting as in the Concordance's View menu). **Line details** chooses what is shown about the source
+of each line (document number, file name, position in the document, metadata) and whether above
+the line or in the first column: the same settings as in the Concordance's
+[View](concordance.md#view) menu.
 
 With **Next line when done** checked, the cursor moves on once every dimension of a line is coded.
 **Show** filters the lines: all, not fully coded, fully coded, with a note, removed from the
@@ -218,7 +221,12 @@ saves it with no category yet. Clicking a coded word, a bar in the margin or an 
 opens its passage: its categories can then be changed (clicking the chosen category again, or
 <kbd>0</kbd>, removes it), a note added (<kbd>N</kbd>), or the passage deleted (<kbd>Del</kbd>).
 <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd> moves to the previous or next document. Every change is
-saved at once.
+saved at once; clicks made while the previous change is being saved are applied in turn, to the
+same passage.
+
+**Find a document**, above the list, keeps the documents whose file name or metadata contain every
+word typed (case and accents ignored); <kbd>Enter</kbd> opens the first one, <kbd>Esc</kbd> shows
+the whole list again.
 
 **Passages may overlap**, also within one coder and one category: a long passage can contain
 shorter ones. Coded words are underlined, and the margin shows one bar per passage, in as many

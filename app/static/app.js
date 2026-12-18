@@ -492,6 +492,64 @@ function refLabel(meta) {
   return parts.length ? parts.join(" · ") : meta.file;
 }
 
+// ------------------------------------------------------------------ line details (source of a hit)
+// What is shown about the source of each line of a concordance or a coding table, and where:
+// above the line in small type (as in Sketch Engine) or in a column. Kept per app (localStorage
+// corpus.details); attributes that the open corpus lacks are skipped.
+const DET_FIXED = [["doc", "Document number", "The document's rank in the corpus, counted from 1"],
+  ["file", "File name", "The file the document was imported from"],
+  ["dpos", "Position in the document", "Rank of the node's first token in its document, counted from 1"]];
+function detSettings() {
+  const d = store.get("details", null) || {};
+  const keys = d.keys || ["doc", "file", ...kwicKeys(null).filter(k => k !== "file").slice(0, 2)];
+  return { place: d.place === "column" ? "column" : "above", keys };
+}
+function detSave(ch) {
+  store.set("details", { ...detSettings(), ...ch });
+  detSync();
+  if (S.kwic?.res) renderKwic(S.kwic.res);
+  if (typeof CD !== "undefined" && CD.proj && $("#cd-lines").tBodies.length) renderLines(true);
+}
+// the parts shown for a line ({ doc, dpos, meta }), in the order of the options
+function detParts(l) {
+  const keys = new Set(detSettings().keys), out = [];
+  for (const [k] of DET_FIXED) {
+    if (!keys.has(k)) continue;
+    if (k === "doc" && l.doc != null) out.push(["doc", `doc #${l.doc + 1}`]);
+    if (k === "file" && l.meta?.file) out.push(["file", l.meta.file]);
+    if (k === "dpos" && l.dpos != null) out.push(["dpos", `token ${fmtInt(l.dpos)}`]);
+  }
+  for (const a of docAttrs()) if (a.name !== "file" && keys.has(a.name) && l.meta?.[a.name] != null && l.meta[a.name] !== "")
+    out.push([a.name, `${a.label}: ${l.meta[a.name]}`]);
+  return out;
+}
+const detText = l => detParts(l).map(p => p[1]).join(" · ");
+const detTitle = l => [l.doc != null ? `document #${l.doc + 1}` : null, l.dpos != null ? `token ${fmtInt(l.dpos)} of the document` : null,
+  ...Object.entries(l.meta || {}).map(([k, x]) => `${attrLabel(k)}: ${x}`)].filter(Boolean).join("\n");
+// the small line above a hit
+function detRow(l, span, cls = "", onclick = null) {
+  const parts = detParts(l);
+  return el("tr", { class: "kmeta" + (cls ? " " + cls : "") }, el("td", { colspan: span, title: detTitle(l), onclick },
+    parts.length ? parts.flatMap(([k, t], j) => [j ? el("span", { class: "sep", "aria-hidden": "true" }, " • ") : "", el("span", { class: "d-" + k }, t)]) : "\u00a0"));
+}
+// the options, in the concordance's View menu and the coding toolbar (.det-opts)
+function buildDetailOpts() {
+  const opts = [...DET_FIXED, ...docAttrs().filter(a => a.name !== "file").map(a => [a.name, a.label, ""])];
+  $$(".det-opts").forEach(box => box.replaceChildren(
+    el("label", { title: "Where the source of each line (document, file, metadata) is shown" }, "Source ",
+      el("select", { class: "det-place", onchange: e => detSave({ place: e.target.value }) },
+        el("option", { value: "above" }, "above each line"), el("option", { value: "column" }, "in a column"))),
+    el("div", { class: "det-keys", role: "group", "aria-label": "Details shown" }, el("span", { class: "dim" }, "Details:"),
+      ...opts.map(([k, label, title]) => el("label", { title }, el("input", { type: "checkbox", value: k, onchange: () =>
+        detSave({ keys: opts.map(o => o[0]).filter(x => box.querySelector(`.det-keys input[value="${x}"]`)?.checked) }) }), " " + label)))));
+  detSync();
+}
+function detSync() {
+  const d = detSettings();
+  $$(".det-place").forEach(s => { s.value = d.place; });
+  $$(".det-keys input").forEach(c => { c.checked = d.keys.includes(c.value); });
+}
+
 // ------------------------------------------------------------------ Cochran sample size
 const pctPts = x => `${+(x * 100).toFixed(2)}`;
 function cochranLabel(c) {
@@ -573,28 +631,33 @@ function renderKwic(res) {
   const t = $("#k-table");
   // the sentence view, and the paragraph layout of the KWIC view: one cell, the text runs on
   const sentence = v.view === "sentence" || v.layout === "para";
-  t.className = "kwic" + (sentence ? " sentence" : "");
+  // the source of each line: above it (a row of its own, spanning the table) or in a column
+  const above = detSettings().place === "above";
+  t.className = "kwic" + (sentence ? " sentence" : "") + (above ? " det-above" : "");
   t.style.width = "";
-  if (sentence) t.replaceChildren(el("colgroup", {}, el("col", { style: "width:52px" }), el("col", { style: "width:170px" }), el("col")));
-  else { t.replaceChildren(); kwicHead(t, "kwic", KWIC_COLS); }
+  if (sentence) t.replaceChildren(el("colgroup", {}, el("col", { style: "width:52px" }), above ? "" : el("col", { style: "width:170px" }), el("col")));
+  else { t.replaceChildren(); kwicHead(t, above ? "kwic-above" : "kwic", above ? KWIC_COLS.filter(c => c.key !== "ref") : KWIC_COLS); }
   const body = el("tbody");
   const offset = (res.page - 1) * res.page_size;
+  const span = (sentence ? 3 : 5) - (above ? 1 : 0);
   res.lines.forEach((l, i) => {
+    const z = i % 2 ? "z" : "";
     const n = el("td", { class: "n" }, String(offset + i + 1));
-    const ref = el("td", { class: "ref", title: Object.entries(l.meta).map(([k, x]) => `${k}: ${x}`).join("\n"), onclick: () => openContext(l) }, refLabel(l.meta));
+    if (above) body.append(detRow(l, span, z, () => openContext(l)));
+    const ref = above ? "" : el("td", { class: "ref", title: detTitle(l), onclick: () => openContext(l) }, detText(l) || refLabel(l.meta));
     if (sentence) {
-      body.append(el("tr", {}, n, ref, el("td", { class: "sent" }, tokRun(l.left, v.show, true),
+      body.append(el("tr", { class: z }, n, ref, el("td", { class: "sent" }, tokRun(l.left, v.show, true),
         el("span", { class: "nd", onclick: () => openContext(l) }, tokRun(l.node, v.show)), l.right.length && l.node.at(-1).at(-1) ? " " : "", tokRun(l.right, v.show))));
     } else {
-      body.append(el("tr", {}, n, ref,
+      body.append(el("tr", { class: z }, n, ref,
         el("td", { class: "left" }, el("div", { class: "kx" }, el("span", {}, tokRun(l.left, v.show)))),
         el("td", { class: "node", onclick: () => openContext(l) }, el("div", { class: "kx" }, tokRun(l.node, v.show))),
         el("td", { class: "right" }, el("div", { class: "kx" }, tokRun(l.right, v.show)))));
     }
   });
-  if (!res.lines.length) body.append(el("tr", {}, el("td", { colspan: sentence ? 3 : 5, class: "empty" }, "No hits. Check the query, the subcorpus or the filter.")));
+  if (!res.lines.length) body.append(el("tr", {}, el("td", { colspan: span, class: "empty" }, "No hits. Check the query, the subcorpus or the filter.")));
   t.append(body);
-  if (!sentence) { if (!store.get("cols.kwic", null)) kwicFitNode(t); kwicWatch(t); }
+  if (!sentence) { if (!store.get("cols." + t._kind, null)) kwicFitNode(t); kwicWatch(t); }
 
   const pages = Math.max(1, Math.ceil(res.total / res.page_size));
   const p = $("#k-pager");
@@ -1815,6 +1878,7 @@ async function loadInfo() {
   else if (I.default_group) by.value = "doc_attr:" + I.default_group;
   fillExamples();
   buildFreqMenu();
+  buildDetailOpts();
   buildCmpOptions();
   buildTimeOptions();
   buildCgOptions();

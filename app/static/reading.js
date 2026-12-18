@@ -38,6 +38,7 @@ const rdData = () => {
   return d;
 };
 async function rdOpen(P, keep) {
+  if (!keep && RD.proj?.id !== P.id) $("#rd-find").value = "";
   RD.proj = P;
   $("#rd-main").hidden = false;
   const mm = $("#rd-mismatch");
@@ -60,11 +61,26 @@ function rdDocList() {
   const P = RD.proj, d = rdData(), done = new Set(d.done);
   const count = {};
   d.segments.forEach(x => { count[x.doc] = (count[x.doc] || 0) + 1; });
-  $("#rd-docs").replaceChildren(...P.documents.map((x, k) => el("button", { type: "button", class: "rd-doc-item" + (k === RD.k ? " on" : "") + (done.has(x.doc) ? " done" : ""),
+  const hits = rdFound();
+  $("#rd-doc-list").replaceChildren(...P.documents.map((x, k) => hits && !hits.has(k) ? "" : el("button", { type: "button", class: "rd-doc-item" + (k === RD.k ? " on" : "") + (done.has(x.doc) ? " done" : ""),
     title: x.file, onclick: () => rdLoadDoc(k) },
     el("span", { class: "rd-doc-n" }, done.has(x.doc) ? "✓" : String(k + 1)),
     el("span", { class: "rd-doc-name" }, refLabel(P.doc_meta?.[k] || { file: x.file })),
-    count[x.doc] ? el("span", { class: "rd-doc-count", title: `${count[x.doc]} passages` }, String(count[x.doc])) : "")));
+    count[x.doc] ? el("span", { class: "rd-doc-count", title: `${count[x.doc]} passages` }, String(count[x.doc])) : "")),
+    hits && !hits.size ? el("p", { class: "hint rd-nofind" }, "No document of the project matches.") : "");
+}
+// Find a document: every word typed must occur in its file name or one of its metadata values
+// (case and accents ignored). Returns the ranks found, or null when nothing is typed.
+const rdFold = s => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+function rdFound() {
+  const words = rdFold($("#rd-find").value).split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const P = RD.proj, out = new Set();
+  P.documents.forEach((x, k) => {
+    const hay = rdFold([x.file, ...Object.values(P.doc_meta?.[k] || {})].join("\u0001"));
+    if (words.every(w => hay.includes(w))) out.add(k);
+  });
+  return out;
 }
 
 // ------------------------------------------------------------------ one document
@@ -184,11 +200,28 @@ function rdSelText() {
 }
 
 // ------------------------------------------------------------------ the side panel
+// Changes are saved one after the other: a click made while the previous change is being saved
+// waits for it, then applies to the passage as it is then (the one just created from the selection,
+// not a second passage), so that no click is lost or misapplied on a slow disk.
+function rdQueue(fn) {
+  RD.queue = (RD.queue || Promise.resolve()).then(fn).catch(e => showError(e.message));
+  return RD.queue;
+}
+// a category chosen for dimension di: codes the selection (a new passage) or the active passage
+function rdPick(di, ci, btn) {
+  btn?.classList.add("pending");
+  rdQueue(async () => {
+    const d = RD.proj.dimensions[di], it = RD.active ? rdItem(RD.active) : null;
+    if (!d || ci >= d.categories.length) return;
+    if (RD.sel) await rdCreate1(d, ci);
+    else if (it && !rdIsHl(it)) await rdSetCode(it, d, ci);
+  }).finally(() => btn?.classList.remove("pending"));
+}
 function rdCatRow(d, di, current, onPick) {
   return el("div", { class: "rd-dim" + (di === RD.dim ? " cur" : "") },
     el("div", { class: "rd-dim-name", onclick: () => { RD.dim = di; rdPanel(); } }, d.name),
     el("div", { class: "rd-cats" }, d.categories.map((c, ci) => el("button", { type: "button", class: "rd-cat" + (current === c.id ? " on" : ""), style: catStyle(ci),
-      title: ci < 9 && di === RD.dim ? `Key ${ci + 1}` : "", onclick: () => onPick(di, ci) },
+      title: ci < 9 && di === RD.dim ? `Key ${ci + 1}` : "", onclick: ev => onPick(di, ci, ev.currentTarget) },
       ci < 9 && di === RD.dim ? el("kbd", {}, String(ci + 1)) : "", c.name))));
 }
 function rdPanel() {
@@ -203,16 +236,16 @@ function rdPanel() {
         el("button", { type: "button", class: "btn small", onclick: () => rdDelete(act.id) }, "Delete")));
   } else if (act) {
     box.replaceChildren(el("h3", {}, "Passage"), el("p", { class: "rd-excerpt" }, rdExcerpt(act.text, 14), el("span", { class: "hint" }, ` (${fmtInt(act.e - act.s)} tokens)`)),
-      ...P.dimensions.map((d, di) => rdCatRow(d, di, act.codes?.[d.id], (dd, ci) => rdSetCode(act, dd, ci))),
+      ...P.dimensions.map((d, di) => rdCatRow(d, di, act.codes?.[d.id], rdPick)),
       rdNoteBox(act),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn small", title: "Del", onclick: () => rdDelete(act.id) }, "Delete passage"),
         el("button", { type: "button", class: "btn small", title: "Esc", onclick: () => rdClear() }, "Close")));
   } else if (RD.sel) {
     box.replaceChildren(el("h3", {}, "Selection"), el("p", { class: "rd-excerpt" }, rdExcerpt(rdSelText(), 14), el("span", { class: "hint" }, ` (${fmtInt(RD.sel.e - RD.sel.s)} tokens)`)),
       el("p", { class: "hint" }, P.dimensions.length ? "Choose a category to code the passage:" : "This project has no dimension yet: add one with Scheme."),
-      ...P.dimensions.map((d, di) => rdCatRow(d, di, null, (dd, ci) => rdCreate1(dd, ci))),
+      ...P.dimensions.map((d, di) => rdCatRow(d, di, null, rdPick)),
       el("div", { class: "row" },
-        el("button", { type: "button", class: "btn small", title: "Code later: a passage with no category yet", onclick: () => rdCreate1(null) }, "Keep as passage"),
+        el("button", { type: "button", class: "btn small", title: "Code later: a passage with no category yet", onclick: () => rdQueue(() => RD.sel && rdCreate1(null)) }, "Keep as passage"),
         el("span", { class: "rd-colors" }, HL_COLORS.map(c => el("button", { type: "button", class: `rd-color hl-${c}`, title: `Highlight (${c}): a reminder, not a code (H)`, "aria-label": `highlight ${c}`, onclick: () => rdHighlight(c) }))),
         el("button", { type: "button", class: "btn small", title: "Esc", onclick: () => rdClear() }, "Cancel")));
   } else {
@@ -390,9 +423,8 @@ function rdKeys(ev) {
     RD.dim = (RD.dim + (ev.key === "ArrowLeft" || (ev.key === "Tab" && ev.shiftKey) ? -1 : 1) + P.dimensions.length) % P.dimensions.length;
     rdPanel();
   } else if (/^[1-9]$/.test(ev.key) && (RD.sel || (act && !rdIsHl(act))) && P.dimensions[RD.dim]) {
-    const d = P.dimensions[RD.dim], ci = +ev.key - 1;
-    if (ci >= d.categories.length) return;
-    if (RD.sel) rdCreate1(d, ci); else rdSetCode(act, d, ci);
+    if (+ev.key - 1 >= P.dimensions[RD.dim].categories.length) return;
+    rdPick(RD.dim, +ev.key - 1, $$("#rd-edit .rd-dim")[RD.dim]?.querySelectorAll(".rd-cat")[+ev.key - 1]);
   } else if (ev.key === "0" && act && !rdIsHl(act) && P.dimensions[RD.dim]) rdUpdate(act.id, { codes: { [P.dimensions[RD.dim].id]: null } });
   else if ((ev.key === "h" || ev.key === "H") && RD.sel) rdHighlight(HL_COLORS[0]);
   else if ((ev.key === "n" || ev.key === "N") && act) $("#rd-edit .rd-note")?.focus();
@@ -480,6 +512,16 @@ async function rdRunAnalysis() {
   $("#rd-mode").addEventListener("change", rdModeSync);
   $("#rd-text").addEventListener("mouseup", rdMouseUp);
   $("#rd-text").addEventListener("mousedown", e => { if (e.shiftKey || e.detail >= 2) e.preventDefault(); });   // no native word selection
+  const find = $("#rd-find");
+  find.addEventListener("input", () => { if (RD.proj) rdDocList(); });
+  find.addEventListener("keydown", e => {
+    if (e.key === "Escape") { find.value = ""; rdDocList(); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const k = [...(rdFound() || [])][0];
+      if (k !== undefined) rdLoadDoc(k);
+    }
+  });
   $("#rd-prev").addEventListener("click", () => rdLoadDoc(RD.k - 1));
   $("#rd-next").addEventListener("click", () => rdLoadDoc(RD.k + 1));
   $("#rd-done").addEventListener("change", e => rdSetDone(e.target.checked));

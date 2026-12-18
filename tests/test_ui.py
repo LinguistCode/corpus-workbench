@@ -570,7 +570,8 @@ def test_kwic_columns_resize_and_contexts_wrap(server, browser, scheme):
     page = ctx.new_page()
     errors = _watch(page)
     page.goto(server + "/#kwic")
-    page.evaluate("localStorage.removeItem('corpus.cols.kwic'); localStorage.removeItem('corpus.view')")
+    page.evaluate("localStorage.removeItem('corpus.cols.kwic'); localStorage.removeItem('corpus.view');"
+                  "localStorage.setItem('corpus.details', JSON.stringify({place: 'column'}))")   # the Source column
     page.fill("#q-basic", "fear")
     page.press("#q-basic", "Enter")
     page.wait_for_selector("table.kwic td.node .kx")
@@ -639,7 +640,117 @@ def test_kwic_columns_resize_and_contexts_wrap(server, browser, scheme):
     page.click("[data-menu=view]")
     page.click("#view-mode button[data-v=kwic]")
     page.wait_for_selector("table.kwic thead")
-    page.evaluate("localStorage.removeItem('corpus.view')")
+    page.evaluate("localStorage.removeItem('corpus.view'); localStorage.removeItem('corpus.details')")
+    assert errors == []
+    ctx.close()
+
+
+# the source of each line (document number, file, metadata), shown above it in small type
+DETAILS_JS = """sel => [...document.querySelectorAll(sel + ' tbody tr.kmeta')].map(tr => ({
+  text: tr.textContent, next: tr.nextElementSibling?.matches('tr:not(.kmeta)') && !!tr.nextElementSibling.querySelector('td.node'),
+  h: tr.getBoundingClientRect().height, size: parseFloat(getComputedStyle(tr.cells[0]).fontSize),
+  lineSize: parseFloat(getComputedStyle(tr.nextElementSibling.querySelector('td.node')).fontSize),
+  span: tr.cells[0].colSpan, cols: tr.nextElementSibling.cells.length }))"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_line_details_above_kwic_and_coding_lines(server, browser, scheme):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+    page = ctx.new_page()
+    errors = _watch(page)
+    page.goto(server + "/#kwic")
+    page.evaluate("localStorage.removeItem('corpus.details'); localStorage.removeItem('corpus.view'); localStorage.removeItem('corpus.zebra')")
+    page.reload()
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node .kx")
+    # default: above each line, no Source column; one small row per hit, over the whole width
+    assert page.eval_on_selector_all("table.kwic thead th", "ths => ths.map(t => t.textContent)") == \
+        ["#", "Left context", "Node", "Right context"]
+    rows = page.evaluate(DETAILS_JS, "table.kwic")
+    n_hits = page.locator("table.kwic tbody td.node").count()
+    assert len(rows) == n_hits > 1
+    first = _api(server, "/api/kwic", {"query": "fear", "qtype": "simple", "page": 1, "page_size": 50})["lines"][0]
+    assert rows[0]["text"].startswith(f"doc #{first['doc'] + 1} • {first['meta']['file']}")
+    for r in rows:
+        assert r["next"] and r["span"] == r["cols"] and r["size"] < r["lineSize"] and r["h"] < 30, r
+    _check_aligned(page.evaluate(ALIGN_JS, "table.kwic"))
+    for o in page.evaluate(AUDIT):
+        raise AssertionError(f"low contrast: {o}")
+    # View menu: choose the details; position in the document; a metadata attribute with its label
+    page.click("[data-menu=view]")
+    keys = page.eval_on_selector_all("#menu-view .det-keys input", "is => is.map(i => [i.value, i.checked])")
+    assert keys[:3] == [["doc", True], ["file", True], ["dpos", False]]
+    page.uncheck("#menu-view .det-keys input[value=file]")
+    page.check("#menu-view .det-keys input[value=dpos]")
+    attr = next(k for k, on in keys[3:] if not on and first["meta"].get(k))
+    page.check(f"#menu-view .det-keys input[value='{attr}']")
+    text = page.evaluate(DETAILS_JS, "table.kwic")[0]["text"]
+    assert first["meta"]["file"] not in text and f"token {first['dpos']:,}" in text
+    label = page.evaluate("n => attrLabel(n)", attr)
+    assert f"{label}: {first['meta'][attr]}" in text
+    assert page.evaluate("JSON.parse(localStorage.getItem('corpus.details')).keys").count("dpos") == 1
+    # the coding toolbar shows the same settings
+    assert page.evaluate("[...document.querySelectorAll('#cd-code .det-keys input')].filter(i => i.checked).map(i => i.value)") == \
+        page.evaluate("[...document.querySelectorAll('#menu-view .det-keys input')].filter(i => i.checked).map(i => i.value)")
+    # shading: the two rows of a hit share a colour, the next hit differs
+    page.check("#menu-view .zebra-opt")
+    bg = "n => getComputedStyle(document.querySelector(`table.kwic tbody tr:nth-child(${n})`)).backgroundColor"
+    assert page.evaluate(bg, 1) == page.evaluate(bg, 2) != page.evaluate(bg, 3) == page.evaluate(bg, 4)
+    page.uncheck("#menu-view .zebra-opt")
+    # sentence view: also above
+    page.click("#view-mode button[data-v=sentence]")
+    page.wait_for_selector("table.kwic.sentence td.sent")
+    assert page.locator("table.kwic tbody tr.kmeta").count() == n_hits
+    if not page.is_visible("#menu-view"):
+        page.click("[data-menu=view]")
+    page.click("#view-mode button[data-v=kwic]")
+    page.wait_for_selector("table.kwic thead")
+    # in a column: the Source column, with the same details
+    if not page.is_visible("#menu-view"):
+        page.click("[data-menu=view]")
+    page.select_option("#menu-view .det-place", "column")
+    page.wait_for_selector("table.kwic thead th:has-text('Source')")
+    assert page.locator("table.kwic tbody tr.kmeta").count() == 0
+    assert f"token {first['dpos']:,}" in page.text_content("table.kwic tbody td.ref")
+    page.select_option("#menu-view .det-place", "above")
+    page.wait_for_selector("table.kwic tbody tr.kmeta")
+    # clicking the details opens the document around the hit
+    if page.is_visible("#menu-view"):
+        page.click("[data-menu=view]")
+    page.click("table.kwic tbody tr.kmeta td >> nth=0")
+    page.wait_for_selector("#drawer:not([hidden]) .hit")
+    page.click("#drawer-close")
+
+    # coding table: one details row above each line, kept out of the line's own row
+    pid = _api(server, "/api/coding", {"query": "fear", "qtype": "simple", "name": f"Details {scheme}", "sample_size": 6,
+                                       "seed": 2, "dimensions": [{"name": "Sense", "categories": [{"name": "a"}, {"name": "b"}]}]})["id"]
+    page.goto(server + "/#code")
+    page.wait_for_selector("#page-code.on")
+    page.wait_for_load_state("networkidle")
+    page.select_option("#cd-proj", pid)
+    page.wait_for_load_state("networkidle")
+    page.wait_for_function("id => CD.proj?.id === id", arg=pid)
+    page.wait_for_selector("#cd-lines tr.kmeta")
+    view = _api(server, f"/api/coding/{pid}")["view"]
+    metas = page.eval_on_selector_all("#cd-lines tbody tr.kmeta", "ts => ts.map(t => [t.textContent, t.nextElementSibling.dataset.i])")
+    assert len(metas) == 6
+    for text, i in metas:
+        v = view[int(i)]
+        assert text.startswith(f"doc #{v['doc'] + 1}") and f"token {v['dpos']:,}" in text
+    assert page.eval_on_selector_all("#cd-lines thead th", "ths => ths.map(t => t.textContent)")[0] == "#"
+    # the active line's details are marked with it
+    page.keyboard.press("ArrowDown")
+    act = page.get_attribute("#cd-lines tr.active", "data-i")
+    assert page.evaluate("i => getComputedStyle(document.querySelector(`#cd-lines tr[data-i='${i}']`).previousElementSibling).boxShadow", act) != "none"
+    for o in page.evaluate(AUDIT):
+        raise AssertionError(f"low contrast: {o}")
+    # the toolbar's menu: in a column
+    page.click("#cd-code details.det-menu > summary")
+    page.select_option("#cd-code .det-place", "column")
+    page.wait_for_function("() => !document.querySelector('#cd-lines tr.kmeta')")
+    assert page.eval_on_selector_all("#cd-lines thead th", "ths => ths.map(t => t.textContent)")[0] == "# · source"
+    page.evaluate("localStorage.removeItem('corpus.details')")
     assert errors == []
     ctx.close()
 
@@ -658,18 +769,19 @@ def test_coding_menu_of_categories_removed_lines_and_saved_dimensions(server, br
     page.wait_for_load_state("networkidle")       # the first project shown, then the one selected
     page.select_option("#cd-proj", pid)
     page.wait_for_load_state("networkidle")
+    page.wait_for_function("id => CD.proj?.id === id", arg=pid)    # not the project shown first
     page.wait_for_selector("#cd-lines td.cats .cat-pick")
     # one button per dimension and line; the categories open on click
-    assert page.eval_on_selector_all("#cd-lines tbody tr:first-child .cat-pick", "bs => bs.map(b => b.textContent)") == ["choose▾"] * 2
+    assert page.eval_on_selector_all("#cd-lines tbody tr:nth-child(1 of [data-i]) .cat-pick", "bs => bs.map(b => b.textContent)") == ["choose▾"] * 2
     assert page.query_selector("#cd-lines button.cat") is None
-    page.click("#cd-lines tbody tr:first-child td.cats[data-d='0'] .cat-pick")
+    page.click("#cd-lines tbody tr:nth-child(1 of [data-i]) td.cats[data-d='0'] .cat-pick")
     assert page.eval_on_selector_all("#cat-menu .cat-opt", "os => os.map(o => o.textContent)") == ["emotion1", "concern2", "other3"]
     for o in page.evaluate(AUDIT):
         raise AssertionError(f"low contrast: {o}")
     with page.expect_response(lambda r: r.url.endswith("/code") and r.ok):
         page.click("#cat-menu .cat-opt:nth-child(2)")
     assert page.query_selector("#cat-menu") is None
-    first = page.get_attribute("#cd-lines tbody tr:first-child", "data-i")
+    first = page.get_attribute("#cd-lines tbody tr:nth-child(1 of [data-i])", "data-i")
     pr = _api(server, f"/api/coding/{pid}")
     sense = pr["dimensions"][0]
     assert pr["codes"]["A"][first][sense["id"]] == sense["categories"][1]["id"]
@@ -1660,6 +1772,49 @@ READ_DIMS = [{"name": "Stance", "categories": [{"name": "fear"}, {"name": "hope"
              {"name": "Agent", "categories": [{"name": "self"}, {"name": "other"}]}]
 
 
+# every request that changes a passage answers 600 ms late, as on a slow disk
+SLOW_MARKS_JS = """(() => { const f = window.fetch; window.fetch = async (u, o) => {
+  if (/\\/api\\/reading\\/[^/]+\\/mark/.test(String(u))) await new Promise(r => setTimeout(r, 600));
+  return f(u, o); }; })()"""
+
+
+def test_reading_clicks_while_saving(server, browser):
+    """Clicks on categories made before the previous one is saved all apply, to the same passage."""
+    pid = _api(server, "/api/reading", {"name": "Slow clicks", "mode": "all", "dimensions": READ_DIMS})["id"]
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    ctx.add_init_script(SLOW_MARKS_JS)
+    page = ctx.new_page()
+    errors = _watch(page)
+    page.goto(server + "/#code")
+    page.wait_for_selector("#page-code.on")
+    page.wait_for_load_state("networkidle")
+    page.select_option("#cd-proj", pid)
+    page.wait_for_function("id => RD.proj?.id === id", arg=pid)
+    page.wait_for_selector("#rd-text span[data-i='20']")
+    page.click("#rd-text span[data-i='3']")
+    page.click("#rd-text span[data-i='9']", modifiers=["Shift"])
+    page.wait_for_selector("#rd-edit .rd-cat")
+    # Stance: hope, then at once the Agent's name and other, while the first click is being saved
+    page.click("#rd-edit .rd-dim:nth-of-type(1) .rd-cat:nth-child(2)")
+    page.click("#rd-edit .rd-dim:nth-of-type(2) .rd-dim-name")
+    page.click("#rd-edit .rd-dim:nth-of-type(2) .rd-cat:nth-child(2)")
+    page.wait_for_function("() => document.querySelectorAll('#rd-edit .rd-cat.on').length === 2", timeout=10000)
+    page.wait_for_load_state("networkidle")
+    segs = _api(server, f"/api/coding/{pid}")["codes"]["A"]["segments"]
+    assert len(segs) == 1, segs
+    dims = _api(server, f"/api/coding/{pid}")["dimensions"]
+    assert segs[0]["codes"] == {dims[0]["id"]: dims[0]["categories"][1]["id"], dims[1]["id"]: dims[1]["categories"][1]["id"]}
+    # a second click on the same category, quickly, removes it again
+    page.click("#rd-edit .rd-dim:nth-of-type(2) .rd-cat:nth-child(1)")
+    page.click("#rd-edit .rd-dim:nth-of-type(2) .rd-cat:nth-child(1)")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(1500)
+    segs = _api(server, f"/api/coding/{pid}")["codes"]["A"]["segments"]
+    assert len(segs) == 1 and segs[0]["codes"].get(dims[1]["id"]) is None, segs
+    assert not errors, errors
+    ctx.close()
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_reading_project(server, browser, scheme):
     """Whole documents: create from the form, select words (drag, Shift+click, double-click, [ ]),
@@ -1754,6 +1909,19 @@ def test_reading_project(server, browser, scheme):
     with page.expect_response(lambda r: "/doc/1" in r.url and r.ok):
         page.keyboard.press("Alt+ArrowDown")
     assert page.text_content("#rd-title").startswith("2.")
+    # find a document by part of its file name (case ignored); Enter opens it, Escape shows all again
+    third = pr["documents"][2]["file"]
+    needle = third.rsplit(".", 1)[0][-6:].upper()
+    page.fill("#rd-find", needle)
+    found = page.eval_on_selector_all("#rd-docs .rd-doc-item", "x => x.map(b => b.title)")
+    assert third in found and all(needle.lower() in f.lower() for f in found), found
+    with page.expect_response(lambda r: "/doc/2" in r.url and r.ok):
+        page.press("#rd-find", "Enter")
+    assert page.text_content("#rd-title").startswith("3.")
+    page.fill("#rd-find", "zzz-no-such-document")
+    assert page.eval_on_selector_all("#rd-docs .rd-doc-item", "x => x.length") == 0 and page.is_visible(".rd-nofind")
+    page.press("#rd-find", "Escape")
+    assert page.eval_on_selector_all("#rd-docs .rd-doc-item", "x => x.length") == 3
     for o in page.evaluate(AUDIT):
         raise AssertionError(f"low contrast: {o}")
     # analyses: overview counts the document read

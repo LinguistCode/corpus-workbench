@@ -224,6 +224,7 @@
               <label>Context <input id="ctx" type="number" min="1" max="60" value="10"> tokens</label>
               <label title="One line: three columns, the contexts cut at the edges (drag a column edge to see more). Paragraph: the context, the node and the context run on as one text, wrapped.">Lines <select id="kwic-layout"><option value="line">one line, columns</option><option value="para">paragraph</option></select></label>
               <label title="Shade every other line of concordances, coding tables and result tables"><input type="checkbox" class="zebra-opt"> Shade alternate lines</label>
+              <div class="det-opts"></div>
               <label>Lines per page <select id="page-size"><option>20</option><option selected>50</option><option>100</option><option>250</option></select></label>
             </div>
           </div>
@@ -662,6 +663,7 @@
           <label title="Tokens of context on each side of the node">Context <select id="cd-ctx"></select></label>
           <label><input type="checkbox" id="cd-auto" checked> Next line when done</label>
           <label title="Shade every other line of concordances, coding tables and result tables"><input type="checkbox" class="zebra-opt"> Shade alternate lines</label>
+          <details class="det-menu"><summary title="What is shown about the source of each line, and where">Line details</summary><div class="det-opts"></div></details>
           <label id="cd-sugg-l" hidden title="Some hits lie inside passages coded in a reading project. Propose their categories on the dimensions of the same name (same category names), to accept line by line"><input type="checkbox" id="cd-sugg"> Suggest from reading projects</label>
           <span class="grow"></span>
           <div class="cd-progress"><div class="bar"><span id="cd-bar"></span></div><span id="cd-prog"></span></div>
@@ -702,7 +704,11 @@
       <div id="rd-read">
         <details class="hint cd-keys rd-keys"><summary>Mouse and keys</summary>Select words with the mouse (or click the first word, then <kbd>Shift</kbd>+click the last) · double-click: the sentence · triple-click: the paragraph · <kbd>[</kbd> and <kbd>]</kbd>: start and end of a passage at the last word clicked · <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd>: one sentence less or more · then <kbd>1</kbd>–<kbd>9</kbd> category · <kbd>Tab</kbd> next dimension · <kbd>H</kbd> highlight · <kbd>N</kbd> note · <kbd>Del</kbd> delete · <kbd>Esc</kbd> cancel · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> previous or next document.</details>
         <div class="rd-layout">
-          <nav class="card rd-docs" id="rd-docs" aria-label="Documents of the project"></nav>
+          <nav class="card rd-docs" id="rd-docs" aria-label="Documents of the project">
+            <input type="search" id="rd-find" class="rd-find" placeholder="Find a document…" aria-label="Find a document by its file name or metadata"
+              title="Type part of a file name or of a metadata value (several words: all must match). Enter opens the first document found.">
+            <div id="rd-doc-list"></div>
+          </nav>
           <article class="card rd-doc">
             <header class="rd-doc-head">
               <button type="button" class="btn small" id="rd-prev" title="Previous document (Alt+↑)">‹</button>
