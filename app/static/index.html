@@ -22,7 +22,7 @@
   <span class="grow"></span>
   <a class="update-pill" id="update-pill" href="#corpora" hidden title="A newer version of Lexidion Lab is available: see Updates on the Corpora page"></a>
   <label class="subc-chip" title="All searches, frequencies and collocations use this subcorpus">
-    <i data-icon="subc"></i><span class="dim">Subcorpus</span>
+    <i data-icon="subc"></i><span class="dim subc-lab">Subcorpus</span>
     <select id="subc" aria-label="Subcorpus"></select>
     <a href="#subc" class="subc-add" id="subc-add" title="Create a subcorpus" aria-label="Create a subcorpus">+</a>
   </label>
@@ -42,28 +42,28 @@
 </header>
 
 <nav class="sidebar" id="sidebar">
-  <a href="#dash" data-page="dash"><i data-icon="dash"></i><span>Dashboard</span></a>
+  <a href="#dash" data-page="dash" data-short="Dashboard"><i data-icon="dash"></i><span>Dashboard</span></a>
   <div class="nav-label">Search</div>
-  <a href="#kwic" data-page="kwic"><i data-icon="kwic"></i><span>Concordance</span></a>
-  <a href="#freq" data-page="freq"><i data-icon="freq"></i><span>Frequency</span></a>
-  <a href="#wl" data-page="wl"><i data-icon="list"></i><span>Word list</span></a>
-  <a href="#coll" data-page="coll"><i data-icon="coll"></i><span>Collocations</span></a>
-  <a href="#pat" data-page="pat"><i data-icon="pat"></i><span>Patterns</span></a>
-  <a href="#code" data-page="code"><i data-icon="tag"></i><span>Coding</span></a>
+  <a href="#kwic" data-page="kwic" data-short="Concordance"><i data-icon="kwic"></i><span>Concordance</span></a>
+  <a href="#freq" data-page="freq" data-short="Frequency"><i data-icon="freq"></i><span>Frequency</span></a>
+  <a href="#wl" data-page="wl" data-short="Word list"><i data-icon="list"></i><span>Word list</span></a>
+  <a href="#coll" data-page="coll" data-short="Collocations"><i data-icon="coll"></i><span>Collocations</span></a>
+  <a href="#pat" data-page="pat" data-short="Patterns"><i data-icon="pat"></i><span>Patterns</span></a>
+  <a href="#code" data-page="code" data-short="Coding"><i data-icon="tag"></i><span>Coding</span></a>
   <div class="nav-label">Compare</div>
-  <a href="#kw" data-page="kw"><i data-icon="key"></i><span>Keywords</span></a>
-  <a href="#cmp" data-page="cmp"><i data-icon="cmp"></i><span>Compare groups</span></a>
-  <a href="#ca" data-page="ca"><i data-icon="ca"></i><span>Correspondence analysis</span></a>
-  <a href="#time" data-page="time"><i data-icon="time"></i><span>Over time</span></a>
-  <a href="#div" data-page="div"><i data-icon="div"></i><span>Lexical diversity</span></a>
-  <a href="#lex" data-page="lex"><i data-icon="lex"></i><span>Lexicons</span></a>
-  <a href="#thes" data-page="thes"><i data-icon="thes"></i><span>Similar words</span></a>
+  <a href="#kw" data-page="kw" data-short="Keywords"><i data-icon="key"></i><span>Keywords</span></a>
+  <a href="#cmp" data-page="cmp" data-short="Compare"><i data-icon="cmp"></i><span>Compare groups</span></a>
+  <a href="#ca" data-page="ca" data-short="Corresp."><i data-icon="ca"></i><span>Correspondence analysis</span></a>
+  <a href="#time" data-page="time" data-short="Over time"><i data-icon="time"></i><span>Over time</span></a>
+  <a href="#div" data-page="div" data-short="Diversity"><i data-icon="div"></i><span>Lexical diversity</span></a>
+  <a href="#lex" data-page="lex" data-short="Lexicons"><i data-icon="lex"></i><span>Lexicons</span></a>
+  <a href="#thes" data-page="thes" data-short="Similar"><i data-icon="thes"></i><span>Similar words</span></a>
   <div class="nav-label">Corpus</div>
-  <a href="#subc" data-page="subc"><i data-icon="subc"></i><span>Subcorpora</span></a>
-  <a href="#dup" data-page="dup"><i data-icon="dup"></i><span>Duplicates</span></a>
-  <a href="#info" data-page="info"><i data-icon="info"></i><span>Corpus info</span></a>
-  <a href="#corpora" data-page="corpora"><i data-icon="db"></i><span>Corpora</span></a>
-  <a href="#help" data-page="help"><i data-icon="help"></i><span>Help</span></a>
+  <a href="#subc" data-page="subc" data-short="Subcorpora"><i data-icon="subc"></i><span>Subcorpora</span></a>
+  <a href="#dup" data-page="dup" data-short="Duplicates"><i data-icon="dup"></i><span>Duplicates</span></a>
+  <a href="#info" data-page="info" data-short="Info"><i data-icon="info"></i><span>Corpus info</span></a>
+  <a href="#corpora" data-page="corpora" data-short="Corpora"><i data-icon="db"></i><span>Corpora</span></a>
+  <a href="#help" data-page="help" data-short="Help"><i data-icon="help"></i><span>Help</span></a>
 </nav>
 
 <main id="main">
@@ -266,7 +266,7 @@
       <span class="grow"></span>
       <button type="button" id="fr-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
     </div>
-    <div class="stat-line" id="fr-summary"></div>
+    <div class="stat-line" id="fr-summary" data-empty="Type a word or a pattern above and click Search: its hits are counted by the attribute chosen under Frequency of, with dispersion measures and a dispersion plot."></div>
     <div class="cards" id="fr-stats"></div>
     <div class="card pad" id="fr-plot-card" hidden>
       <div class="prog-head">
@@ -337,7 +337,7 @@
     <div class="view-switch">
       <div class="seg" id="c-view"><button type="button" data-v="table" class="on">Table</button><button type="button" data-v="network">Network</button><button type="button" data-v="groups">By group</button></div>
     </div>
-    <div class="stat-line" id="c-summary"></div>
+    <div class="stat-line" id="c-summary" data-empty="Type a word or a pattern above and click Search: the words found around its hits are ranked by the measure chosen under Sort by."></div>
     <div id="c-view-table"><div class="card table-card"><table class="data" id="c-table"></table></div></div>
 
     <div id="c-view-network" hidden>
@@ -419,7 +419,7 @@
       <span class="grow"></span>
       <button type="button" id="kw-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
     </div>
-    <div class="stat-line" id="kw-summary"></div>
+    <div class="stat-line" id="kw-summary" data-empty="Choose a focus corpus and a reference corpus, then click Go: the items significantly more frequent in one than in the other are listed."></div>
     <div class="card table-card"><table class="data" id="kw-table"></table></div>
   </section>
 
@@ -432,12 +432,12 @@
       <div id="cmp-subcs" class="vchips" hidden></div>
       <label title="Documents shorter than this (counted in the unit chosen in the top bar: tokens, words…) are left out of the comparison (token-level and text-level tests)">Min. document size <input id="cmp-min" type="number" min="0" value="0"></label>
       <label title="Unit of observation of the text-level tests. Documents by default; when the corpus declares a hierarchy (Corpus info → Metadata, e.g. author › work for chapters), the outermost level nested in the groups, so that documents of the same work are not counted as independent observations.">Units <select id="cmp-units"><option value="auto">automatic</option></select></label>
-      <label title="Number of bootstrap replicates of each group, and of random relabellings for the permutation test (all relabellings are enumerated when there are no more than this)">Bootstrap / permutations <select id="cmp-boot"><option value="0">off</option><option value="1000">1,000 samples</option><option value="2000" selected>2,000 samples</option><option value="5000">5,000 samples</option></select></label>
-      <button type="button" id="cmp-run" class="btn primary">Go</button>
+      <span class="go-group"><label title="Number of bootstrap replicates of each group, and of random relabellings for the permutation test (all relabellings are enumerated when there are no more than this)">Bootstrap / permutations <select id="cmp-boot"><option value="0">off</option><option value="1000">1,000 samples</option><option value="2000" selected>2,000 samples</option><option value="5000">5,000 samples</option></select></label>
+      <button type="button" id="cmp-run" class="btn primary">Go</button></span>
       <span class="grow"></span>
       <button type="button" id="cmp-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
     </div>
-    <div class="stat-line" id="cmp-summary"></div>
+    <div class="stat-line" id="cmp-summary" data-empty="Type a word or a pattern above and click Search: its frequency is compared between the groups chosen, pair by pair, with token-level and text-level tests."></div>
     <div class="cards" id="cmp-stats"></div>
     <h2 class="section-title" title="Is the difference between two groups significant? Token-level (log-likelihood, Log Ratio) and text-level tests (Mann-Whitney U, Welch, bootstrap, permutation), Bonferroni-adjusted">Pairwise comparisons: significance of each difference</h2>
     <div class="card table-card"><table class="data cmp-pairs" id="cmp-pairs"></table></div>
@@ -796,8 +796,8 @@
       <label>Compare by <select id="th-by"></select></label>
       <label title="Content words on each side (nouns, verbs, adjectives, adverbs, proper nouns), within the sentence">Window ± <select id="th-win"><option>2</option><option>3</option><option selected>4</option><option>5</option></select></label>
       <label title="Words and contexts rarer than this in the selection are left out">Min. frequency <input id="th-min" type="number" min="2" value="10" style="width:5em"></label>
-      <label>Show <input id="th-top" type="number" min="5" max="200" value="30" style="width:5em"></label>
-      <button type="button" class="btn primary" id="th-run">Go</button>
+      <span class="go-group"><label>Show <input id="th-top" type="number" min="5" max="200" value="30" style="width:5em"></label>
+      <button type="button" class="btn primary" id="th-run">Go</button></span>
       <span class="grow"></span>
       <button type="button" class="btn" id="th-csv" disabled><i data-icon="download"></i> CSV</button>
     </div>
@@ -860,7 +860,7 @@
       <button type="button" id="t-csv" class="btn" disabled><i data-icon="download"></i> CSV</button>
     </div>
     <p class="alert" id="t-none" hidden>This corpus has no date or numeric document attribute, so there is no time axis. Declare one in Corpus info → Metadata (type “date” for values such as 1857 or 1857-03-12).</p>
-    <div class="stat-line" id="t-summary"></div>
+    <div class="stat-line" id="t-summary" data-empty="Type a word or a pattern above and click Search: its frequency is shown period by period, with a trend test, peaks and troughs."></div>
     <div class="cards" id="t-stats"></div>
     <div class="card pad" id="t-chart-card" hidden>
       <h2>Frequency per period</h2>

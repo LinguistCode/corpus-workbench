@@ -594,7 +594,7 @@ function renderKwic(res) {
   });
   if (!res.lines.length) body.append(el("tr", {}, el("td", { colspan: sentence ? 3 : 5, class: "empty" }, "No hits. Check the query, the subcorpus or the filter.")));
   t.append(body);
-  if (!sentence) kwicWatch(t);
+  if (!sentence) { if (!store.get("cols.kwic", null)) kwicFitNode(t); kwicWatch(t); }
 
   const pages = Math.max(1, Math.ceil(res.total / res.page_size));
   const p = $("#k-pager");
@@ -1227,7 +1227,8 @@ function boxPlot(groups, o = {}) {
   const span = max - min;
   const step = Math.pow(10, Math.floor(Math.log10(span / 4)));
   const tick = [1, 2, 2.5, 5, 10].map(m => m * step).find(t => span / t <= 6) || step * 10;
-  for (let v = Math.ceil(min / tick - 1e-9) * tick; v <= max + 1e-12; v += tick) {
+  // ticks are whole multiples of the step (no rounding drift; + 0 turns -0 into 0, never shown as "-0")
+  for (let k = Math.ceil(min / tick - 1e-9), v = k * tick + 0; v <= max + 1e-12; k++, v = k * tick + 0) {
     add("line", { x1: x(v), x2: x(v), y1: top, y2: axisY, stroke: "var(--surface-container)" });
     add("text", { x: x(v), y: axisY + 16, "text-anchor": "middle" }, fmtTick(v, tick));
   }
@@ -1749,12 +1750,16 @@ async function loadCorpora() {
   const opts = () => r.corpora.map(c => el("option", { value: c.id }, c.name));
   $("#corpus").replaceChildren(...opts());
   $("#corpus").value = S.corpus;
+  corpusTitle();
   $("#kw-refcorpus").replaceChildren(...opts());
   const other = r.corpora.find(c => c.id !== S.corpus);
   $("#kw-refcorpus").value = other ? other.id : S.corpus;
 }
+// the full name of the corpus on hover (the top bar may cut it)
+function corpusTitle() { const o = $("#corpus").selectedOptions[0]; $("#corpus").title = o ? o.textContent : ""; }
 async function switchCorpus(id) {
   S.corpus = id;
+  corpusTitle();
   store.set("corpus", id);
   S.kwic = null; S.showForm = true; S.filter = null;
   S.ranFor = { freq: null, coll: null, cmp: null, time: null };
