@@ -728,6 +728,29 @@ svg.cor-map { max-height: 78vh; }
 @media (prefers-color-scheme: dark) { :root { --zebra: #151d1c; } }
 body.zebra table.kwic tbody tr:nth-child(even), body.zebra table.data tbody tr:nth-child(even) { background: var(--zebra); }
 body.zebra table.cd-lines tbody tr.active { background: var(--hover); }
+/* source details above each line (table.det-above): two rows per hit, shaded together */
+body.zebra table.det-above tbody tr:nth-child(even) { background: none; }
+body.zebra table.det-above tbody tr.z { background: var(--zebra); }
+body.zebra table.cd-lines.det-above tbody tr.active { background: var(--hover); }
+
+/* ------------------------------------------------------------------ line details (source of each hit) */
+table.det-above tr.kmeta td { padding: 5px 8px 0; border-bottom: 0; font-size: .74em; line-height: 1.3; color: var(--on-surface-variant);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+table.det-above tr.kmeta td:hover { color: var(--primary); }
+table.det-above tr.kmeta .d-doc { font-variant-numeric: tabular-nums; }
+table.det-above tr.kmeta .d-file { font-weight: 600; }
+table.det-above tr.kmeta .sep { color: var(--outline); }
+table.kwic.det-above tr.kmeta + tr td { padding-top: 2px; }
+table.kwic.det-above tr.kmeta + tr td.n { padding-top: 4px; }
+table.kwic.det-above tr.kmeta:hover td, table.kwic.det-above tr.kmeta:has(+ tr:hover) td, table.kwic.det-above tr.kmeta:hover + tr td { background: var(--hover); }
+table.cd-lines.det-above tr.kmeta:has(+ tr.active) { background: var(--hover); box-shadow: inset 3px 0 0 var(--primary); }
+.det-opts { display: contents; }
+.det-keys { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; max-width: 520px; }
+.det-keys label { white-space: nowrap; }
+details.det-menu { position: relative; }
+details.det-menu > summary { cursor: pointer; }
+details.det-menu[open] > .det-opts { display: flex; flex-direction: column; gap: 8px; position: absolute; z-index: 20; top: calc(100% + 6px); left: 0;
+  width: max-content; max-width: 520px; padding: 12px; background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 
 /* ------------------------------------------------------------------ reading projects (reading.js) */
 :root { --hl-yellow: #fbefb0; --hl-green: #cdeccd; --hl-blue: #d3e3fb; --hl-pink: #f9d3e1; --hl-orange: #fddcbc; --rd-sel: #b8dccf; --rd-seg: #29695b; }
@@ -735,6 +758,8 @@ body.zebra table.cd-lines tbody tr.active { background: var(--hover); }
 .rd-layout { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr) minmax(250px, 320px); gap: 14px; align-items: start; }
 .rd-docs, .rd-panel { position: sticky; top: calc(var(--appbar-h) + 10px); max-height: calc(100vh - var(--appbar-h) - 30px); overflow-y: auto; padding: 6px; }
 .rd-panel { padding: 12px 14px; }
+.rd-find { width: 100%; margin: 0 0 6px; position: sticky; top: -6px; z-index: 1; }
+.rd-nofind { padding: 4px 8px; }
 .rd-doc-item { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; border-radius: 6px; background: none; color: var(--on-surface); font: inherit; font-size: .88em; text-align: left; padding: 5px 8px; cursor: pointer; }
 .rd-doc-item:hover { background: var(--hover); }
 .rd-doc-item.on { background: var(--secondary-container); font-weight: 700; }
@@ -775,6 +800,7 @@ body.zebra table.cd-lines tbody tr.active { background: var(--hover); }
 .rd-cat.on::before { background: var(--t); }
 .rd-cat kbd { font: .8em var(--font-mono); color: var(--on-surface-variant); }
 .rd-cat.on kbd { color: inherit; }
+.rd-cat.pending { border-color: var(--c); box-shadow: 0 0 0 2px var(--c); cursor: progress; }   /* clicked, being saved */
 .rd-colors { display: inline-flex; gap: 5px; align-items: center; }
 .rd-color { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--outline-variant); cursor: pointer; padding: 0; }
 .rd-color.hl-yellow { background: var(--hl-yellow); } .rd-color.hl-green { background: var(--hl-green); } .rd-color.hl-blue { background: var(--hl-blue); }

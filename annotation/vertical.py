@@ -77,11 +77,26 @@ class Report:
             self.examples.append(msg)
 
 
+TAGS_RE = re.compile(r'<[^<>\t]*>')
+
+
+def split_tags(line):
+    """A line made only of several structure tags ("</s><s>", "</p> <p>") as its separate tags,
+    so that they are read as structures and never as a token; any other line unchanged."""
+    if line.count("<") < 2 or "\t" in line:
+        return [line]
+    tags = TAGS_RE.findall(line)
+    if len(tags) >= 2 and not TAGS_RE.sub("", line).strip() and all(STRUCT_RE.match(t) for t in tags):
+        return tags
+    return [line]
+
+
 def iter_lines(paths):
     for p in paths:
         with open(p, encoding="utf-8-sig", errors="replace") as f:
             for line in f:
-                yield p, line.rstrip("\n").rstrip("\r")
+                for part in split_tags(line.rstrip("\n").rstrip("\r")):
+                    yield p, part
 
 
 def sniff(paths, n_lines=200_000):

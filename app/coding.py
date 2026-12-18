@@ -341,7 +341,8 @@ class CodingStore:
             else:
                 left = right = ""
                 meta = {"file": ln["file"]}
-            out.append({"i": i, "start": a, "end": b, "doc": d, "meta": meta, "left": left, "node": ln["node"],
+            out.append({"i": i, "start": a, "end": b, "doc": d, "meta": meta,
+                        "dpos": a - ds + 1 if ok else None, "left": left, "node": ln["node"],
                         "right": right, "ws_left": bool(ok and a > 0 and c.ws[a - 1]),
                         "ws_right": bool(ok and c.ws[b - 1]), "removed": bool(ln.get("removed"))})
         return out

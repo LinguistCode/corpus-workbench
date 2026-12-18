@@ -1202,6 +1202,7 @@ class Corpus:
                 lo, hi = max(ds, a - ctx), min(de, b + ctx)
             lines.append({
                 "id": int(i), "start": a, "end": b, "doc": d, "meta": self.doc_label(d),
+                "dpos": a - int(ds) + 1,      # position of the node in its document, from 1
                 "left": self._tokens(lo, a),
                 "node": self._tokens(a, b),
                 "right": self._tokens(b, hi),

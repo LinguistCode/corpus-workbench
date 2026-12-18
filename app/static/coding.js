@@ -148,10 +148,19 @@ function renderLines(keepActive) {
   const t = $("#cd-lines");
   closePicker();
   t.replaceChildren();
-  kwicHead(t, "code", [{ key: "src", label: "# · source", w: "118px" }, { key: "left", label: "Left context", w: null, cls: "left" },
+  const above = detSettings().place === "above";
+  t.classList.toggle("det-above", above);
+  kwicHead(t, above ? "code-above" : "code", [above ? { key: "src", label: "#", w: "64px" } : { key: "src", label: "# · source", w: "118px" }, { key: "left", label: "Left context", w: null, cls: "left" },
     { key: "node", label: "Node", w: "130px", cls: "node" }, { key: "right", label: "Right context", w: null },
     ...P.dimensions.map((d, k) => ({ key: "dim" + k, label: d.name, w: "160px", cls: "dimh" })), { key: "note", label: "Note", w: "130px" }]);
-  t.append(el("tbody", {}, slice.length ? slice.map(i => lineRow(i, other)) : [el("tr", {}, el("td", { colspan: 5 + P.dimensions.length, class: "empty" },
+  const span = 5 + P.dimensions.length;
+  t.append(el("tbody", {}, slice.length ? slice.flatMap((i, k) => {
+    const tr = lineRow(i, other), z = k % 2 ? "z" : "";
+    if (z) tr.classList.add(z);
+    if (!above) return [tr];
+    const v = P.view[i];
+    return [detRow(v, span, z, () => { CD.active = CD.visible.indexOf(i); markActive(false); }), tr];
+  }) : [el("tr", {}, el("td", { colspan: 5 + P.dimensions.length, class: "empty" },
     f === "removed" ? "No line was removed from the sample" : P.dimensions.length ? "No lines for this filter" : "Add dimensions to the coding scheme first (Scheme & sample)"))]));
   const pager = $("#cd-pager");
   pager.replaceChildren();
@@ -172,7 +181,7 @@ function lineRow(i, other) {
   tr.append(el("td", { class: "src", title: v.meta.file }, el("b", { class: "ln" }, String(i + 1),
     el("button", { type: "button", class: "rm-btn", title: v.removed ? "Put this line back in the sample (X)" : "Remove this line from the sample, e.g. a false positive (X). Its codes are kept but no longer counted.",
       "aria-label": v.removed ? "Put the line back" : "Remove the line", onclick: () => { CD.active = CD.visible.indexOf(i); setRemoved(i, !v.removed); } }, v.removed ? "↺" : "✕")),
-    el("span", {}, refLabel(v.meta))),
+    detSettings().place === "above" ? "" : el("span", { title: detTitle(v) }, detText(v) || refLabel(v.meta))),
     el("td", { class: "left" }, el("div", { class: "kx" }, v.left + (v.ws_left ? " " : ""))),
     el("td", { class: "node", title: "Wider context (Enter)", onclick: () => openContext({ start: v.start, end: v.end }) }, el("div", { class: "kx" }, v.node)),
     el("td", { class: "right" }, el("div", { class: "kx" }, (v.ws_right ? " " : "") + v.right), passageNote(i)));
@@ -199,6 +208,7 @@ function refreshRow(i) {
   if (!tr) return;
   const f = $("#cd-filter").value;
   const nr = lineRow(i, f.startsWith("dis:") ? f.slice(4) : null);
+  if (tr.classList.contains("z")) nr.classList.add("z");
   tr.replaceWith(nr);
   markActive(false);
   kwicAlign($("#cd-lines"));

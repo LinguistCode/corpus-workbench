@@ -268,6 +268,21 @@ def test_import_without_s_or_doc_structures(tmp_path):
     assert c.docs[0]["file"] == "plain.vert" and _tokens(c, "lemma")[-2] == "sit"
 
 
+def test_import_several_tags_on_one_line(tmp_path):
+    # "</s><s>" (or "</p> <p>") on one line: read as structures, never as a token of the text
+    from annotation.vertical import split_tags
+    assert split_tags("</s><s>") == ["</s>", "<s>"]
+    assert split_tags('</p> <p id="2">') == ["</p>", '<p id="2">']
+    assert split_tags("<s>") == ["<s>"]
+    assert split_tags("<\tNN\t<-x") == ["<\tNN\t<-x"]           # a token "<"
+    assert split_tags("<3<3") == ["<3<3"] and split_tags("a<b>c<d>") == ["a<b>c<d>"]
+    text = ("<doc id=\"1\">\n<s>\nThe\tDT\tthe-x\ncat\tNN\tcat-n\n.\tSENT\t.-x\n</s><s>\nIt\tPP\tit-d\n"
+            "sat\tVVD\tsit-v\n.\tSENT\t.-x\n</s></doc>\n<doc id=\"2\"><s>\nYes\tUH\tyes-u\n</s>\n</doc>\n")
+    c, meta = _import(tmp_path, text)
+    assert _tokens(c) == ["The", "cat", ".", "It", "sat", ".", "Yes"]
+    assert meta["n_sentences"] == 3 and c.n_docs == 2 and list(c.doc_len) == [6, 1]
+
+
 def test_import_bad_lines_reported(tmp_path):
     reader = VerticalReader(["word", "tag", "lempos"], "tt-en")
     p = _write(tmp_path, "bad.vert", "<s>\nok\tNN\tok-n\nshort\n\tNN\tx-n\nodd\tNN\todd\n</s>\n")

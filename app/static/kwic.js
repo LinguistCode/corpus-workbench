@@ -38,7 +38,7 @@ function kwicWidths(table) {
 // of the table), and the left and right contexts share the rest equally, so that the node stays
 // close to both contexts.
 function kwicFitNode(table) {
-  if (table._kind !== "kwic" || !table.tBodies[0] || !table.offsetWidth) return;
+  if (!(table._kind || "").startsWith("kwic") || !table.tBodies[0] || !table.offsetWidth) return;
   const nodes = [...table.tBodies[0].querySelectorAll("td.node > .kx")];
   if (!nodes.length) return;
   const pad = 20;   // the cell's padding, and a little air

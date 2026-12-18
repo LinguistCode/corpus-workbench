@@ -129,6 +129,13 @@ the lines (after the filter, within the sample) ticked, to save them as a subcor
   no column is aligned, and nothing is cut).
 - **Shade alternate lines**: a light background on every other line, here and in the other tables
   of the app (also on the Coding page). The setting is remembered.
+- **Source**: where the source of each line is shown: *above each line* (default: a small line of
+  details over the contexts, as in Sketch Engine) or *in a column* (the **Source** column, left of
+  the contexts). **Details** chooses what is shown: the **document number** (`doc #N`, the
+  document's rank in the corpus, counted from 1), the **file name**, the **position in the
+  document** (`token N`, the rank of the node's first token in its document, counted from 1), and
+  any of the corpus's metadata attributes (shown as *Attribute: value*). Clicking the details opens
+  the document around the hit. The same settings apply to the Coding page.
 - **Lines per page**: 20, 50, 100 or 250.
 
 The view settings are remembered.
