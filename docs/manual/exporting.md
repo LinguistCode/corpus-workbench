@@ -110,10 +110,12 @@ search (up to 200,000), in the current sort order, with the current filter and s
 
 | Column | Content |
 |---|---|
+| `line` | the line's number in the export (1 = first) |
 | `file` | the document's file name |
-| one column per document attribute | its metadata |
-| `position` | the position of the hit's first token in the corpus |
+| `id` | the document's `id` attribute (for example `file34053888` in a Sketch Engine vertical file); empty when the corpus has none |
 | `left`, `node`, `right` | the left context, the hit, the right context (as many tokens as the view's context) |
+
+The other metadata of a line are in the line details of the KWIC view and in the wider context.
 
 When the lines are a sample, a first line records it: the number of lines drawn and of hits,
 Cochran's parameters when used, the seed, the maximum per document, the query and the subcorpus,
@@ -122,12 +124,9 @@ so that the sample can be drawn again.
 **Download › Excel (.xlsx)** writes `concordance.xlsx`, the same lines in the same order, in a
 workbook of two sheets:
 
-- **Concordance**: a first column `line` (the line's number in the export, 1 = first), then the
-  columns of the CSV. The left context is right-aligned and the node is bold and centred, so that
-  the nodes line up as in the KWIC view; the header row stays in place when scrolling and has
-  filter buttons. The values of number attributes (see [Metadata](metadata.md#types)) are numbers, so
-  that they sort and filter as numbers; other values, dates included, are text, exactly as in the
-  metadata.
+- **Concordance**: the columns of the CSV. The left context is right-aligned and the node is bold
+  and centred, so that the nodes line up as in the KWIC view; the header row stays in place when
+  scrolling and has filter buttons. The line number is a number; every other value is text.
 - **Parameters**: what is needed to report or repeat the search: the query as typed, its type and
   its CQL, whether case was matched, the default attribute of a bare string, the corpus (name, id,
   size, annotation model and tagset, date of the index), the subcorpus, the filter, the number of
@@ -170,7 +169,8 @@ of the project and the number of lines removed by hand), then one row per sample
 | `line` | the line's number in the sample (1 = first drawn) |
 | `removed` | *yes* for a line removed from the sample by hand (only when there is one) |
 | `file`, document attributes | the document and its metadata |
-| `position`, `left`, `node`, `right` | as in the concordance export (10 tokens of context) |
+| `position` | the position of the hit's first token in the corpus, counted from 0 |
+| `left`, `node`, `right` | the left context, the hit, the right context (10 tokens each) |
 | `A:Sense`, `A:Agent`… | for each coder and each dimension, the category chosen (empty if not coded) |
 | `A:note` | the coder's note on the line |
 
