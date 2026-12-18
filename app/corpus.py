@@ -1002,7 +1002,7 @@ class Corpus:
         if cached is not None:
             return cached
         q = parse(cql, set(self.attrs), default_attr)
-        dm = self.doc_mask(sid, q.doc_filters)
+        dm = self._query_mask(sid, q)
         s, e = self.matcher.run(q, self.query_starts(q, dm))
         res = (s, e)
         with self.lock:
@@ -1020,9 +1020,16 @@ class Corpus:
             starts = starts[doc_mask[self.doc_id[starts]]]
         return starts
 
+    def _query_mask(self, sid, q) -> np.ndarray:
+        m = self.doc_mask(sid, q.doc_filters)
+        for f in q.doc_neg_filters:
+            m &= ~self.doc_mask(None, f)
+        return m
+
     def query_doc_mask(self, cql, sid=None, default_attr="word"):
-        """Documents searched by a query: the subcorpus plus any `within <doc .../>` clause."""
-        return self.doc_mask(sid, parse(cql, set(self.attrs), default_attr).doc_filters)
+        """Documents searched by a query: the subcorpus, restricted by any `within <doc .../>`
+        and `!within <doc .../>` clause."""
+        return self._query_mask(sid, parse(cql, set(self.attrs), default_attr))
 
     @staticmethod
     def build_cql(text: str, qtype: str = "simple", match_case: bool = False) -> str:
@@ -1204,13 +1211,16 @@ class Corpus:
                 "id": int(i), "start": a, "end": b, "doc": d, "meta": self.doc_label(d),
                 "dpos": a - int(ds) + 1,      # position of the node in its document, from 1
                 "left": self._tokens(lo, a),
-                "node": self._tokens(a, b),
+                "node": self._tokens(a, min(b, a + self.KWIC_NODE_MAX)),
+                "node_more": max(0, b - a - self.KWIC_NODE_MAX),   # tokens of a long match not shown
                 "right": self._tokens(b, hi),
             })
         return {"total": total, "pm": all_hits / size * 1e6 if size else 0.0, "size": size,
                 "page": page, "page_size": page_size, "lines": lines,
                 "docs_with_hits": int(len(np.unique(self.doc_id[s]))) if total else 0,
                 "all_hits": all_hits, "all_docs": all_docs, "sample": sample}
+
+    KWIC_NODE_MAX = 100   # tokens of a match shown in the KWIC view (a whole <s/> or <doc/> can be long)
 
     def kwic_all(self, cql, sid=None, default_attr="word", sort="none", sort_attr="lc", ctx=8,
                  flt=None, limit=200_000, sample=None, counts=None):

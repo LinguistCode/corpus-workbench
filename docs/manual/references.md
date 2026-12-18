@@ -58,6 +58,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="evert2008"></a>Evert, Stefan. 2008. Corpora and collocations. In Anke Lüdeling & Merja Kytö (eds.), *Corpus linguistics: An international handbook*, vol. 2, 1212–1248. Berlin: Mouton de Gruyter.
 
+<a id="evert2022"></a>Evert, Stephanie & The CWB Development Team. 2022. *The IMS Open Corpus Workbench (CWB) CQP Interface and Query Language Manual*. CWB version 3.5. <https://cwb.sourceforge.io/files/CQP_Manual/> (§8.4, MU queries).
+
 <a id="gablasova2017"></a>Gablasova, Dana, Vaclav Brezina & Tony McEnery. 2017. Collocations in corpus-based language learning research: Identifying, comparing, and interpreting the evidence. *Language Learning* 67(S1). 155–179.
 
 <a id="gabrielatos2012"></a>Gabrielatos, Costas & Anna Marchi. 2012. Keyness: Appropriate metrics and practical issues. Paper presented at the CADS International Conference 2012, University of Bologna.
