@@ -75,7 +75,8 @@ i[data-icon] svg { width: 100%; height: 100%; }
 .brand { display: flex; align-items: center; gap: 10px; width: calc(var(--sidebar-w) - 32px); flex-shrink: 0; }
 .logo { display: flex; align-items: center; color: #fff; text-decoration: none; font-family: var(--font-head); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; white-space: nowrap; }
 /* the app icon opens the menu over the page (when the menu shows only its icons) */
-.logo-mark { display: inline-flex; background: rgba(255,255,255,.12); border: 0; border-radius: 8px; padding: 5px; color: #fff; cursor: pointer; }
+.logo-mark { display: inline-flex; background: rgba(255,255,255,.12); border: 0; border-radius: 8px; padding: 3px; color: #fff; cursor: pointer; }
+.logo-mark .app-icon { width: 26px; height: 26px; display: block; }
 .logo-mark:hover, .logo-mark[aria-expanded="true"] { background: rgba(255,255,255,.24); }
 .logo-sub { font-family: var(--font-body); font-size: .62rem; text-transform: uppercase; letter-spacing: .16em; margin-left: 8px; color: #94d3c1; font-weight: 600; }
 .corpus-chip, .subc-chip { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,.1); border-radius: 999px; padding: 5px 14px; font-size: .9em; white-space: nowrap; }
