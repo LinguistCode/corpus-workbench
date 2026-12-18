@@ -310,3 +310,14 @@ def test_association_span_is_the_contingency_table_of_evert_2008():
     assert r["mi3"][0] == approx(math.log2(o11 ** 3 / e11))
     assert r["t"][0] == approx((o11 - e11) / math.sqrt(o11))
     assert r["logdice"][0] == approx(14 + math.log2(2 * o11 / (f_a + f_b)))   # Rychlý (2008), unchanged
+
+
+def test_poisson_ci_garwood():
+    """Garwood (1936): the bounds L, U of k solve P(X >= k; L) = P(X <= k; U) = 0.025."""
+    assert stats.poisson_ci(0) == (0.0, pytest.approx(3.6888794541139363))
+    lo, hi = stats.poisson_ci(1)
+    assert lo == pytest.approx(0.0253178, abs=1e-6) and hi == pytest.approx(5.5716434, abs=1e-6)
+    for k in (1, 3, 10, 40):
+        lo, hi = stats.poisson_ci(k)
+        assert st.poisson.sf(k - 1, lo) == pytest.approx(0.025)
+        assert st.poisson.cdf(k, hi) == pytest.approx(0.025)

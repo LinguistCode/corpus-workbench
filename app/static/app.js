@@ -1594,11 +1594,11 @@ function renderTime(res) {
   if (sp) card(`Spearman ρ (${unitsName(res.units).toLowerCase()}, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, `Text level: time of each ${un} vs its relative frequency (ranks: the same whatever the base).`);
   const peaks = rows.filter(r => r.status === "peak").map(r => r.label), troughs = rows.filter(r => r.status === "trough").map(r => r.label);
   if (res.n_boot) card("Peaks / troughs", `${peaks.length ? "▲ " + peaks.join(", ") : "no peak"} · ${troughs.length ? "▼ " + troughs.join(", ") : "no trough"}`,
-    `Periods whose bootstrap 95% CI lies entirely above (peak) or below (trough) the LOWESS trend. Periods with fewer than 5 ${un} units are not classified.`);
+    `Periods whose 95% CI lies entirely above (peak) or below (trough) the LOWESS trend. Periods with fewer than 5 ${un} units are not classified.`);
   $("#t-chart-card").hidden = false;
   $("#t-chart").replaceChildren(timeChart(rows, { yLabel: `${rfLong()} ${ul}`,
     tips: r => `${r.label}: ${fmtNum(r.pm, d1)} ${rfShort()} (${fmtInt(r.hits)} hits, ${fmtInt(r.docs)} docs)` + (r.ci_lo !== null ? `\n95% CI ${fmtNum(r.ci_lo, d1)}–${fmtNum(r.ci_hi, d1)}` : "") + `\ntrend ${fmtNum(r.lowess, d1)}` + (r.status ? `\n${r.status}` : "") }));
-  $("#t-legend").textContent = `Points: pooled frequency per period. ${res.n_boot ? `Bars: 95% bootstrap CI (${unitsName(res.units).toLowerCase()} resampled within each period). ` : ""}Thick line: LOWESS trend (Cleveland 1979). ▲ peak / ▼ trough: CI entirely above / below the trend. Dashed line joins the observed values.`;
+  $("#t-legend").textContent = `Points: pooled frequency per period. ${res.n_boot ? `Bars: 95% CI (bootstrap, ${unitsName(res.units).toLowerCase()} resampled within each period, widened to the exact Poisson interval of the hit count where that is wider). ` : ""}Thick line: LOWESS trend (Cleveland 1979). ▲ peak / ▼ trough: CI entirely above / below the trend. Dashed line joins the observed values.`;
   renderTable("t-table", [
     { key: "label", label: "Period", sortVal: r => r.key },
     ...(rows[0].band !== undefined ? [{ key: "band", label: $("#t-band").value === "__subc" ? "Subcorpus" : (attrLabel($("#t-band").value) || "band"), fmt: r => r.band + (r.band_mixed ? " *" : "") }] : []),
