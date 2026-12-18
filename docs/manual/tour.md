@@ -36,8 +36,9 @@ You can delete it on the **Corpora** page; it does not come back.
 **The sidebar** lists the tools in three groups: *Search* (Concordance, Frequency, Word list,
 Collocations, Patterns, Coding), *Compare* (Keywords, Compare groups, Correspondence analysis, Over
 time, Lexical diversity, Lexicons, Similar words) and *Corpus* (Subcorpora, Duplicates, Corpus info, Corpora, Help). It shows
-its labels on the dashboard only: on the other pages it keeps only the icons (hover one for its
-name), to leave the width to the results. A click on the app's icon, at the top left, opens it in
+its full labels on the dashboard only: on the other pages it keeps the icons, each with a short
+name under it (hover one for its full name), to leave the width to the results. **Help** stays at
+the bottom of the sidebar, also when a short window makes the sidebar scroll. A click on the app's icon, at the top left, opens it in
 full over the page; it closes when you choose a page or click elsewhere. On a narrow window it
 folds into the app's icon on every page. The pages use the whole width of the window.
 

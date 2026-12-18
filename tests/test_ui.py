@@ -1677,6 +1677,9 @@ def test_reading_project(server, browser, scheme):
     assert page.eval_on_selector_all("#rd-text span.sel", "x => x.map(s => +s.dataset.i)") == list(range(5, 13))
     with page.expect_response(lambda r: r.url.endswith("/mark") and r.ok):
         page.keyboard.press("1")
+    # the passage is created once the page has handled the answer (the selection is then cleared):
+    # pressing the next key before that would create a second passage (flaky on slow runners)
+    page.wait_for_function("() => !document.querySelector('#rd-text span.sel')")
     page.keyboard.press("Tab")
     with page.expect_response(lambda r: "/mark/" in r.url and r.ok):
         page.keyboard.press("2")
