@@ -81,8 +81,11 @@ def test_too_many_rows(monkeypatch):
 def setup(tmp_path_factory):
     data = tmp_path_factory.mktemp("data")
     docs = random_docs()
-    for i, d in enumerate(docs):     # a number attribute, and text an exporter could mistake for a formula
-        d["meta"] = {**d["meta"], "score": str(i * 1.5) if i % 2 else str(i), "note": "=SUM(A1)" if i % 5 == 0 else "x\x07y"}
+    for i, d in enumerate(docs):     # an id attribute (missing in some documents, sometimes text an exporter
+        # could mistake for a formula or with a control character), and attributes the export leaves out
+        d["meta"] = {**d["meta"], "score": str(i * 1.5) if i % 2 else str(i), "note": "x"}
+        if i % 7:
+            d["meta"]["id"] = "=SUM(A1)" if i % 5 == 0 else f"d{i}\x07" if i % 3 == 0 else f"d{i}"
     write_index(data / "corpora" / "rand", docs, "Random corpus")
     os.environ["CORPUS_DATA"] = str(data)
     os.environ.pop("CORPUS_PASSWORD", None)
@@ -114,14 +117,13 @@ def params(wb):
 
 
 def same_lines(sheet, csv_rows_):
-    """The sheet holds the CSV's lines in the same order: line number first, numbers typed."""
+    """The sheet holds the CSV's columns and lines in the same order, the line number as a number."""
     head, *rows = values(sheet)
-    assert head == ["line", *csv_rows_[0]]
+    assert head == csv_rows_[0] == ["line", "file", "id", "left", "node", "right"]
     assert len(rows) == len(csv_rows_) - 1
     for k, (row, c) in enumerate(zip(rows, csv_rows_[1:]), 1):
-        assert row[0] == k
-        assert ["" if v is None else str(v) if not isinstance(v, float) else repr(v) for v in row[1:]] == \
-            [xlsx.clean(x) if not (x and h == "score" and "." in x) else repr(float(x)) for h, x in zip(csv_rows_[0], c)]
+        assert row[0] == k and c[0] == str(k)
+        assert ["" if v is None else v for v in row[1:]] == [xlsx.clean(x) for x in c[1:]]
     return head, rows
 
 
@@ -136,7 +138,7 @@ def test_concordance_matches_csv(setup, extra):
     wb = xlsx_of(client, "/api/kwic.xlsx", body)
     assert wb.sheetnames == ["Concordance", "Parameters"]
     head, rows = same_lines(wb["Concordance"], csv_rows(client, body))
-    assert head[-4:] == ["position", "left", "node", "right"] and rows
+    assert rows
     total = client.post("/api/kwic", json=body).json()["total"]
     p = params(wb)
     assert p["Lines exported"] == len(rows) == total
@@ -158,22 +160,24 @@ def test_concordance_matches_csv(setup, extra):
     assert p["Software"] == f"Lexidion Lab {__version__}"
 
 
-def test_concordance_types_metadata_and_keeps_formulas_as_text(setup):
-    client, _ = setup
+def test_concordance_columns_ids_and_formulas_as_text(setup):
+    client, main = setup
+    c = main.registry.get(None)
     ws = xlsx_of(client, "/api/kwic.xlsx", {**Q, "sort": "none"})["Concordance"]
-    head = [c.value for c in ws[1]]
-    i_score, i_note, i_year, i_pos = (head.index(h) + 1 for h in ("score", "note", "year", "position"))
-    for r in range(2, ws.max_row + 1):
-        assert ws.cell(r, i_score).data_type == "n"            # number attribute: numbers
-        assert ws.cell(r, i_year).data_type == "s"             # date attribute (a year): text, as written
-        assert ws.cell(r, i_pos).data_type == "n" and ws.cell(r, 1).data_type == "n"
-        note = ws.cell(r, i_note)
-        assert note.data_type == "s" and note.value in ("=SUM(A1)", "x�y")
-    assert {ws.cell(r, i_note).value for r in range(2, ws.max_row + 1)} == {"=SUM(A1)", "x�y"}
-    # positions are corpus positions of the hits, in corpus order
-    pos = [ws.cell(r, i_pos).value for r in range(2, ws.max_row + 1)]
-    assert pos == sorted(pos)
-    assert pos == [ln["start"] for ln in client.post("/api/kwic", json={**Q, "page_size": 1000}).json()["lines"]]
+    head, *rows = values(ws)
+    assert head == ["line", "file", "id", "left", "node", "right"]
+    # the lines of the KWIC view, in corpus order, with each document's file name and id attribute
+    want = client.post("/api/kwic", json={**Q, "page_size": 1000}).json()["lines"]
+    assert len(rows) == len(want)
+    for k, (row, ln) in enumerate(zip(rows, want), 1):
+        m = c.docs[ln["doc"]]
+        assert row[:3] == [k, m["file"], xlsx.clean(m["id"]) if "id" in m else None]
+        assert row[4] == "".join(t[0] + (" " if t[-1] and j < len(ln["node"]) - 1 else "")
+                                 for j, t in enumerate(ln["node"]))
+    ids = [ws.cell(r, 3) for r in range(2, ws.max_row + 1)]
+    assert {x.data_type for x in ids if x.value is not None} == {"s"} and ws.cell(2, 1).data_type == "n"
+    assert "=SUM(A1)" in {x.value for x in ids} and None in {x.value for x in ids}
+    assert any(x.value and x.value.endswith("\ufffd") for x in ids)
 
 
 def test_concordance_line_limit_and_subcorpus(setup, monkeypatch):
@@ -186,7 +190,8 @@ def test_concordance_line_limit_and_subcorpus(setup, monkeypatch):
     wb = xlsx_of(client, "/api/kwic.xlsx", {**Q, "subcorpus": sid})
     assert params(wb)["Subcorpus"] == "Speaker A"
     head, *rows = values(wb["Concordance"])
-    assert rows and {r[head.index("speaker")] for r in rows} == {"A"}
+    speaker = {d["file"]: d["speaker"] for d in main.registry.get(None).docs}
+    assert rows and {speaker[r[head.index("file")]] for r in rows} == {"A"}
     client.delete(f"/api/subcorpora/{sid}")
 
 

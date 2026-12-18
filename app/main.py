@@ -475,10 +475,20 @@ def sample_note(smp: dict) -> str:
     return out
 
 
+KWIC_COLUMNS = ["line", "file", "id", "left", "node", "right"]
+
+
+def kwic_rows(c: Corpus, rows):
+    """The rows of a concordance export: line number (1 = first), the document's file name and
+    its `id` attribute (empty when the corpus has none), left context, node, right context."""
+    for k, (d, _pos, left, node, right) in enumerate(rows, 1):
+        m = c.docs[d]
+        yield [k, m.get("file", ""), m.get("id", ""), left, node, right]
+
+
 @app.post("/api/kwic.csv")
 def kwic_csv(r: KwicReq):
     c = registry.get(r.corpus)
-    meta_keys = [a["name"] for a in c.info()["doc_attrs"]]
     # query, filter and sample are checked here, before streaming starts
     smp, rows = c.kwic_all(r.cql(), r.subcorpus, r.default_attr, r.sort, r.sort_attr, r.ctx, r.flt(), sample=r.sample)
 
@@ -487,10 +497,9 @@ def kwic_csv(r: KwicReq):
         w = csv.writer(buf)
         if smp:
             w.writerow([f"# {sample_note(smp)} | query: {r.cql()} | subcorpus: {c.subcorpus_name(r.subcorpus)}"])
-        w.writerow(["file", *meta_keys, "position", "left", "node", "right"])
-        for d, pos, left, node, right in rows:
-            m = c.docs[d]
-            w.writerow([m.get("file", ""), *[m.get(k, "") for k in meta_keys], pos, left, node, right])
+        w.writerow(KWIC_COLUMNS)
+        for row in kwic_rows(c, rows):
+            w.writerow(row)
             if buf.tell() > 65536:
                 yield buf.getvalue()
                 buf.seek(0)
@@ -547,31 +556,19 @@ def as_number(v):
     return int(x) if x.is_integer() and abs(x) < 2**53 else x
 
 
-def typed(a: dict, v):
-    return as_number(v) if a["type"] == "number" and v not in (None, "") else v
-
-
 KWIC_LIMIT = 200_000
 
 
 @app.post("/api/kwic.xlsx")
 def kwic_xlsx(r: KwicReq):
-    """The concordance as an Excel workbook: sheet Concordance (one row per line, as in the CSV, with
-    the line number first and the document attributes typed), sheet Parameters."""
+    """The concordance as an Excel workbook: sheet Concordance (the CSV's columns and lines), sheet
+    Parameters."""
     c = registry.get(r.corpus)
-    attrs = c.info()["doc_attrs"]
     counts = {}
     smp, rows = c.kwic_all(r.cql(), r.subcorpus, r.default_attr, r.sort, r.sort_attr, r.ctx, r.flt(),
                            limit=KWIC_LIMIT, sample=r.sample, counts=counts)
-
-    def lines():
-        for k, (d, pos, left, node, right) in enumerate(rows, 1):
-            m = c.docs[d]
-            yield [k, m.get("file", ""), *[typed(a, m.get(a["name"], "")) for a in attrs], pos, left, node, right]
-
-    cols = [xlsx.Column("line", 7), xlsx.Column("file", 28), *[xlsx.Column(a["name"], 14) for a in attrs],
-            xlsx.Column("position", 11), xlsx.Column("left", 60, "right"), xlsx.Column("node", 22, "center", True),
-            xlsx.Column("right", 60, "left")]
+    cols = [xlsx.Column("line", 7), xlsx.Column("file", 28), xlsx.Column("id", 14),
+            xlsx.Column("left", 60, "right"), xlsx.Column("node", 22, "center", True), xlsx.Column("right", 60, "left")]
     par = [("Query", r.query), ("Query type", r.qtype), ("CQL", r.cql()),
            ("Match case", r.match_case), ("Default attribute", r.default_attr),
            *corpus_params(c, r.subcorpus),
@@ -584,11 +581,11 @@ def kwic_xlsx(r: KwicReq):
             ("Line limit", f"{KWIC_LIMIT:,} (the first ones in the sort order)"),
             ("Sort", sort_note(r.sort, r.sort_attr)),
             ("Context", f"{r.ctx} tokens on each side, within the document"),
-            ("Columns", "line: number in this export (1 = first); file and document attributes: metadata; "
-                        "position: the hit's first token in the corpus, counted from 0; left, node, right: "
-                        "left context, hit, right context"),
+            ("Columns", "line: number in this export (1 = first); file: the document's file name; id: the "
+                        "document's id attribute (empty if the corpus has none); left, node, right: left context, "
+                        "hit, right context"),
             *export_stamp()]
-    data = xlsx.workbook([xlsx.Sheet("Concordance", cols, lines(), freeze="A2"), xlsx.parameters_sheet(par)])
+    data = xlsx.workbook([xlsx.Sheet("Concordance", cols, kwic_rows(c, rows), freeze="A2"), xlsx.parameters_sheet(par)])
     return xlsx_response(data, "concordance.xlsx")
 
 

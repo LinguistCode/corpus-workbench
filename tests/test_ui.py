@@ -441,7 +441,7 @@ def test_concordance_and_coding_excel_downloads(server, browser):
     wb = load_workbook(io.BytesIO(Path(dl.value.path()).read_bytes()))
     assert wb.sheetnames == ["Concordance", "Parameters"]
     sheet = [list(r) for r in wb["Concordance"].iter_rows(values_only=True)]
-    assert len(sheet) == len(rows) == hits + 1 and sheet[0] == ["line", *rows[0]]
+    assert len(sheet) == len(rows) == hits + 1 and sheet[0] == rows[0] == ["line", "file", "id", "left", "node", "right"]
     assert [[v or "" for v in r[-3:]] for r in sheet[1:]] == [r[-3:] for r in rows[1:]]
     par = dict(list(wb["Parameters"].iter_rows(values_only=True))[1:])
     assert par["Query"] == "fear" and par["Hits"] == hits
