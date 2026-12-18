@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:     # run by manual.yml after it commits a rebuilt manual (its push starts no workflow)
 
 jobs:
   test:
