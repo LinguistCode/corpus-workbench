@@ -1,0 +1,50 @@
+name: manual
+
+# Edit a chapter of the manual (docs/manual/*.md) on GitHub, on main or on a branch: this
+# rebuilds the in-app page (app/static/manual/index.html), commits it to the same branch and
+# runs the tests on that commit. A commit pushed with GITHUB_TOKEN starts no workflow by
+# itself, so the tests are started explicitly (workflow_dispatch), and this cannot loop.
+
+on:
+  push:
+    paths: ["docs/manual/**"]
+
+permissions:
+  contents: write   # push the rebuilt page
+  actions: write    # start the test workflows on it
+
+concurrency:
+  group: manual-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rebuild:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the build's pinned dependencies
+        run: pip install $(grep -E '^(markdown|latex2mathml)==' requirements-dev.txt | cut -d' ' -f1)
+      - name: Build the manual
+        run: python docs/manual/build.py
+      - name: Commit the page and run the tests on it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if git diff --quiet -- app/static/manual; then
+            echo "The page was already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/static/manual
+          git commit -m "Rebuild the manual (docs/manual/build.py)"
+          git push origin "HEAD:$BRANCH"
+          gh workflow run tests.yml --ref "$BRANCH"
+          gh workflow run windows.yml --ref "$BRANCH"
