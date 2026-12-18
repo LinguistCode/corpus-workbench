@@ -730,6 +730,7 @@ def test_line_details_above_kwic_and_coding_lines(server, browser, scheme):
     page.wait_for_load_state("networkidle")
     page.select_option("#cd-proj", pid)
     page.wait_for_load_state("networkidle")
+    page.wait_for_function("id => CD.proj?.id === id", arg=pid)
     page.wait_for_selector("#cd-lines tr.kmeta")
     view = _api(server, f"/api/coding/{pid}")["view"]
     metas = page.eval_on_selector_all("#cd-lines tbody tr.kmeta", "ts => ts.map(t => [t.textContent, t.nextElementSibling.dataset.i])")
@@ -768,6 +769,7 @@ def test_coding_menu_of_categories_removed_lines_and_saved_dimensions(server, br
     page.wait_for_load_state("networkidle")       # the first project shown, then the one selected
     page.select_option("#cd-proj", pid)
     page.wait_for_load_state("networkidle")
+    page.wait_for_function("id => CD.proj?.id === id", arg=pid)    # not the project shown first
     page.wait_for_selector("#cd-lines td.cats .cat-pick")
     # one button per dimension and line; the categories open on click
     assert page.eval_on_selector_all("#cd-lines tbody tr:nth-child(1 of [data-i]) .cat-pick", "bs => bs.map(b => b.textContent)") == ["choose▾"] * 2
