@@ -88,6 +88,11 @@ program itself stays in `%LOCALAPPDATA%\Programs\Corpus Workbench`. If the folde
 (a file in it is open in another program), the application keeps using the old one and tries
 again at the next start.
 
+Versions 1.2.0 to 1.3.1 can no longer update themselves: since version 1.5.2 the installer is
+published only under its new name, `Lexidion-Setup-<version>.exe`, which they do not look for, so
+their update card keeps saying that the installer "is still being prepared". Run the current
+installer by hand over the installed version, as described in [Installing](#installing).
+
 To uninstall, open Windows **Settings › Apps › Installed apps**, find **Lexidion Lab** and
 choose **Uninstall**. Your data folder is not deleted; delete it yourself if you no longer need
 it.
