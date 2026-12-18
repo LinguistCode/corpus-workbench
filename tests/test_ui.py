@@ -413,6 +413,46 @@ def test_export_card(server, browser):
     ctx.close()
 
 
+def test_structure_and_meet_queries_from_the_basic_field(server, browser):
+    """<doc/> containing, <s/> containing and MU queries typed in the Basic field run as CQL; a match
+    longer than the KWIC shows (a whole document) ends with the number of tokens left."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+
+    def run(q):
+        page.goto(server + "/#kwic")
+        page.reload()                            # the form again, not the results of the last query
+        page.wait_for_load_state("networkidle")
+        if page.is_hidden("#q-basic"):            # a CQL query leaves the form on its Advanced tab
+            page.click("[data-ftab=basic]")
+        page.fill("#q-basic", q)
+        with page.expect_response(lambda r: r.url.endswith("/api/kwic") and r.request.method == "POST") as resp:
+            page.press("#q-basic", "Enter")
+        assert resp.value.ok and resp.value.request.post_data_json["qtype"] == "cql", q
+        total = resp.value.json()["total"]
+        page.wait_for_function("n => (document.querySelector('#k-hits').textContent.match(/([\\d,]+) hits?/) || [])[1]"
+                               "?.replace(/,/g, '') === String(n)", arg=total)
+        assert page.is_hidden("#error")
+        return total
+
+    def api(q):
+        req = urllib.request.Request(server + "/api/kwic", method="POST", headers={
+            "Content-Type": "application/json", "X-Corpus-App": "1"}, data=json.dumps({"query": q, "qtype": "cql"}).encode())
+        return json.loads(urllib.request.urlopen(req).read())
+
+    for q in ['<doc/> containing [lemma="fear"]', '<s/> containing [lemma="fear"] !containing [lc="the"]',
+              '(meet [lemma="fear"] [pos="NOUN|ADJ"] -2 2)', 'MU(union "fear" "hope")']:
+        assert run(q) == api(q)["total"] > 0, q
+        if q.startswith("<doc"):
+            more = page.locator("table.kwic td.node .node-more")
+            assert more.count() > 0 and re.fullmatch(r" … \(\+[\d,]+ tokens\)", more.first.text_content())
+    assert errors == []
+    ctx.close()
+
+
 def test_concordance_and_coding_excel_downloads(server, browser):
     """Concordance > Download: a menu with CSV and Excel; the workbook holds the same lines as the
     CSV, then the parameters. Coding > Excel downloads the project's workbook."""

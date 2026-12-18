@@ -15,6 +15,29 @@ Supported syntax (the core of Sketch Engine / CWB CQL):
   ... within s                matches may not cross a sentence boundary
   ... within <doc author="Hugo|Sand" year="18[56]." />
                               restrict to documents whose metadata match
+  ... !within <s/>            (also `not within`) matches that cross a sentence boundary
+  ... !within <doc year="2001"/>   matches outside the documents whose metadata match
+  ... within (<s/> containing "fear")   matches inside a sentence (document) that
+                              contains a match of the inner query; !within: outside one
+
+Structures (Sketch Engine; the match is the whole structure):
+
+  <s/> containing "fear"      sentences with a match of the query inside them
+  <s/> containing "fear" !containing "hope"   (also `not containing`); clauses are
+                              conjoined, in any order of their matches
+  <doc year="200."/> containing [lemma="war"]   documents (metadata as in within)
+
+Meet and union (CWB CQP MU queries; Sketch Engine since manatee 2.28):
+
+  (meet A B -3 3)             the tokens matching A with a token matching B at an
+                              offset from -3 to 3 (bounds included; offset 0 is A's own
+                              token, as in CWB), in the same document
+  (meet A B s)                ... with B in the same sentence (also doc)
+  (union A B)                 the tokens matching A or B
+  MU(meet A B 1 2)            CWB spelling, same query
+  A and B are token patterns ([...] or "...") or nested (meet ...) / (union ...).
+  The match is A's token. Meet and union are whole queries: no within, containing,
+  labels or global conditions.
 
 Labels and global conditions (Sketch Engine >= manatee 2.32; CWB CQP 4.1):
 
@@ -199,10 +222,35 @@ class RepNode:
 
 
 @dataclass
+class StructNode:    # <s/> or <doc .../> with containing clauses; a match is the whole structure
+    kind: str        # "s" | "doc"
+    doc_filters: dict
+    clauses: list    # (negated, node)
+
+
+@dataclass
+class MeetNode:      # (meet a b lo hi) or (meet a b s|doc): the positions of a
+    a: object
+    b: object
+    lo: int = 0
+    hi: int = 0
+    struct: str | None = None
+
+
+@dataclass
+class UnionNode:
+    a: object
+    b: object
+
+
+@dataclass
 class Query:
     root: object
     within_s: bool = False
     doc_filters: dict = field(default_factory=dict)  # attr -> regex
+    not_within_s: bool = False                       # matches must cross a sentence boundary
+    doc_neg_filters: list = field(default_factory=list)   # !within <doc ...>: one dict per clause
+    span_filters: list = field(default_factory=list)      # (negated, StructNode) of within (...)
     labels: list = field(default_factory=list)       # label names, by column
     condition: object = None                         # global condition
 
@@ -222,6 +270,7 @@ class Parser:
         self.depth = 0                            # parenthesis depth (sequence level)
         self.within_group = None                  # group holding a within clause
         self.cur_label: str | None = None         # label of the token being parsed
+        self.in_struct = False                    # parsing a containing clause
 
     @property
     def cur(self) -> Tok:
@@ -253,46 +302,175 @@ class Parser:
         if self.cur.kind == "eof":
             raise CQLError("Empty query")
         q = self.q
-        q.root = self.alt()
-        if self.within_group is not None and q.root is not self.within_group:
-            raise CQLError("A within clause inside parentheses must apply to the whole query: "
-                           "(A within s) & …")
-        while self.cur.kind == "ident" and self.cur.value == "within":
-            self.take()
-            self.within(q)
-        if self.accept("op", "&") or self.accept("op", "::"):
-            q.condition = self.g_implies()
-            while self.cur.kind == "ident" and self.cur.value == "within":
-                self.take()
-                self.within(q)
-        if self.cur.kind != "eof":
-            raise CQLError(f"Unexpected {self.cur.value!r} at position {self.cur.pos + 1}")
+        if self.at_mu():
+            q.root = self.mu()
+            if self.cur.kind != "eof":
+                raise CQLError(f"meet and union cannot be combined with within, containing or global "
+                               f"conditions: unexpected {self.cur.value!r} at position {self.cur.pos + 1}")
+            if self.refs:
+                raise CQLError(f"Labels cannot be used in meet and union (position {self.refs[0][1].pos + 1})")
+            return q
+        if self.is_op("<"):
+            q.root = self.struct_query()
+            if self.cur.kind != "eof":
+                raise CQLError(f"A <s/> or <doc/> query takes only containing and !containing clauses: "
+                               f"unexpected {self.cur.value!r} at position {self.cur.pos + 1}")
+        else:
+            q.root = self.alt()
+            if self.within_group is not None and q.root is not self.within_group:
+                raise CQLError("A within clause inside parentheses must apply to the whole query: "
+                               "(A within s) & …")
+            self.within_clauses(q)
+            if self.accept("op", "&") or self.accept("op", "::"):
+                q.condition = self.g_implies()
+                self.within_clauses(q)
+            if self.word_at("containing"):
+                raise CQLError(f"containing needs a structure on its left, as in <s/> containing … "
+                               f"(position {self.cur.pos + 1})")
+            if self.cur.kind != "eof":
+                raise CQLError(f"Unexpected {self.cur.value!r} at position {self.cur.pos + 1}")
         for name, t in self.refs:
             if name not in self.label_col and name not in self.SPECIAL:
                 raise CQLError(f"Label {name!r} at position {t.pos + 1} is not set anywhere in the query")
         q.labels = list(self.label_col)
         return q
 
-    def within(self, q: Query):
-        if self.accept("op", "<"):
+    def word_at(self, word: str) -> bool:
+        """At `word`, `!word` or `not word`."""
+        c = self.cur
+        if c.kind == "ident" and c.value == word:
+            return True
+        return ((c.kind == "op" and c.value == "!") or (c.kind == "ident" and c.value == "not")) and \
+            self.peek().kind == "ident" and self.peek().value == word
+
+    def take_word(self, word: str) -> bool | None:
+        """Consume `word` (False), `!word` or `not word` (True: negated); None if not there."""
+        if not self.word_at(word):
+            return None
+        neg = self.cur.value != word
+        if neg:
+            self.take()
+        self.take()
+        return neg
+
+    def within_clauses(self, q: Query):
+        while (neg := self.take_word("within")) is not None:
+            self.within(q, neg)
+
+    def structure(self, bare: bool) -> tuple[str, dict]:
+        """<s/>, <doc attr="regex" .../> (also <text .../>), or with bare, s and doc."""
+        if not self.accept("op", "<"):
+            if not bare:
+                raise CQLError(f"Expected <s/> or <doc/> at position {self.cur.pos + 1}")
             name = self.take("ident").value
             if name == "s":
+                return "s", {}
+            if name in ("doc", "text"):
+                return "doc", {}
+            raise CQLError(f"Unknown structure {name!r}: use s or doc")
+        name = self.take("ident").value
+        filters = {}
+        if name in ("doc", "text"):
+            while self.cur.kind in ("ident", "lref"):
+                attr = self.take().value
+                self.take("op", "=")
+                filters[attr] = self.take("str").value
+        elif name != "s":
+            raise CQLError(f"Unknown structure <{name}>: use <s/> or <doc .../>")
+        self.accept("op", "/")
+        self.take("op", ">")
+        return ("s" if name == "s" else "doc"), filters
+
+    def within(self, q: Query, neg: bool = False):
+        if self.in_struct:
+            raise CQLError(f"within cannot be used inside a containing clause (position {self.cur.pos + 1})")
+        if self.accept("op", "("):
+            if not self.is_op("<"):
+                raise CQLError(f"within (...) takes a structure query, as in within (<s/> containing …) "
+                               f"(position {self.cur.pos + 1})")
+            sq = self.struct_query()
+            self.take("op", ")")
+            q.span_filters.append((neg, sq))
+            if sq.kind == "s" and not neg:
                 q.within_s = True
-            elif name in ("doc", "text"):
-                while self.cur.kind in ("ident", "lref"):
-                    attr = self.take().value
-                    self.take("op", "=")
-                    q.doc_filters[attr] = self.take("str").value
+            return
+        kind, filters = self.structure(bare=True)
+        if kind == "s":
+            if neg:
+                q.not_within_s = True
             else:
-                raise CQLError(f"Unknown structure <{name}>: use <s/> or <doc .../>")
-            self.accept("op", "/")
-            self.take("op", ">")
-        else:
-            name = self.take("ident").value
-            if name == "s":
                 q.within_s = True
-            elif name not in ("doc", "text"):
-                raise CQLError(f"Unknown structure {name!r}: use s or doc")
+        elif neg:
+            if not filters:
+                raise CQLError("Every match is inside a document: !within <doc/> needs attributes, "
+                               "as in !within <doc year=\"2001\"/>")
+            q.doc_neg_filters.append(filters)
+        else:
+            q.doc_filters.update(filters)
+
+    def struct_query(self) -> StructNode:
+        kind, filters = self.structure(bare=False)
+        clauses = []
+        while (neg := self.take_word("containing")) is not None:
+            self.in_struct = True
+            try:
+                clauses.append((neg, self.alt()))
+            finally:
+                self.in_struct = False
+        if not clauses:
+            raise CQLError(f"<{kind}/> must be followed by containing or !containing "
+                           f"(position {self.cur.pos + 1})")
+        return StructNode(kind, filters, clauses)
+
+    # meet and union (CWB MU queries)
+    def at_mu(self) -> bool:
+        c, n = self.cur, self.peek()
+        return (c.kind == "ident" and c.value == "MU" and n.kind == "op" and n.value == "(") or \
+            (c.kind == "op" and c.value == "(" and n.kind == "ident" and n.value in ("meet", "union"))
+
+    def mu(self):
+        wrapped = self.cur.kind == "ident"
+        if wrapped:
+            self.take()
+            self.take("op", "(")
+            if not (self.cur.kind == "ident" and self.cur.value in ("meet", "union")):
+                raise CQLError(f"MU( must be followed by meet or union (position {self.cur.pos + 1})")
+            node = self.mu_clause(opened=True)
+            self.take("op", ")")
+            return node
+        return self.mu_clause()
+
+    def mu_clause(self, opened: bool = False):
+        if not opened:
+            self.take("op", "(")
+        op = self.take("ident").value
+        a, b = self.mu_arg(), self.mu_arg()
+        if op == "union":
+            node = UnionNode(a, b)
+        elif self.cur.kind == "ident" and self.cur.value in ("s", "doc", "text"):
+            node = MeetNode(a, b, struct="s" if self.take().value == "s" else "doc")
+        elif self.cur.kind == "num":
+            t = self.take()
+            lo, hi = int(t.value), int(self.take("num").value)
+            if lo > hi:
+                raise CQLError(f"meet window {lo} {hi}: the first offset must not exceed the second "
+                               f"(position {t.pos + 1})")
+            node = MeetNode(a, b, lo, hi)
+        else:
+            raise CQLError(f"meet needs a window (two offsets, as in -3 3) or s or doc after its two "
+                           f"arguments (position {self.cur.pos + 1})")
+        if not opened:
+            self.take("op", ")")
+        return node
+
+    def mu_arg(self):
+        if self.is_op("(") and self.peek().kind == "ident" and self.peek().value in ("meet", "union"):
+            return self.mu_clause()
+        if self.cur.kind == "str" or self.is_op("["):
+            return self.atom()
+        got = self.cur.value or "end of query"
+        raise CQLError(f"meet and union take token patterns ([...] or \"...\") or (meet ...) / (union ...); "
+                       f"found {got!r} at position {self.cur.pos + 1}")
 
     # sequence level
     def at_label(self) -> bool:
@@ -350,12 +528,10 @@ class Parser:
         if self.accept("op", "("):
             self.depth += 1
             node = self.alt()
-            if self.cur.kind == "ident" and self.cur.value == "within":
-                if self.depth != 1 or self.within_group is not None:
+            if self.word_at("within"):
+                if self.depth != 1 or self.within_group is not None or self.in_struct:
                     raise CQLError(f"Unexpected 'within' at position {self.cur.pos + 1}")
-                while self.cur.kind == "ident" and self.cur.value == "within":
-                    self.take()
-                    self.within(self.q)
+                self.within_clauses(self.q)
                 self.take("op", ")")
                 self.depth -= 1
                 self.within_group = node
@@ -773,6 +949,8 @@ class Matcher:
     def candidate_starts(self, q: Query, n_starts: int | None = None) -> np.ndarray | None:
         """Sorted int64 superset of the start positions of the matches of q, or None when
         no anchor is selective enough (then every start position must be tried)."""
+        if isinstance(q.root, (StructNode, MeetNode, UnionNode)):
+            return None          # evaluated over whole documents (see run)
         n_starts = self.c.N if n_starts is None else n_starts
         cons, _, _ = self._plan(q.root, 0, 0)
         scored = sorted(((c, k) for c in cons if (k := self._cost(c)) is not None),
@@ -896,6 +1074,16 @@ class Matcher:
     def run(self, q: Query, start_positions: np.ndarray, return_labels: bool = False):
         """Matches as (starts, ends) with exclusive ends; with return_labels, also an
         (n, len(q.labels)) array of label positions (-1 = undefined)."""
+        if isinstance(q.root, (StructNode, MeetNode, UnionNode)):
+            # whole-query forms: evaluated over the documents of the start positions
+            dm = self._docs_of(start_positions)
+            if isinstance(q.root, StructNode):
+                s, e = self._struct_spans(q.root, dm, q.labels)
+            else:
+                s = self._mu(q.root, dm)
+                e = s + 1
+            L = np.full((len(s), len(q.labels)), -1, np.int32)
+            return (s, e, L) if return_labels else (s, e)
         cols = {name: i for i, name in enumerate(q.labels)}
         s = start_positions.astype(np.int64)
         if len(s) > 1 and not (s[1:] > s[:-1]).all():
@@ -903,6 +1091,20 @@ class Matcher:
         L = np.full((len(s), len(cols)), -1, np.int32)
         s, e, L = self._step(q.root, s, s.copy(), L, q.within_s, cols)
         keep = e > s
+        if q.not_within_s:
+            keep &= self.c.sent[s] != self.c.sent[np.maximum(e - 1, s)]
+        if q.span_filters and keep.any():
+            dm = self._docs_of(start_positions)
+            for neg, sq in q.span_filters:
+                units = self._struct_units(sq, dm, q.labels)
+                if sq.kind == "s":
+                    unit = self.c.sent[s]
+                    inside = unit == self.c.sent[np.maximum(e - 1, s)]
+                else:
+                    unit = self.c.doc_id[s]
+                    inside = np.ones(len(s), bool)
+                ok = inside & np.isin(unit, units)
+                keep &= ~ok if neg else ok
         s, e, L = s[keep], e[keep], L[keep]
         if q.condition is not None and len(s):
             m = self._eval(q.condition, _Ctx(None, L, cols, s, e))
@@ -914,6 +1116,81 @@ class Matcher:
             last = np.r_[s[1:] != s[:-1], True]  # longest match per start
             s, e, L = s[last], e[last], L[last]
         return (s, e, L) if return_labels else (s, e)
+
+
+    # ------------------------------------------------------------ structures, meet, union
+    def _docs_of(self, starts: np.ndarray) -> np.ndarray:
+        """Mask of the documents that hold at least one of the start positions."""
+        return np.bincount(self.c.doc_id[starts], minlength=self.c.n_docs)[:self.c.n_docs] > 0
+
+    def _sub(self, node, dm: np.ndarray, labels: list, within_s: bool = False):
+        """Matches of a sub-query in the documents of dm."""
+        c = self.c
+        q = Query(node, within_s=within_s, labels=labels)
+        starts = self.candidate_starts(q, int(c.doc_len[dm].sum()))
+        starts = c.positions(dm) if starts is None else starts[dm[c.doc_id[starts]]]
+        return self.run(q, starts)
+
+    def _struct_units(self, sq: StructNode, dm: np.ndarray, labels: list) -> np.ndarray:
+        """Sorted ids (sentence ids or document numbers) of the structures of sq in the
+        documents of dm that satisfy all its containing / !containing clauses. A clause
+        holds when a match of its query lies entirely inside the structure; the clause's
+        query is run within sentences for <s/>, so that a shorter match inside the
+        sentence is not hidden by a longer one that crosses its end."""
+        c = self.c
+        if sq.doc_filters:
+            dm = dm & c.doc_mask(None, sq.doc_filters)
+        docs = np.flatnonzero(dm & (c.doc_len > 0))
+        if sq.kind == "doc":
+            ids = docs.astype(np.int64)
+        else:
+            first = c.sent[c.doc_starts[docs]].astype(np.int64)
+            last = c.sent[c.doc_starts[docs + 1] - 1].astype(np.int64)
+            n = last - first + 1
+            ids = np.repeat(first - np.r_[0, np.cumsum(n)[:-1]], n) + np.arange(int(n.sum()))
+        for neg, node in sq.clauses:
+            if not len(ids):
+                break
+            s, _ = self._sub(node, dm, labels, within_s=sq.kind == "s")
+            got = c.sent[s] if sq.kind == "s" else c.doc_id[s]
+            ids = ids[np.isin(ids, got) != neg]
+        return ids
+
+    def _struct_spans(self, sq: StructNode, dm: np.ndarray, labels: list):
+        ids = self._struct_units(sq, dm, labels)
+        c = self.c
+        if sq.kind == "doc":
+            return c.doc_starts[ids].astype(np.int64), c.doc_starts[ids + 1].astype(np.int64)
+        return (np.searchsorted(c.sent, ids, "left").astype(np.int64),
+                np.searchsorted(c.sent, ids, "right").astype(np.int64))
+
+    def _mu(self, node, dm: np.ndarray) -> np.ndarray:
+        """Sorted token positions of a meet / union / token pattern in the documents of dm.
+        (meet A B lo hi) keeps the positions p of A with a position of B in
+        [p + lo, p + hi] (bounds included, so offset 0 is p itself, as in CWB 3.5's
+        meet_mu), clipped to p's document; (meet A B s|doc): B in p's sentence or document."""
+        c = self.c
+        if isinstance(node, TokenNode):
+            return self._sub(node, dm, [])[0]
+        if isinstance(node, UnionNode):
+            return _unique(np.concatenate([self._mu(node.a, dm), self._mu(node.b, dm)]))
+        a = self._mu(node.a, dm)
+        if not len(a):
+            return a
+        b = self._mu(node.b, dm)
+        if not len(b):
+            return a[:0]
+        d = c.doc_id[a]
+        ds, de = c.doc_starts[d].astype(np.int64), c.doc_starts[d + 1].astype(np.int64) - 1
+        if node.struct == "s":
+            lo = np.searchsorted(c.sent, c.sent[a], "left")
+            hi = np.searchsorted(c.sent, c.sent[a], "right") - 1
+        elif node.struct == "doc":
+            lo, hi = ds, de
+        else:
+            lo, hi = np.maximum(a + node.lo, ds), np.minimum(a + node.hi, de)
+        n = np.searchsorted(b, hi, "right") - np.searchsorted(b, lo, "left")
+        return a[n > 0]
 
 
 def _unique(a: np.ndarray) -> np.ndarray:

@@ -247,6 +247,7 @@ table.kwic td.n { text-align: right; font-size: .78em; color: var(--outline); fo
 table.kwic td.ref { font-size: .78em; color: var(--surface-tint); cursor: pointer; text-overflow: ellipsis; font-weight: 600; padding-top: 8px; }
 table.kwic td.ref:hover { color: var(--primary); text-decoration: underline; }
 table.kwic td.node { text-align: center; color: var(--node); font-weight: 700; cursor: pointer; }
+table.kwic .node-more { font-weight: 400; color: var(--on-surface-variant); font-size: .9em; }
 /* Concordance: one line per hit; the left context is cut before its first word that does not fit (kwicTrim), the right one at its end
    (the Paragraph view shows whole lines). Coding: contexts wrap, the left one ends on the line of
    the node (kwic.js). */

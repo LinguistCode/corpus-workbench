@@ -104,6 +104,81 @@ The attribute names are those of your corpus (see [Corpus info](metadata.md#corp
 attributes in one `<doc …/>` must all match. Both clauses can be combined:
 `… within s within <doc president="Bush"/>`.
 
+### Not within
+
+`!within` (or `not within`) negates the clause:
+
+```
+[lemma="freedom"] !within <doc president="Obama"/>
+[lemma="fear"] [] !within s
+```
+
+The first query searches the documents whose metadata do *not* match (several `!within <doc …/>`
+clauses exclude the documents of each). The second keeps the matches that cross a sentence
+boundary. `!within <doc/>` without attributes is an error: every match is inside a document.
+
+### Containing
+
+A query that starts with a structure finds the structures themselves, as in Sketch Engine
+([documentation](https://www.sketchengine.eu/documentation/cql-within-containing/)):
+
+```
+<s/> containing [lemma="fear"]
+<s/> containing [lemma="fear"] !containing [lc="of"]
+<doc president="Bush"/> containing [lemma="terror"] containing [lemma="freedom"]
+```
+
+The match is the whole sentence (`<s/>`) or document (`<doc …/>`, which takes attributes as in
+`within`). `containing Q` holds when a match of Q lies entirely inside the structure;
+`!containing Q` (or `not containing`), when none does. Several clauses must all hold, whatever the
+order of their matches in the structure. Q can be any sequence (`containing [pos="ADJ"]
+[lemma="freedom"]`); inside a sentence, Q is matched within the sentence, so a match that would
+run past its end does not hide a shorter one inside it. Q cannot have `within` clauses, and global
+conditions cannot follow a structure query.
+
+The number of hits is then a number of sentences or documents, and the relative frequency is per
+million tokens of the corpus or subcorpus as usual. The KWIC view shows the first 100 tokens of a
+match and the number of tokens left (*… (+2,345 tokens)*); the download has the whole match (an
+Excel cell holds at most 32,767 characters).
+
+A structure query in parentheses restricts another query:
+
+```
+[lemma="milk"] within (<s/> containing [lemma="flour"] containing [lemma="butter"])
+[lemma="freedom"] !within (<doc/> containing [lemma="terror"])
+```
+
+The first finds *milk* in sentences that also contain *flour* and *butter*; the second, *freedom*
+in the documents that never contain *terror*.
+
+## Meet and union
+
+`meet` and `union` are the MU queries of the IMS Open Corpus Workbench
+([Evert & The CWB Development Team 2022: §8.4](references.md#evert2022)), also available in Sketch
+Engine ([documentation](https://www.sketchengine.eu/documentation/cql-meet-union/)):
+
+```
+(meet [lemma="fear"] [pos="ADJ"] -3 3)
+(meet [lemma="fear"] [lemma="death"] s)
+(union [lemma="fear"] [lemma="terror"])
+(meet (union [lemma="fear"] [lemma="terror"]) [lc="of"] 1 1)
+MU(meet [lemma="fear"] [lc="of"] 1 1)
+```
+
+- `(meet A B m n)` finds the tokens matching A that have a token matching B at an offset from `m` to
+  `n` (negative: to the left). Both bounds are included, and offset 0 is A's own token, as in CWB 3.5
+  (`(meet [lemma="fear"] [pos="NOUN"] -2 2)` therefore also keeps the noun *fear* itself; write
+  `-2 -1` and `1 2` in a `union` to exclude it). The window stops at the document's edges (CWB
+  does not stop at text boundaries).
+- `(meet A B s)` and `(meet A B doc)`: B anywhere in A's sentence or document, A's token included.
+- `(union A B)`: the tokens matching A or B.
+- The match is one token: A's (for `union`, A's or B's). B is a filter and is not highlighted.
+- A and B are token patterns (`[…]` or `"…"`) or nested `(meet …)` and `(union …)`; `MU(…)` is
+  CWB's spelling of the same query.
+- `meet` and `union` are whole queries: they cannot be combined with sequences, `within`,
+  `containing`, labels or global conditions (as in CWB and Sketch Engine). To restrict them to
+  some documents, use a [subcorpus](subcorpora.md).
+
 ## Labels and global conditions
 
 A **label** (a number or a name followed by `:`) on a token stores the position of the token it
@@ -157,8 +232,8 @@ an error instead); test whether it is defined with `1 -> 1.lemma = "big"`.
   whose every token is optional or very frequent (`[]{3,10}` alone) try every position and are
   slow on large corpora. None of this changes the results.
 
-**Not supported:** `meet` and `union`, `containing`, and structures other than `s` and `doc` (for
-example `<p>`).
+**Not supported:** structures other than `s` and `doc` (for example `<p>`), `containing` after a
+query that is not a structure (`"a" "b" containing "c"`), and negated `meet` (CWB's `meet not`).
 
 ## Examples
 
@@ -172,6 +247,9 @@ example `<p>`).
 | `[lc="the\|a\|an"] [pos="ADJ"]* [lemma="threat\|danger\|risk"]` | noun phrases with these nouns |
 | `[lemma="freedom"] within <doc president="Obama"/>` | *freedom* in Obama's speeches |
 | `1:[pos="ADJ"] [lc="and"] 2:[pos="ADJ"] & 1.lemma != 2.lemma` | binomials of two different adjectives |
+| `<s/> containing [lemma="fear"] !containing [lemma="hope"]` | sentences with *fear* but no *hope* |
+| `[lemma="freedom"] within (<s/> containing [lemma="terror"])` | *freedom* in sentences that mention terror |
+| `(meet [lemma="freedom"] [pos="ADJ"] -1 -1)` | *freedom* right after an adjective |
 
 ## Errors
 
@@ -199,6 +277,11 @@ expression (*Invalid regular expression '(a': missing )*).
 | `[lemma="fear"] []{0,3} [pos="NOUN"]` | gap of 0–3 tokens |
 | `… within s` | no crossing of sentence boundaries |
 | `… within <doc author="Hugo\|Sand" year="18[56]."/>` | restrict by metadata (regular expressions) |
+| `… !within <doc year="2001"/>`, `… !within s` | outside those documents; crossing a sentence boundary |
+| `<s/> containing "fear" !containing "hope"` | the sentences themselves (also `<doc …/>`) |
+| `"milk" within (<s/> containing "flour")` | inside a sentence (document) that contains a match |
+| `(meet [lemma="fear"] [pos="ADJ"] -3 3)` | *fear* with an adjective 3 tokens around (bounds and 0 included) |
+| `(meet "fear" "death" s)`, `(union "fear" "terror")` | in the same sentence (or `doc`); either |
 | `1:[tag="N.*"] []{0,3} 2:[tag="V.*"] & 1.lemma=2.lemma` | labels and a global condition (`::` also works) |
 | `(1:[] 2:[] within s) & 1.tag=2.tag & 2.lemma="be"` | label vs label, label vs regular expression |
 | `1:[] 2:[] & f(1.lemma)>10000 & f(2.lemma)<50` | corpus frequency of a label's value |

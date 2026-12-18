@@ -150,6 +150,10 @@ QUERIES = [
     'a:[pos="DET"]? b:[pos="NOUN"] & a -> a.lc = "the"', '1:[pos="NOUN"] [pos = 1.pos]',
     '1:[] [lemma = 1.lemma]', '[pos="DET"] 1:[]{1,3} "of" & f(1.lemma) > 50',
     '[] "fear" & match.pos = "DET"', '"of" [] & matchend.pos = "NOUN"',
+    '<s/> containing "nation"', '<s/> containing [pos="ADJ"] [pos="NOUN"] !containing "the"',
+    '<doc year="200."/> containing "war" containing "peace"', '"nation" within (<s/> containing [lemma="fear"])',
+    '[pos="NOUN"] !within (<doc/> containing "war")', '"the" [] !within s', '(meet "nation" [pos="ADJ"] -2 0)',
+    '(meet [lemma="be"] "free" s)', '(union "war" (meet "peace" "of" 1 1))',
 ]
 
 

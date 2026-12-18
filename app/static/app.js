@@ -339,8 +339,9 @@ function submitForm() {
   let q;
   if (basic) {
     const txt = $("#q-basic").value.trim();
-    // A query that looks like CQL ([attr="…"], "…", or a parenthesised group, possibly labelled) is run as CQL
-    const looksCql = /^(\w+:\s*)?[\[(]/.test(txt) || /^(\w+:\s*)?"[^"]*"(%c)?(\s|$)/.test(txt);
+    // A query that looks like CQL ([attr="…"], "…", a parenthesised group, possibly labelled, a structure
+    // <s/> or <doc …/>, or CWB's MU(…)) is run as CQL
+    const looksCql = /^(\w+:\s*)?[\[(]/.test(txt) || /^(\w+:\s*)?"[^"]*"(%c)?(\s|$)/.test(txt) || /^(<\s*(s|doc|text)\b|MU\s*\()/.test(txt);
     q = { qtype: looksCql ? "cql" : "simple", text: txt, match_case: false };
   }
   else {
@@ -505,6 +506,9 @@ function tokRun(tokens, show, trailing = false) {
   tokens.forEach((t, i) => { frag.append(tokSpan(t, show)); if ((trailing || i < tokens.length - 1) && t[t.length - 1]) frag.append(" "); });
   return frag;
 }
+// a match longer than the server sends (a whole <s/> or <doc/>): how many tokens are not shown
+const nodeMore = l => l.node_more ? el("span", { class: "node-more", title: "The match continues: click for its context" },
+  ` … (+${fmtInt(l.node_more)} tokens)`) : "";
 function refLabel(meta) {
   const keys = kwicKeys(meta);
   const parts = keys.slice(0, 2).map(k => meta[k]).filter(Boolean);
@@ -666,11 +670,11 @@ function renderKwic(res) {
     const ref = above ? "" : el("td", { class: "ref", title: detTitle(l), onclick: () => openContext(l) }, detText(l) || refLabel(l.meta));
     if (sentence) {
       body.append(el("tr", { class: z }, n, ref, el("td", { class: "sent" }, tokRun(l.left, v.show, true),
-        el("span", { class: "nd", onclick: () => openContext(l) }, tokRun(l.node, v.show)), l.right.length && l.node.at(-1).at(-1) ? " " : "", tokRun(l.right, v.show))));
+        el("span", { class: "nd", onclick: () => openContext(l) }, tokRun(l.node, v.show), nodeMore(l)), l.right.length && l.node.at(-1).at(-1) ? " " : "", tokRun(l.right, v.show))));
     } else {
       body.append(el("tr", { class: z }, n, ref,
         el("td", { class: "left" }, el("div", { class: "kx" }, el("span", {}, tokRun(l.left, v.show)))),
-        el("td", { class: "node", onclick: () => openContext(l) }, el("div", { class: "kx" }, tokRun(l.node, v.show))),
+        el("td", { class: "node", onclick: () => openContext(l) }, el("div", { class: "kx" }, tokRun(l.node, v.show), nodeMore(l))),
         el("td", { class: "right" }, el("div", { class: "kx" }, tokRun(l.right, v.show)))));
     }
   });

@@ -43,8 +43,8 @@ the word form *fear* and every form of the lemma *fear* (*fears, feared, fearing
 query of several words matches a sequence: `afraid of` finds *afraid of*, *Afraid of*.
 
 > [!TIP]
-> A query typed in the Basic field that starts with `[` or `(` or a quoted string (`"fear"`) is run
-> as CQL.
+> A query typed in the Basic field that starts with `[`, `(`, `<s`, `<doc`, `MU(` or a quoted string
+> (`"fear"`) is run as CQL.
 
 ## How queries are translated
 
