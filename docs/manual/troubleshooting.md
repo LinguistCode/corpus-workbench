@@ -7,7 +7,7 @@ then **Run anyway** (see [Installing](installation.md#installing)).
 
 **The app opens in my browser instead of its own window.** The Microsoft Edge WebView2 Runtime is
 missing or broken. The app works the same in the browser. Closing the tab does not stop it: use
-**Quit the app** in the Settings box of the Corpora page. Installing the WebView2 Runtime from
+**Quit the app** on the **Settings** page. Installing the WebView2 Runtime from
 Microsoft restores the window.
 
 **The app does not start, or closes at once.** Look at the log file
@@ -26,8 +26,8 @@ is in `<data folder>\corpora\<name>\index`. Corpora found elsewhere in the data 
 because the whole old `data` folder was moved into the new one), or still in the previous data
 folder, are listed on the Corpora page under **Corpora in the wrong place**: click **Move** (or
 **Move them all into place**). Nothing is overwritten: a corpus whose folder name is already used in
-the new data folder stays where it is. **Corpora › Settings** shows the data folder in use at the
-bottom of the Settings box.
+the new data folder stays where it is. **Settings** shows the data folder in use at the
+bottom of the **Annotation tools and data folder** box.
 
 ## Searching
 

@@ -30,7 +30,7 @@ AUDIT = "\n".join(line for line in (Path(__file__).parent / "ui" / "contrast.js"
 PAGES = [
     ("dash", []), ("kwic", []), ("freq", ["#fr-run"]), ("wl", ["#wl-run"]), ("coll", ["#c-run"]), ("pat", ["#pt-run"]),
     ("code", []), ("kw", []), ("cmp", ["#cmp-run"]), ("ca", ["#cor-run"]), ("time", ["#t-run", "#u-run"]), ("div", ["#dv-run"]),
-    ("lex", []), ("thes", ["#th-run"]), ("subc", []), ("dup", ["#du-run"]), ("info", []), ("corpora", []), ("help", []),
+    ("lex", []), ("thes", ["#th-run"]), ("subc", []), ("dup", ["#du-run"]), ("info", []), ("corpora", []), ("settings", []), ("help", []),
 ]
 
 
@@ -95,9 +95,12 @@ def _outside_appbar(page):
     return page.evaluate(APPBAR_JS)
 
 
+@pytest.mark.parametrize("colours", ["green", "purple", "orange"])
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_pages_run_and_are_legible(server, browser, scheme):
+def test_pages_run_and_are_legible(server, browser, scheme, colours):
+    """Every page, after running its analyses, in each colour scheme (Settings), light and dark."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+    ctx.add_init_script(f'localStorage.setItem("corpus.scheme", JSON.stringify("{colours}"))')
     page = ctx.new_page()
     errors, low = [], {}
     page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
@@ -113,6 +116,7 @@ def test_pages_run_and_are_legible(server, browser, scheme):
 
     page.goto(server + "/#kwic")
     page.wait_for_load_state("networkidle")
+    assert page.evaluate("[document.documentElement.dataset.scheme, document.documentElement.dataset.mode]") == [colours, scheme]
     assert _outside_appbar(page) == []
     page.fill("#q-basic", "fear")
     page.press("#q-basic", "Enter")
@@ -1217,7 +1221,7 @@ def test_update_box(server, browser, scheme):
     assert _outside_appbar(page) == []
     audit("pill")
     page.click("#update-pill")
-    page.wait_for_selector("#page-corpora.on")
+    page.wait_for_selector("#page-settings.on")
     page.wait_for_selector("#up-get:not([hidden])")
     assert page.inner_text("#up-title") == "Version 9.1.0 is available"
     assert "you have 1.1.0" in page.inner_text("#up-date")
@@ -1988,13 +1992,13 @@ def test_header_rows_top_bar_menu_and_empty_pages(server, browser, scheme):
         hint = page.eval_on_selector(sel, "e => getComputedStyle(e, '::before').content")
         assert len(hint) > 40 and hint == '"' + page.get_attribute(sel, "data-empty") + '"', (p, hint)
     assert not page.is_visible("#page-cmp h2.section-title")   # no "Pairwise comparisons" title before a run
-    # the menu as icons: a short name under each icon; Help stays visible in a short window
+    # the menu as icons: a short name under each icon; Settings stays visible in a short window
     page.evaluate("location.hash = 'kwic'")
     page.wait_for_selector("#page-kwic.on")
     page.wait_for_timeout(250)
     assert page.eval_on_selector("#sidebar a[data-page=kwic]", "a => getComputedStyle(a, '::after').content") == '"Concordance"'
     assert page.evaluate("() => { const s = document.querySelector('#sidebar'); return s.scrollHeight > s.clientHeight; }")
-    assert page.evaluate("""() => { const a = document.querySelector('#sidebar a[data-page=help]'), r = a.getBoundingClientRect();
+    assert page.evaluate("""() => { const a = document.querySelector('#sidebar a[data-page=settings]'), r = a.getBoundingClientRect();
         return r.bottom <= innerHeight + 1 && a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }""")
     # unavailable buttons look unavailable: dashed outline, grey text
     page.evaluate("location.hash = 'code'")
@@ -2033,3 +2037,123 @@ def test_header_rows_top_bar_menu_and_empty_pages(server, browser, scheme):
         assert not [t for t in texts if re.fullmatch(r"[-−]0(\.0+)?", t)], texts
     assert not errors, errors
     ctx.close()
+
+
+# ---------------------------------------------------------------- Settings page
+def test_settings_page(server, browser):
+    """Settings: colour scheme, theme and text size (prefs.js, also in the manual); number format and
+    decimals of what is shown (exports unchanged); default analysis options; reset of the display
+    preferences; Help at the right of the top bar; Updates and tools cards moved from Corpora."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme="light")
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
+    root = "[document.documentElement.dataset.scheme, document.documentElement.dataset.mode, getComputedStyle(document.documentElement).fontSize]"
+    page.goto(server + "/#dash")
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate(root) == ["green", "light", "15px"]          # defaults
+
+    # Help is in the top bar, right of the relative-frequency selectors, and no longer in the menu;
+    # Settings is in the menu; the cards moved from the Corpora page
+    assert page.locator(".sidebar a[data-page=help]").count() == 0
+    assert page.locator(".sidebar a[data-page=settings]").count() == 1
+    order = page.evaluate("[...document.querySelectorAll('.appbar > *')].filter(e => e.offsetParent).map(e => e.id || e.className)")
+    assert order[-1] == "help-btn" and order[-2].startswith("subc-chip")
+    page.click("#help-btn")
+    page.wait_for_selector("#page-help.on")
+    assert "on" in page.get_attribute("#help-btn", "class")
+    assert page.get_attribute("#update-pill", "href") == "#settings"
+    assert page.locator("#page-corpora #mg-update, #page-corpora #mg-save").count() == 0
+    page.click(".sidebar a[data-page=settings]")
+    page.wait_for_selector("#page-settings.on")
+    page.wait_for_selector("#st-server:not([hidden]) #mg-save")
+    assert page.is_visible("#up-check")
+    assert page.is_checked("input[name=st-scheme][value=green]") and page.is_checked("input[name=st-mode][value=system]")
+
+    # appearance: applied at once, kept after a reload, followed by the manual
+    page.check("input[name=st-scheme][value=purple]")
+    page.check("input[name=st-mode][value=dark]")
+    page.select_option("#st-text", "1.3")
+    assert page.evaluate(root) == ["purple", "dark", "19.5px"]
+    assert page.evaluate("getComputedStyle(document.querySelector('.appbar')).backgroundColor") == "rgb(34, 22, 58)"
+    page.reload()
+    page.wait_for_selector("#page-settings.on")
+    assert page.evaluate(root) == ["purple", "dark", "19.5px"]
+    assert _outside_appbar(page) == []
+    page.evaluate("location.hash = 'help'")
+    page.wait_for_selector("#page-help.on")
+    frame = page.frame_locator("#help-frame")
+    frame.locator(".content").first.wait_for()
+    assert page.frames[1].evaluate(root) == ["purple", "dark", "20.8px"]   # manual: 16px × 1.3
+    page.evaluate("location.hash = 'settings'")
+    page.wait_for_selector("#page-settings.on")
+    page.check("input[name=st-scheme][value=orange]")                      # the open manual follows
+    page.wait_for_function("() => document.querySelector('#help-frame').contentDocument.documentElement.dataset.scheme === 'orange'")
+    page.check("input[name=st-mode][value=system]")
+    page.select_option("#st-text", "1")
+    assert page.evaluate(root) == ["orange", "light", "15px"]
+
+    # numbers: French format and more decimals on screen; the CSV export is unchanged
+    page.evaluate("location.hash = 'kwic'")
+    page.wait_for_selector("#page-kwic.on")
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    page.evaluate("location.hash = 'coll'")
+    page.wait_for_selector("#page-coll.on")
+    page.click("#c-run")
+    page.wait_for_selector("#c-table tbody tr")
+    csv_before = _csv(page, "c-table")
+    cells_en = _cells(page, "#c-table")
+    page.evaluate("location.hash = 'settings'")
+    page.wait_for_selector("#page-settings.on")
+    page.check("input[name=st-num][value=fr]")
+    page.select_option("#st-dec", "4")
+    page.select_option("#st-pdec", "2")
+    assert page.evaluate("[fmtInt(1234567), fmtNum(1234.5), fmtNum(0.5, 1), fmtNum(0.12345, 3), fmtP(0.0312), fmtP(0.004), ivl('1', '2')]") == [
+        "1\u202f234\u202f567", "1\u202f234,5000", "0,5", "0,12345", "0,03", "4,0e-3", "[1 ; 2]"]
+    assert "12\u202f345 hits" in page.inner_text("#st-num-example")
+    page.evaluate("location.hash = 'coll'")
+    page.wait_for_selector("#page-coll.on")
+    cells_fr = _cells(page, "#c-table")                      # redrawn without a new request
+    assert _csv(page, "c-table") == csv_before
+    head = page.eval_on_selector_all("#c-table thead th", "ts => ts.map(t => t.textContent.trim())")
+    k = next(i for i, h in enumerate(head) if h.startswith("logDice"))
+    assert all("," in r[k] and len(r[k].split(",")[1]) == 4 for r in cells_fr)
+    assert all(float(f[k].replace(",", ".")) == pytest.approx(float(e[k]), abs=0.006) for e, f in zip(cells_en, cells_fr))
+    page.evaluate("location.hash = 'settings'")
+    page.wait_for_selector("#page-settings.on")
+    page.check("input[name=st-num][value=en]")
+    page.select_option("#st-dec", "2")
+    page.select_option("#st-pdec", "4")
+    assert page.evaluate("[fmtNum(1234.5), fmtP(0.0312), fmtP(0.00001)]") == ["1,234.50", "0.0312", "1.0e-5"]
+
+    # default analysis options: set on the pages now and when the app opens
+    page.select_option("#st-exp", "span")
+    page.select_option("#st-measure", "ll")
+    page.fill("#st-ctx", "7")
+    page.press("#st-ctx", "Tab")
+    assert page.evaluate("[$('#c-exp').value, $('#u-exp').value, $('#c-sort').value, $('#u-stat').value, S.view.ctx]") == ["span", "span", "ll", "ll", 7]
+    page.evaluate("$('#c-sort').value = 'mi'")           # changed on the page for one analysis
+    page.reload()
+    page.wait_for_selector("#page-settings.on")
+    assert page.evaluate("[$('#c-exp').value, $('#c-sort').value, S.view.ctx]") == ["span", "ll", 7]
+    page.select_option("#st-exp", "ske")
+    page.select_option("#st-measure", "logdice")
+    page.fill("#st-ctx", "10")
+    page.press("#st-ctx", "Tab")
+
+    # reset of the display preferences: column widths, zebra, line details, concordance view
+    page.evaluate("""() => { store.set('cols.kwic', {left: '300px'}); store.set('zebra', true); store.set('details', {place: 'column'});
+                            store.set('view', Object.assign({}, S.view, {pageSize: 20})); store.set('history', [{q: 'kept'}]); }""")
+    page.click("#st-reset")
+    page.wait_for_load_state("load")
+    page.wait_for_selector("#page-settings.on")
+    left = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('corpus.')).sort()")
+    assert not [k for k in left if k.startswith("corpus.cols.") or k == "corpus.details"]
+    assert page.evaluate("store.get('zebra', false)") is False   # the app writes back the default
+    assert "corpus.history" in left and "corpus.scheme" in left
+    assert page.evaluate("[S.view.pageSize, S.view.ctx, document.body.classList.contains('zebra')]") == [50, 10, False]
+    ctx.close()
+    assert not errors, "\n".join(errors)

@@ -90,7 +90,7 @@ function pgDraw() {
   for (const d of r.doc_starts || []) add("line", { x1: x(d), x2: x(d), y1: T, y2: H - B, stroke: "var(--outline-variant)", "stroke-width": .5 });
   for (let v = 0; v <= top + tick / 2; v += tick) {
     add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--outline-variant)", "stroke-width": .6 });
-    add("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v === 0 ? "0" : fmtNum(v, tickDec(tick)));
+    add("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v === 0 ? "0" : numFmt(v, tickDec(tick)));
   }
   const xt = niceTick(Math.max(1, N));
   for (let p = 0; p <= N; p += xt) {

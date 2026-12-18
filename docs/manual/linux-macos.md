@@ -59,9 +59,9 @@ cd ~/lexidion
 Your default browser opens the application at <http://127.0.0.1:38765>; if it does not, open
 that address yourself. Leave the terminal open while you work.
 
-Closing the browser tab does not stop the application: use **Quit the app** at the bottom of
-**Corpora › Settings**, or press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal. Starting it again
-while it runs reopens it in the browser. Like the Windows application, it listens on
+Closing the browser tab does not stop the application: use **Quit the app** in **Settings**,
+or press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal. Starting it again while it runs reopens it
+in the browser. Like the Windows application, it listens on
 `127.0.0.1` only, so nobody else on your network can reach it.
 
 ## Differences from the Windows application
@@ -72,11 +72,11 @@ while it runs reopens it in the browser. Like the Windows application, it listen
   the open folder; dragging an item into a terminal also writes its path.
 - **Data folder:** `~/.local/share/Lexidion/data` (Linux, or `$XDG_DATA_HOME/Lexidion/data`),
   `~/Library/Application Support/Lexidion/data` (macOS). It can be changed in
-  **Corpora › Settings**, as described in [Installation](installation.md#where-your-data-is-kept).
+  **Settings**, as described in [Installation](installation.md#where-your-data-is-kept).
   Its layout is the same on every system, so corpora and their `.zip` archives move between them.
 - **Updates:** the **Updates** box says when a new version exists but cannot install it: see
   [Updating](#updating).
-- **TreeTagger** (optional): give its archives in **Corpora › Settings**, as on Windows,
+- **TreeTagger** (optional): give its archives in **Settings**, as on Windows,
   choosing the Linux or macOS version on the TreeTagger site.
 
 ## Updating

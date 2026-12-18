@@ -1,5 +1,5 @@
 "use strict";
-// Updates (Corpora page, "Updates" box, and the top-bar pill): the latest release on GitHub,
+// Updates (Settings page, "Updates" box, and the top-bar pill): the latest release on GitHub,
 // compared with this version; in the Windows app, download its installer (verified by the server,
 // app/updater.py) and install it, which closes and reopens the app. Uses $, $$, el, api, showError
 // from app.js and MG from manage.js.

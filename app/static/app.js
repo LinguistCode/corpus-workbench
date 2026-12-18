@@ -25,6 +25,7 @@ const ICONS = {
   subc: P('<path d="M12 4l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4M4 16l8 4 8-4"/>'),
   info: P('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'),
   help: P('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8v.4"/>'),
+  gear: P('<circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.5 7.5 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z"/>'),
   search: P('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
   filter: P('<path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z"/>'),
   sort: P('<path d="M8 4v16M4.5 7.5L8 4l3.5 3.5M16 20V4M12.5 16.5L16 20l3.5-3.5"/>'),
@@ -65,10 +66,26 @@ const S = {
 };
 
 // ------------------------------------------------------------------ utilities
-const fmtInt = n => (n ?? 0).toLocaleString("en-US");
-const fmtNum = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x)) ? "–" :
-  (!Number.isFinite(x) ? (x > 0 ? "∞" : "−∞") : x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
-const fmtP = p => p === null || p === undefined ? "–" : (p < 0.0001 ? p.toExponential(1) : p.toFixed(4));
+// Numbers shown on screen (Settings › Numbers): English (12,345.67) or French (12 345,67) format;
+// decimal places of scores and statistics (fmtNum with 2 decimals or more: 2, 3 or 4, each call
+// keeping its offset from 2) and of p-values. Exports (CSV, Excel) keep the raw numbers.
+const NUM = { locale: "en-US", dec: 2, pdec: 4 };
+function loadNumPrefs() {
+  NUM.locale = store.get("numFormat", "en") === "fr" ? "fr-FR" : "en-US";
+  const dec = store.get("decScore", 2), pdec = store.get("decP", 4);
+  NUM.dec = [2, 3, 4].includes(dec) ? dec : 2;
+  NUM.pdec = [2, 3, 4].includes(pdec) ? pdec : 4;
+}
+loadNumPrefs();
+const numFmt = (x, d) => (x === null || x === undefined || Number.isNaN(x)) ? "–" :
+  (!Number.isFinite(x) ? (x > 0 ? "∞" : "−∞") : x.toLocaleString(NUM.locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
+const fmtInt = n => (n ?? 0).toLocaleString(NUM.locale);
+const fmtNum = (x, d = 2) => numFmt(x, d >= 2 ? d + NUM.dec - 2 : d);
+// p below 10^-decimals: in scientific notation (1.2e-7), so that it never shows as 0
+const fmtP = p => p === null || p === undefined ? "–" : (p < Math.pow(10, -NUM.pdec)
+  ? (NUM.locale === "fr-FR" ? p.toExponential(1).replace(".", ",") : p.toExponential(1)) : numFmt(p, NUM.pdec));
+// an interval [lo, hi]; with French decimal commas, [lo ; hi]
+const ivl = (lo, hi) => `[${lo}${NUM.locale === "fr-FR" ? " ; " : ", "}${hi}]`;
 const rxEscape = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const quote = s => s.replace(/"/g, '\\"');
 
@@ -172,7 +189,7 @@ const rfBase = () => { const b = +($("#rf-base")?.value); return rfValid(b) ? b 
 const rfDiv = () => 1000000 / rfBase();                  // 1, 10 or 100
 const rf = x => (typeof x === "number" ? x / rfDiv() : x);  // null / undefined pass through
 const rfDec = (d = 2) => d + Math.round(Math.log10(rfDiv()));  // same absolute resolution as per million
-const fmtRf = (x, d = 2) => fmtNum(rf(x), rfDec(d));
+const fmtRf = (x, d = 2) => numFmt(rf(x), rfDec(d));
 const rfLong = () => RF_BASES[rfBase()].long;
 const rfShort = () => RF_BASES[rfBase()].short;
 const rfTag = () => RF_BASES[rfBase()].tag;
@@ -360,11 +377,11 @@ function renderQbars() {
 }
 
 // ------------------------------------------------------------------ navigation
-const NO_CORPUS_PAGES = new Set(["corpora", "help"]);
+const NO_CORPUS_PAGES = new Set(["corpora", "settings", "help"]);
 // the manual's chapter for each page ("?" next to the page title)
 const HELP_OF = { dash: "tour", kwic: "concordance", freq: "frequency", wl: "word-list", coll: "collocations", pat: "patterns", code: "coding",
   kw: "keywords", cmp: "compare-groups", ca: "correspondence-analysis", time: "over-time", div: "lexical-diversity", lex: "lexicons", thes: "similar-words",
-  subc: "subcorpora", dup: "duplicates", info: "metadata", corpora: "corpora" };
+  subc: "subcorpora", dup: "duplicates", info: "metadata", corpora: "corpora", settings: "settings" };
 const MANUAL = "/static/manual/index.html?v=" + (document.querySelector("meta[name=app-version]")?.content || "");
 function showManual(sec) {
   const f = $("#help-frame");
@@ -405,6 +422,7 @@ function setPage(p, push = true) {
   S.page = p;
   $$(".page").forEach(s => s.classList.toggle("on", s.id === "page-" + p));
   $$(".sidebar a").forEach(a => a.classList.toggle("on", a.dataset.page === p));
+  $("#help-btn").classList.toggle("on", p === "help");
   $("#sidebar").classList.remove("open");
   $("#menu-btn").setAttribute("aria-expanded", "false");
   document.body.classList.toggle("nav-rail", p !== "dash");   // only the icons, except on the dashboard
@@ -421,7 +439,8 @@ function setPage(p, push = true) {
   if (p === "code" && typeof codingEnter === "function") codingEnter();
   if ((p === "pat" || p === "dup") && typeof patEnter === "function") patEnter(p);
   if ((p === "lex" || p === "thes") && typeof lexEnter === "function") lexEnter(p);
-  if (p === "corpora" && typeof mgEnter === "function") mgEnter();
+  if ((p === "corpora" || p === "settings") && typeof mgEnter === "function") mgEnter();
+  if (p === "settings" && typeof stFill === "function") stFill();
   if (["freq", "coll", "cmp", "time"].includes(p)) {
     renderQbars();
     const extra = p === "freq" ? freqKey() : p === "cmp" ? cmpKey() : p === "time" ? timeKey() : "";
@@ -571,7 +590,7 @@ function previewCochran() {
     try {
       const r = await api("/api/sample-size", { ...queryBody(), cochran: cochranParams(), per_doc: +$("#smp-doc").value || 0,
         seed: +$("#smp-seed").value || 0 });
-      out.replaceChildren(el("b", {}, `n = ${fmtInt(r.n)}`), ` of ${fmtInt(r.N)} hits (z = ${r.z.toFixed(3)}, n₀ = ${fmtNum(r.n0, 1)}`,
+      out.replaceChildren(el("b", {}, `n = ${fmtInt(r.n)}`), ` of ${fmtInt(r.N)} hits (z = ${numFmt(r.z, 3)}, n₀ = ${fmtNum(r.n0, 1)}`,
         r.fpc ? `, after the finite population correction` : "", `). Achieved margin ±${r.achieved_margin === null ? "–" : pctPts(r.achieved_margin)} pts.`,
         !r.enough_hits && r.N ? ` The query has fewer hits than the ${fmtInt(Math.ceil(r.n0))} needed: every hit is taken and the margin is not reached.` : "",
         r.per_doc && r.eligible < r.n ? ` Only ${fmtInt(r.eligible)} lines are eligible with this maximum per document.` : "",
@@ -1271,7 +1290,7 @@ function boxPlot(groups, o = {}) {
   const H = top + groups.length * rowH + 52;
   const pooled = o.pooled || (g => g.pm);
   const descOf = o.desc || (g => g.desc);
-  const fmtTick = o.fmt || ((v, t) => fmtNum(v, tickDec(t)));
+  const fmtTick = o.fmt || ((v, t) => numFmt(v, tickDec(t)));
   const hi = Math.max(1e-9, ...groups.map(g => descOf(g) ? Math.max(descOf(g).whisker_hi, pooled(g) ?? 0, descOf(g).mean) : 0));
   let min = 0;
   if (o.zoom) {
@@ -1350,7 +1369,7 @@ function renderCmp(res) {
   const boot = res.n_boot > 0;
   const sig = p => p !== undefined && p !== null && p <= 0.05;
   const pcell = (p, extra = "") => el("td", { class: "num" + (sig(p) ? " sig" : "") + extra }, fmtP(p));
-  const ci = (v, lo, hi) => `${fmtNum(v, 2)} [${fmtNum(lo, 2)}, ${fmtNum(hi, 2)}]`;
+  const ci = (v, lo, hi) => `${fmtNum(v, 2)} ${ivl(fmtNum(lo, 2), fmtNum(hi, 2))}`;
   t.replaceChildren(
     el("thead", {},
       el("tr", {}, el("th", { colspan: 3 }, ""), el("th", { colspan: 3, class: "grp sep" }, "Token level (all hits pooled)"),
@@ -1372,7 +1391,7 @@ function renderCmp(res) {
       el("td", { class: "num sep" }, fmtNum(r.ll, 2)), pcell(r.ll_p_adj), el("td", { class: "num" }, ci(r.lr, r.lr_lo, r.lr_hi)),
       el("td", { class: "num sep" }, fmtNum(r.mw_u, 0)), pcell(r.mw_p_adj), el("td", { class: "num" }, fmtNum(r.r_rb, 2)),
       pcell(r.welch_p_adj), el("td", { class: "num" }, fmtNum(r.cohen_d, 2)), el("td", { class: "num" }, fmtRf(r.mean_a - r.mean_b, 1)),
-      boot ? el("td", { class: "num" }, `[${fmtNum(r.boot_lr_lo ?? -Infinity, 2)}, ${fmtNum(r.boot_lr_hi ?? Infinity, 2)}]`) : null,
+      boot ? el("td", { class: "num" }, ivl(fmtNum(r.boot_lr_lo ?? -Infinity, 2), fmtNum(r.boot_lr_hi ?? Infinity, 2))) : null,
       boot ? pcell(r.boot_p_adj) : null,
       boot ? pcell(r.perm_p_adj) : null))));
   S.cmpRes = res;
@@ -1600,7 +1619,7 @@ function timeChart(rows, { yKey = "pm", lo = "ci_lo", hi = "ci_hi", fit = "lowes
   const tick = [1, 2, 2.5, 5, 10].map(m => m * mag).find(t => t >= raw) || raw;
   for (let v = 0; v <= top; v += tick) {
     svgEl(svg, "line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--outline-variant)", "stroke-width": .6 });
-    svgEl(svg, "text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v === 0 ? "0" : fmtNum(v, tickDec(tick)));
+    svgEl(svg, "text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v === 0 ? "0" : numFmt(v, tickDec(tick)));
   }
   svgEl(svg, "text", { x: 16, y: (T + H - B) / 2, transform: `rotate(-90 16 ${(T + H - B) / 2})`, "text-anchor": "middle" }, yLabel);
   // x labels
@@ -1651,7 +1670,7 @@ function renderTime(res) {
   const unitT = (ta?.type === "date") ? "year" : attrLabel(res.time_attr);
   if (tr) {
     card(`Kendall's τ (periods, n = ${tr.n})`, `τ = ${fmtNum(tr.tau, 2)} · p = ${fmtP(tr.tau_p)}`, "Monotonic trend of the per-period frequency (Mann-Kendall test: Mann 1945; Kendall 1938).");
-    card("Theil-Sen slope", `${fmtRf(tr.slope, 2)} ${rfShort()} per ${unitT} [${fmtRf(tr.slope_lo, 2)}, ${fmtRf(tr.slope_hi, 2)}]`, `Median of pairwise slopes (Theil 1950; Sen 1968), with a 95% confidence interval; in ${rfLong()} ${ul} per ${unitT}.`);
+    card("Theil-Sen slope", `${fmtRf(tr.slope, 2)} ${rfShort()} per ${unitT} ${ivl(fmtRf(tr.slope_lo, 2), fmtRf(tr.slope_hi, 2))}`, `Median of pairwise slopes (Theil 1950; Sen 1968), with a 95% confidence interval; in ${rfLong()} ${ul} per ${unitT}.`);
   }
   const sp = res.spearman_docs;
   if (sp) card(`Spearman ρ (${unitsName(res.units).toLowerCase()}, n = ${fmtInt(sp.n)})`, `ρ = ${fmtNum(sp.rho, 3)} · p = ${fmtP(sp.p)}`, `Text level: time of each ${un} vs its relative frequency (ranks: the same whatever the base).`);

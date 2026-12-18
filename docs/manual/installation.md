@@ -32,18 +32,17 @@ before closing.
 If the window cannot be shown, because the Microsoft Edge WebView2 Runtime is missing or broken
 (it is part of Windows 11 and of most Windows 10 installations), the application opens in your
 default web browser instead. Closing the browser tab does not stop it then: use **Quit the app**
-at the bottom of **Corpora › Settings**. Starting the application again while it runs reopens it
-in the browser.
+in **Settings**. Starting the application again while it runs reopens it in the browser.
 
 ## Where your data is kept
 
 Corpora, subcorpora, word lists, coding projects and reference lists are kept in
-`%LOCALAPPDATA%\Lexidion\data`. **Corpora › Settings › Open data folder** opens it. This
+`%LOCALAPPDATA%\Lexidion\data`. **Settings › Open data folder** opens it. This
 folder is deliberately outside OneDrive: an index takes about 25 bytes per token (45 with the fast
 search index), that is about 0.45 GB for 10 million tokens, which is not worth synchronising.
 
 To keep your data elsewhere (another disk, a shared folder), set **Data folder** in
-**Corpora › Settings**, click **Save settings**, quit the application, and move what is *inside* the
+**Settings**, click **Save settings**, quit the application, and move what is *inside* the
 old data folder (the folders `corpora`, `lexicons` and `reference`) into the new folder, so that each
 corpus ends up in `<new folder>\corpora\<name>\index`. Then start the application again. If the
 whole `data` folder was moved instead (`<new folder>\data\corpora\…`), or a corpus folder was put
@@ -56,7 +55,7 @@ application, or to a server ([appendix](advanced.md)).
 
 ## Updating and uninstalling
 
-The **Updates** box of the **Corpora** page (below **Settings**) compares your version with the
+The **Updates** box of the **Settings** page compares your version with the
 latest release published on the project's
 [Releases page](https://github.com/LinguistCode/corpus-workbench/releases). When the application
 starts, it checks by itself; untick **Check for updates when the app starts** to stop this, and use

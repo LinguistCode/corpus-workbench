@@ -32,12 +32,13 @@ You can delete it on the **Corpora** page; it does not come back.
 - **per … / tokens** sets the base of relative frequencies (per million, 100,000 or 10,000) and the
   units they are counted in: all tokens, words without punctuation, or letter-only words (see
   [Settings](settings.md)).
+- **Help** (right) opens this manual.
 
 **The sidebar** lists the tools in three groups: *Search* (Concordance, Frequency, Word list,
 Collocations, Patterns, Coding), *Compare* (Keywords, Compare groups, Correspondence analysis, Over
-time, Lexical diversity, Lexicons, Similar words) and *Corpus* (Subcorpora, Duplicates, Corpus info, Corpora, Help). It shows
+time, Lexical diversity, Lexicons, Similar words) and *Corpus* (Subcorpora, Duplicates, Corpus info, Corpora, Settings). It shows
 its full labels on the dashboard only: on the other pages it keeps the icons, each with a short
-name under it (hover one for its full name), to leave the width to the results. **Help** stays at
+name under it (hover one for its full name), to leave the width to the results. **Settings** stays at
 the bottom of the sidebar, also when a short window makes the sidebar scroll. A click on the app's icon, at the top left, opens it in
 full over the page; it closes when you choose a page or click elsewhere. On a narrow window it
 folds into the app's icon on every page. The pages use the whole width of the window.
@@ -82,7 +83,7 @@ Each step is explained in detail in the chapter on the tool.
 
 ## Getting help
 
-- The **Help** page of the application shows this manual, with a search field.
+- **Help**, at the right of the top bar, shows this manual, with a search field.
 - Most options show an explanation when you hover over them.
 - Error messages appear in red at the top of the page. They say what to change (for example, a
   CQL syntax error and where it is).

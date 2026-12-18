@@ -41,7 +41,7 @@ mkdir -p ~/.local/share/Lexidion/data/corpora && cp -R data/corpora/us-president
 
 The steps are the same as on Linux. Install uv with `brew install uv` or with the command above, and copy the demo corpus to `~/Library/Application Support/Lexidion/data/corpora/` instead. These steps have not yet been run on a Mac.
 
-On Linux and macOS, the app runs in your browser with the same features as on Windows, corpus creation included. To stop it, use *Corpora › Settings › Quit the app*. Updates, file paths and TreeTagger are covered in [Linux and macOS](docs/manual/linux-macos.md).
+On Linux and macOS, the app runs in your browser with the same features as on Windows, corpus creation included. To stop it, use *Settings › Quit the app*. Updates, file paths and TreeTagger are covered in [Linux and macOS](docs/manual/linux-macos.md).
 
 ### NAS or server (Docker)
 

@@ -34,8 +34,8 @@ Closing the window stops the app. If a corpus is still being built, the app asks
 
 If the window cannot be shown (the Microsoft Edge WebView2 Runtime, included in Windows 11 and
 installed on most Windows 10 computers, is missing or broken), the app opens in your
-default browser instead. Closing the tab does not stop it: use **Quit the app** at the bottom of
-the Settings box on the Corpora page. Starting the app again while it runs reopens it in the
+default browser instead. Closing the tab does not stop it: use **Quit the app** on the
+**Settings** page. Starting the app again while it runs reopens it in the
 browser.
 
 ## 3. Your data

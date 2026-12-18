@@ -173,7 +173,7 @@ their capitals), because spaCy's lemmatiser gives odd results on them (*god-fear
 words (*Government—we*) are still split. Untick the box to get spaCy's default behaviour, which
 splits *God-fearing* into *God*, *-*, *fearing*.
 
-**Speed and memory.** The build uses several worker processes (**Corpora › Settings › spaCy worker
+**Speed and memory.** The build uses several worker processes (**Settings › spaCy worker
 processes**: 0 = half of the logical processors, between 1 and 4). Each worker needs about
 0.3–0.5 GB of memory. Expect roughly 10–20 minutes for 8–9 million words.
 
@@ -516,7 +516,7 @@ its author), and unitok is distributed by its authors only. To use them:
      Windows package (`tree-tagger-windows-3.2.3a.zip` at the time of writing) and the parameter
      files `english.par.gz` and/or `french.par.gz`;
    - from [corpus.tools](https://corpus.tools/wiki/Downloads): `unitok-4.0.tar.gz`.
-2. In **Corpora › Settings**, click **Add downloaded files…** and select all the files at once. The
+2. In **Settings**, click **Add downloaded files…** and select all the files at once. The
    application unpacks TreeTagger into `%LOCALAPPDATA%\Lexidion\tools\TreeTagger`, the
    parameter files into its `lib` folder and unitok into `…\tools\unitok`, and fills in both
    folders. The lines under the folders say which languages are ready.

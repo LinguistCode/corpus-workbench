@@ -399,6 +399,12 @@ def corpora(s):
     s.p.click("#mg-reann-cancel")
 
 
+def settings(s):
+    s.go("settings")
+    s.p.wait_for_selector("#st-server:not([hidden]) #mg-save")
+    s.shot("settings", full=True)
+
+
 def help_page(s):
     s.go("help")
     s.shot("help")
@@ -408,7 +414,7 @@ SHOTS = [("dashboard", dashboard), ("topbar", topbar), ("kwic-form", kwic_form),
          ("frequency", frequency), ("word-list", word_list), ("collocations", collocations), ("patterns", patterns), ("keywords", keywords),
          ("compare", compare), ("correspondence", correspondence), ("over-time", over_time), ("diversity", diversity), ("lexicons", lexicons),
          ("similar", similar), ("coding", coding), ("subcorpora", subcorpora), ("duplicates", duplicates),
-         ("info", info), ("corpora", corpora)]
+         ("info", info), ("corpora", corpora), ("settings", settings)]
 
 if __name__ == "__main__":
     run(sys.argv[1:])
