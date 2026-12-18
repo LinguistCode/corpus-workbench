@@ -36,8 +36,8 @@ project](coding.md).
   right context. Hover over a word to see its lemma, tag and Universal POS.
 - **Columns**: drag the edge of a column's header to make it wider or narrower; double-click the
   edge to go back to the default widths. The widths are remembered. Each hit takes one line: a
-  left context longer than its column is cut at its start (it fades out on the left), a right
-  context at its end (…), so the words next to the node are always visible. To read whole lines,
+  left context longer than its column is cut at its start, before the first word that does not
+  fit whole (…), a right context at its end (…), so the words next to the node are always visible. To read whole lines,
   widen the columns, choose **View › Lines › paragraph**, or click the node for the wider context.
 - **Pages**: 50 lines per page by default; the pager at the bottom moves between pages.
 

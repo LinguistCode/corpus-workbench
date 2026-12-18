@@ -30,7 +30,46 @@ function kwicWidths(table) {
   } else {
     cols.forEach((col, k) => { col.style.width = table._cols[k].w || ""; });
     table.style.width = "";
+    kwicFitNode(table);
   }
+}
+
+// Concordance (default widths only): the node column is as wide as its longest node (at most 30 %
+// of the table), and the left and right contexts share the rest equally, so that the node stays
+// close to both contexts.
+function kwicFitNode(table) {
+  if (table._kind !== "kwic" || !table.tBodies[0] || !table.offsetWidth) return;
+  const nodes = [...table.tBodies[0].querySelectorAll("td.node > .kx")];
+  if (!nodes.length) return;
+  const pad = 20;   // the cell's padding, and a little air
+  const r = document.createRange();
+  const text = x => { r.selectNodeContents(x); return r.getBoundingClientRect().width; };
+  const w = Math.min(Math.max(...nodes.map(text)) + pad, table.offsetWidth * 0.3);
+  const col = k => table.querySelector(`colgroup > col[data-k="${k}"]`);
+  col("node").style.width = Math.max(64, Math.ceil(w)) + "px";
+  col("left").style.width = col("right").style.width = "";
+}
+
+// Concordance, one line per hit: the left context is cut before its first word that does not fit
+// whole, and an ellipsis shows the cut (no letters half cut off).
+function kwicTrim(table) {
+  if (!table.classList.contains("kwic") || table.classList.contains("sentence")) return;
+  const cells = [...table.tBodies[0].querySelectorAll("td.left > .kx")].filter(kx => kx.firstElementChild);
+  for (const kx of cells) {
+    kx.classList.remove("cut");
+    for (const t of kx.firstElementChild.children) t.hidden = false;
+  }
+  // measure everything first, then hide: the context is right-aligned, so hiding its first words
+  // does not move the others
+  const hide = cells.map(kx => {
+    const span = kx.firstElementChild;
+    if (span.offsetWidth <= kx.clientWidth) return null;
+    const lim = kx.getBoundingClientRect().left + parseFloat(getComputedStyle(kx).fontSize) * 1.2;   // room for the ellipsis
+    const out = [];
+    for (const t of span.children) { if (t.getBoundingClientRect().left < lim) out.push(t); else break; }
+    return out;
+  });
+  cells.forEach((kx, k) => { if (hide[k]) { kx.classList.add("cut"); for (const t of hide[k]) t.hidden = true; } });
 }
 
 function kwicResize(ev, table, i) {
@@ -83,6 +122,7 @@ function kwicEdge(box, last) {
 // every row on the same line.
 function kwicAlign(table) {
   if (!table.isConnected || !table.offsetWidth || !table.tBodies[0]) return;
+  kwicTrim(table);
   const rows = [...table.tBodies[0].rows].map(tr => ["left", "node", "right"].map(k => tr.querySelector(`td.${k} > .kx`)))
     .filter(r => r.every(Boolean));
   for (const r of rows) for (const box of r) box.style.marginTop = "";

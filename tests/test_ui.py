@@ -497,18 +497,18 @@ def test_sidebar_collapses_off_the_dashboard(server, browser):
     page.click("#sidebar a[data-page=kwic]")
     page.wait_for_selector("#page-kwic.on")
     page.wait_for_timeout(250)
-    assert page.evaluate(width) == 68 and page.evaluate(label) == "none" and page.evaluate(margin) == 68
+    assert page.evaluate(width) == 84 and page.evaluate(label) == "none" and page.evaluate(margin) == 84
     assert page.get_attribute("#sidebar a[data-page=kwic]", "title") == "Concordance"
     page.click("#menu-btn")
     assert page.evaluate(width) == 224 and page.evaluate(label) != "none"
-    assert page.get_attribute("#menu-btn", "aria-expanded") == "true" and page.evaluate(margin) == 68   # over the page
+    assert page.get_attribute("#menu-btn", "aria-expanded") == "true" and page.evaluate(margin) == 84   # over the page
     assert _outside_appbar(page) == []
     page.mouse.click(900, 130)                     # elsewhere: closes
-    assert page.evaluate(width) == 68 and page.get_attribute("#menu-btn", "aria-expanded") == "false"
+    assert page.evaluate(width) == 84 and page.get_attribute("#menu-btn", "aria-expanded") == "false"
     page.click("#menu-btn")
     page.click("#sidebar a[data-page=freq]")       # a page from the opened menu: closes it
     page.wait_for_selector("#page-freq.on")
-    assert page.evaluate(width) == 68
+    assert page.evaluate(width) == 84
     page.click("#menu-btn")
     page.click("#sidebar a[data-page=dash]")
     page.wait_for_selector("#page-dash.on")
@@ -550,6 +550,13 @@ ALIGN_JS = """sel => [...document.querySelectorAll(sel + ' tbody tr')].filter(tr
 })"""
 
 
+# left contexts of the one-line KWIC: the words shown that start before the cell's left edge (cut)
+LEFT_WHOLE_WORDS_JS = """() => [...document.querySelectorAll('table.kwic td.left .kx')].flatMap(kx => {
+  const left = kx.getBoundingClientRect().left;
+  return [...kx.firstElementChild.children].filter(t => !t.hidden && t.getBoundingClientRect().left < left - 0.5).map(t => t.textContent);
+})"""
+
+
 def _check_aligned(rows):
     assert rows
     for r in rows:
@@ -580,8 +587,9 @@ def test_kwic_columns_resize_and_contexts_wrap(server, browser, scheme):
     _check_aligned(rows)
     # …the left context is cut at its start, so its end (next to the node) stays visible
     assert page.evaluate(LEFT_END_VISIBLE_JS) == []
-    assert page.evaluate("() => [...document.querySelectorAll('table.kwic td.left .kx')].some(kx => "
-                         "kx.firstElementChild.getBoundingClientRect().width > kx.clientWidth + 1)")   # (some are longer than the cell)
+    # it is cut before a whole word (an ellipsis shows the cut): no word is half visible
+    assert page.evaluate("() => [...document.querySelectorAll('table.kwic td.left .kx')].some(kx => kx.classList.contains('cut'))")
+    assert page.evaluate(LEFT_WHOLE_WORDS_JS) == []
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     for o in page.evaluate(AUDIT):
         raise AssertionError(f"low contrast: {o}")
@@ -1669,6 +1677,9 @@ def test_reading_project(server, browser, scheme):
     assert page.eval_on_selector_all("#rd-text span.sel", "x => x.map(s => +s.dataset.i)") == list(range(5, 13))
     with page.expect_response(lambda r: r.url.endswith("/mark") and r.ok):
         page.keyboard.press("1")
+    # the passage is created once the page has handled the answer (the selection is then cleared):
+    # pressing the next key before that would create a second passage (flaky on slow runners)
+    page.wait_for_function("() => !document.querySelector('#rd-text span.sel')")
     page.keyboard.press("Tab")
     with page.expect_response(lambda r: "/mark/" in r.url and r.ok):
         page.keyboard.press("2")
@@ -1764,5 +1775,68 @@ def test_kwic_lines_show_reading_passages(server, browser):
     assert page.query_selector(f"{row} .cat-sugg") is None                # accepted: no longer proposed
     assert page.text_content(f"{row} .cat-pick .cat-name") == "Fear"
     page.uncheck("#cd-sugg")
+    assert not errors, errors
+    ctx.close()
+
+
+# ---------------------------------------------------------------- UI pass of 2026-12-18
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_header_rows_top_bar_menu_and_empty_pages(server, browser, scheme):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 420}, color_scheme=scheme)
+    page = ctx.new_page()
+    errors = _watch(page)
+    page.goto(server + "/#kw")
+    page.wait_for_selector("#page-kw.on")
+    page.wait_for_load_state("networkidle")
+    # before a first run, the page says what to do
+    for p, sel in [("kw", "#kw-summary"), ("freq", "#fr-summary"), ("coll", "#c-summary"), ("cmp", "#cmp-summary"), ("time", "#t-summary")]:
+        page.evaluate("p => { location.hash = p; }", p)
+        page.wait_for_selector(f"#page-{p}.on")
+        hint = page.eval_on_selector(sel, "e => getComputedStyle(e, '::before').content")
+        assert len(hint) > 40 and hint == '"' + page.get_attribute(sel, "data-empty") + '"', (p, hint)
+    assert not page.is_visible("#page-cmp h2.section-title")   # no "Pairwise comparisons" title before a run
+    # the menu as icons: a short name under each icon; Help stays visible in a short window
+    page.evaluate("location.hash = 'kwic'")
+    page.wait_for_selector("#page-kwic.on")
+    page.wait_for_timeout(250)
+    assert page.eval_on_selector("#sidebar a[data-page=kwic]", "a => getComputedStyle(a, '::after').content") == '"Concordance"'
+    assert page.evaluate("() => { const s = document.querySelector('#sidebar'); return s.scrollHeight > s.clientHeight; }")
+    assert page.evaluate("""() => { const a = document.querySelector('#sidebar a[data-page=help]'), r = a.getBoundingClientRect();
+        return r.bottom <= innerHeight + 1 && a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }""")
+    # unavailable buttons look unavailable: dashed outline, grey text
+    page.evaluate("location.hash = 'code'")
+    page.wait_for_selector("#page-code.on")
+    styles = page.eval_on_selector_all("#page-code .btn:disabled", "bs => bs.map(b => getComputedStyle(b).borderStyle)")
+    assert styles and set(styles) == {"dashed"}
+    # long tables: the header row stays at the top of its card while the rows scroll
+    page.evaluate("location.hash = 'wl'")
+    page.wait_for_selector("#page-wl.on")
+    page.click("#wl-run")
+    page.wait_for_selector("#wl-table tbody tr")
+    card = "#wl-table"
+    assert page.eval_on_selector(card, "t => t.parentElement.scrollHeight > t.parentElement.clientHeight")
+    page.eval_on_selector(card, "t => { t.parentElement.scrollTop = 300; }")
+    page.wait_for_timeout(100)
+    assert page.eval_on_selector(card, "t => Math.abs(t.tHead.getBoundingClientRect().top - t.parentElement.getBoundingClientRect().top)") < 2
+    # the top bar fits narrow windows; the corpus name is shown whole on hover
+    for w in (1366, 1100, 1024, 900, 800):
+        page.set_viewport_size({"width": w, "height": 420})
+        page.wait_for_timeout(100)
+        assert _outside_appbar(page) == [], w
+    assert page.get_attribute("#corpus", "title") == "Random corpus"
+    # box plots: no "-0" tick
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.evaluate("location.hash = 'kwic'")
+    page.wait_for_selector("#page-kwic.on")
+    page.fill("#q-basic", "fear")
+    page.press("#q-basic", "Enter")
+    page.wait_for_selector("table.kwic td.node")
+    for p, run, plot in [("cmp", "#cmp-run", "#cmp-plot"), ("div", "#dv-run", "#dv-plot")]:
+        page.evaluate("p => { location.hash = p; }", p)
+        page.wait_for_selector(f"#page-{p}.on")
+        page.click(run)
+        page.wait_for_selector(f"{plot} svg text")
+        texts = page.eval_on_selector_all(f"{plot} svg text", "ts => ts.map(t => t.textContent.trim())")
+        assert not [t for t in texts if re.fullmatch(r"[-−]0(\.0+)?", t)], texts
     assert not errors, errors
     ctx.close()

@@ -58,9 +58,11 @@ i[data-icon] svg { width: 100%; height: 100%; }
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--outline-variant); background: var(--surface-lowest);
   border-radius: 999px; padding: 6px 16px; cursor: pointer; font-weight: 600; font-size: .93em; color: var(--primary); transition: background .15s, transform .15s; }
 .btn:hover { background: var(--hover); }
-.btn:disabled { opacity: .45; cursor: default; }
+/* unavailable buttons: grey text on a dashed outline, unlike the available ones (green text, solid outline) */
+.btn:disabled, .btn.primary:disabled { opacity: 1; cursor: not-allowed; color: var(--outline); background: transparent; border: 1px dashed var(--outline-variant); transform: none; }
 .btn.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .btn.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); transform: translateY(-1px); }
+.btn:disabled:hover, .btn.primary:disabled:hover { background: transparent; border-color: var(--outline-variant); transform: none; }
 .btn.small { padding: 4px 12px; font-size: .86em; }
 .btn i[data-icon] { width: 18px; height: 18px; }
 .icon-btn { border: 0; background: transparent; border-radius: 50%; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: inherit; }
@@ -79,12 +81,17 @@ i[data-icon] svg { width: 100%; height: 100%; }
 .corpus-chip, .subc-chip { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,.1); border-radius: 999px; padding: 5px 14px; font-size: .9em; white-space: nowrap; }
 .corpus-chip .dim, .subc-chip .dim { color: #b3ccc3; }
 .subc-chip select { background: transparent; border: 0; color: #fff; font-weight: 600; padding: 2px 4px; max-width: 220px; }
+/* the top bar's menus are as wide as the option shown (not the longest one); the corpus name takes
+   the room left and is cut with an ellipsis only when the window is too narrow (full name on hover) */
+.appbar select { field-sizing: content; min-width: 0; text-overflow: ellipsis; }
+.corpus-chip { min-width: 0; flex: 0 1 auto; }
+.subc-chip { flex: none; }
 .subc-chip select option, .corpus-chip select option, select option { color: var(--on-surface); background: var(--surface-lowest); }
-.corpus-chip select { background: transparent; border: 0; color: #fff; font-weight: 700; padding: 2px 4px; max-width: 280px; }
+.corpus-chip select { background: transparent; border: 0; color: #fff; font-weight: 700; padding: 2px 4px; flex: 0 1 auto; min-width: 5em; max-width: 520px; }
 
 /* sidebar */
 .sidebar { position: fixed; top: var(--appbar-h); bottom: 0; left: 0; width: var(--sidebar-w); background: var(--surface-lowest);
-  border-right: 1px solid var(--outline-variant); padding: 14px 10px; overflow-y: auto; z-index: 20; }
+  border-right: 1px solid var(--outline-variant); padding: 14px 10px 0; overflow-y: auto; z-index: 20; }
 .sidebar a { display: flex; align-items: center; gap: 12px; padding: 9px 14px; margin: 2px 0; border-radius: 999px; color: var(--on-surface-variant);
   text-decoration: none; font-weight: 600; font-size: .93em; transition: background .15s, color .15s, transform .15s; }
 .sidebar a:hover { background: var(--hover); color: var(--primary); transform: translateX(2px); }
@@ -184,12 +191,14 @@ h2 { font-family: var(--font-head); font-weight: 600; font-size: 1.25rem; color:
 .filter-panel { padding: 12px 14px; margin-bottom: 12px; }
 
 /* tables */
-.table-card { overflow-x: auto; }
+.table-card { overflow: auto; max-height: calc(100vh - var(--appbar-h) - 24px); }
+/* the header row stays visible while a long table scrolls (inside its card, which scrolls on its own) */
+table.data > thead, table.kwic > thead { position: sticky; top: 0; z-index: 2; }
 table { border-collapse: collapse; width: 100%; }
 table.data th, table.data td { padding: 8px 12px; border-bottom: 1px solid var(--surface-container); text-align: left; white-space: nowrap; }
 table.data th { font-weight: 700; font-size: .76em; text-transform: uppercase; letter-spacing: .06em; color: var(--on-surface-variant); background: var(--surface-low);
   white-space: normal; vertical-align: bottom; line-height: 1.3;
-  position: sticky; top: 0; cursor: pointer; user-select: none; }
+  cursor: pointer; user-select: none; }
 table.data th:hover { color: var(--primary); }
 table.data th.num, table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.data tbody tr:hover td { background: var(--hover); }
@@ -210,11 +219,11 @@ table.kwic td.n { text-align: right; font-size: .78em; color: var(--outline); fo
 table.kwic td.ref { font-size: .78em; color: var(--surface-tint); cursor: pointer; text-overflow: ellipsis; font-weight: 600; padding-top: 8px; }
 table.kwic td.ref:hover { color: var(--primary); text-decoration: underline; }
 table.kwic td.node { text-align: center; color: var(--node); font-weight: 700; cursor: pointer; }
-/* Concordance: one line per hit; the left context is cut at its start, the right one at its end
+/* Concordance: one line per hit; the left context is cut before its first word that does not fit (kwicTrim), the right one at its end
    (the Paragraph view shows whole lines). Coding: contexts wrap, the left one ends on the line of
    the node (kwic.js). */
-table.kwic td.left .kx { display: flex; justify-content: flex-end; white-space: nowrap; overflow: hidden;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 2em); mask-image: linear-gradient(to right, transparent, #000 2em); }
+table.kwic td.left .kx { display: flex; justify-content: flex-end; white-space: nowrap; overflow: hidden; }
+table.kwic td.left .kx.cut::before { content: "…"; flex: none; padding-right: .3em; color: var(--outline); }
 table.kwic td.left .kx > span { flex: none; }
 table.kwic td.right .kx, table.kwic td.node .kx { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.cd-lines td.left, table.cd-lines td.right, table.cd-lines td.node { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
@@ -240,13 +249,18 @@ table.kwic.sentence td.sent .nd { color: var(--node); font-weight: 700; cursor: 
 /* option bars, stats */
 .qbar-card, .opts-card { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 12px 16px; margin-bottom: 12px; }
 .opts-card label { display: inline-flex; gap: 6px; align-items: center; }
+/* the Go button wraps together with the option before it, never alone on its line */
+.go-group { display: inline-flex; gap: 18px; align-items: center; white-space: nowrap; }
 .qbar { display: flex; gap: 8px; align-items: center; flex: 1; flex-wrap: wrap; }
 .qbar input { flex: 1 1 300px; }
 .qbar input.mono { font-family: var(--font-mono); }
 .stat-line { color: var(--on-surface-variant); margin: 4px 2px 12px; }
 .stat-line b { color: var(--primary); }
+/* before a first run: what to do and what the page gives */
+.stat-line[data-empty]:empty::before { content: attr(data-empty); display: block; max-width: 110ch; padding: 14px 16px; border: 1px dashed var(--outline-variant); border-radius: 10px; }
+#cmp-summary:empty ~ .section-title { display: none; }
 .cards { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-.stat { background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-left: 4px solid var(--surface-tint); border-radius: 10px; padding: 10px 14px; min-width: 190px; }
+.stat { background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-left: 4px solid var(--surface-tint); border-radius: 10px; padding: 10px 14px; min-width: 150px; }
 .stat .k { font-size: .8em; color: var(--on-surface-variant); font-weight: 700; }
 .stat .v { font-size: 1.1em; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .stat.warn { border-left-color: #c58a1a; }
@@ -362,17 +376,35 @@ code, kbd, input, textarea, .mono { font-variant-ligatures: none; font-feature-s
 
 /* responsive */
 /* the menu shows only its icons except on the dashboard; the menu button opens it over the page */
-body.nav-rail { --sidebar-w: 68px; }
+body.nav-rail { --sidebar-w: 84px; }
 body.nav-rail .brand { width: auto; }
-body.nav-rail .sidebar:not(.open) span, body.nav-rail .sidebar:not(.open) .nav-label { display: none; }
-body.nav-rail .sidebar:not(.open) a { justify-content: center; padding: 10px; }
+body.nav-rail .sidebar:not(.open) span { display: none; }
+/* the menu as icons: each icon has a short name under it, the groups are separated by a line */
+body.nav-rail .sidebar:not(.open) { padding: 10px 6px 0; }
+body.nav-rail .sidebar:not(.open) a { flex-direction: column; justify-content: center; gap: 3px; padding: 7px 2px; border-radius: 12px; }
+body.nav-rail .sidebar:not(.open) a::after { content: attr(data-short); font-size: .7rem; font-weight: 600; line-height: 1.15; text-align: center; white-space: nowrap; }
+body.nav-rail .sidebar:not(.open) a:hover { transform: none; }
+body.nav-rail .sidebar:not(.open) .nav-label { display: none; }
+body.nav-rail .sidebar:not(.open) .nav-label + a { position: relative; margin-top: 17px; }
+body.nav-rail .sidebar:not(.open) .nav-label + a::before { content: ""; position: absolute; top: -9px; left: 10px; right: 10px; height: 1px; background: var(--outline-variant); }
+/* Help stays at the bottom of the menu, even when the menu scrolls (short windows) */
+.sidebar a[data-page="help"] { position: sticky; bottom: 0; margin-bottom: 0; background: var(--surface-lowest); box-shadow: 0 -8px 8px -4px var(--surface-lowest); }
+.sidebar a[data-page="help"].on { background: var(--secondary-container); }
 main { transition: margin-left .15s; }
 @media (max-width: 1100px) {
-  :root { --sidebar-w: 68px; }
-  .sidebar span, .nav-label { display: none; }
-  .sidebar a { justify-content: center; padding: 10px; }
+  :root, body.nav-rail { --sidebar-w: 84px; }
+  .sidebar:not(.open) { padding: 10px 6px 0; }
+  .sidebar:not(.open) span { display: none; }
+  .sidebar:not(.open) a { flex-direction: column; justify-content: center; gap: 3px; padding: 7px 2px; border-radius: 12px; }
+  .sidebar:not(.open) a::after { content: attr(data-short); font-size: .7rem; font-weight: 600; line-height: 1.15; text-align: center; white-space: nowrap; }
+  .sidebar:not(.open) a:hover { transform: none; }
+  .sidebar:not(.open) .nav-label { display: none; }
+  .sidebar:not(.open) .nav-label + a { position: relative; margin-top: 17px; }
+  .sidebar:not(.open) .nav-label + a::before { content: ""; position: absolute; top: -9px; left: 10px; right: 10px; height: 1px; background: var(--outline-variant); }
   .logo { display: none; }
   .brand { width: auto; }
+  .appbar { gap: 10px; }
+  .corpus-chip .dim, .subc-lab { display: none; }
   .twocol { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
