@@ -262,7 +262,8 @@ def test_download_only_from_the_project_releases(gh, tmp_path, monkeypatch):
     monkeypatch.delenv("CORPUS_UPDATE_API")
     with pytest.raises(up.UpdateError, match="Unexpected download address"):
         u.download()
-    for repo in ("LinguistCode/lexidion", "LinguistCode/corpus-workbench"):    # renamed, and before
+    for repo in ("LinguistCode/lexidion", "LinguistCode/Lexidion", "linguistcode/LEXIDION",
+                 "LinguistCode/corpus-workbench"):    # renamed (any case: GitHub ignores it), and before
         u.info["asset"]["url"] = f"https://github.com/{repo}/releases/download/v9.1.0/Lexidion-Setup-9.1.0.exe"
         assert u._target()["name"] == "Lexidion-Setup-9.1.0.exe"
     u.info["asset"]["url"] = "https://github.com/someone/lexidion/releases/download/v9.1.0/Lexidion-Setup-9.1.0.exe"

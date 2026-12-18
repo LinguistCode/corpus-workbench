@@ -33,7 +33,9 @@ REPO = "LinguistCode/lexidion"
 # the repository's name before the app was renamed (1.3.2): asked when REPO does not exist (yet)
 LEGACY_REPO = "LinguistCode/corpus-workbench"
 REPOS = (REPO, LEGACY_REPO)
-DOWNLOAD_PREFIXES = tuple(f"https://github.com/{r}/releases/download/" for r in REPOS)
+# lower case: GitHub owner and repository names are case-insensitive, and its download addresses
+# use the repository's name as written on GitHub (LinguistCode/Lexidion)
+DOWNLOAD_PREFIXES = tuple(f"https://github.com/{r}/releases/download/".lower() for r in REPOS)
 ASSET_PREFIX = "Lexidion-Setup-"
 LEGACY_ASSET_PREFIX = "CorpusWorkbench-Setup-"   # installers downloaded by versions <= 1.3.1
 ROOT = Path(__file__).resolve().parent.parent
@@ -186,7 +188,7 @@ class Updater:
             raise UpdateError(f"The installer of version {info['latest']} is not on GitHub yet; try again in an hour")
         if not a["sha256"]:
             raise UpdateError("GitHub gives no checksum for this installer, so it cannot be verified")
-        if not str(a["url"]).startswith(DOWNLOAD_PREFIXES) and not os.environ.get("CORPUS_UPDATE_API"):
+        if not str(a["url"]).lower().startswith(DOWNLOAD_PREFIXES) and not os.environ.get("CORPUS_UPDATE_API"):
             raise UpdateError(f"Unexpected download address: {a['url']}")
         return a
 
