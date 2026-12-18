@@ -3,6 +3,8 @@
 Lexidion Lab runs on Windows 10 (version 1809 or later) and Windows 11, 64-bit. Installing
 it, creating corpora and analysing them need no administrator rights, no Python installation and
 no internet connection, except to download the installer and, if you want it, TreeTagger.
+On Linux and macOS, the application runs in your web browser: see
+[Linux and macOS](linux-macos.md).
 
 ## Installing
 

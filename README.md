@@ -1,10 +1,12 @@
 # Lexidion Lab
 
-A small self-hosted corpus analysis tool for your own annotated corpora: CQL concordances (KWIC), frequency distributions with goodness-of-fit tests and dispersion, collocations, keywords against subcorpora, another corpus or an external frequency list, saved subcorpora and CSV export. It runs in Docker on an ARM NAS (UGREEN DH4300 Plus) as well as on x86. For now, it doesn't have a MacOS port - coming soon ! But you can always run it in Docker. 
+A small self-hosted corpus analysis tool for your own annotated corpora: CQL concordances (KWIC), frequency distributions with goodness-of-fit tests and dispersion, collocations, keywords against subcorpora, another corpus or an external frequency list, saved subcorpora and CSV export. It runs in Docker on an ARM NAS (UGREEN DH4300 Plus) as well as on x86. 
 
 The corpus is annotated **once**, on your laptop, with spaCy (tokens, lemmas, Penn Treebank tags, Universal POS, sentences). The NAS only serves the prebuilt index, so it never runs spaCy.
 
 **On Windows, without any command line:** install the desktop app (`Lexidion-Setup-<version>.exe`, from the [Releases](https://github.com/LinguistCode/corpus-workbench/releases) page) and create your corpora from its *Corpora* page: documents (`.txt`, `.docx`, `.pptx`, `.xlsx`, `.pdf`, `.html`), web pages or the rows of a CSV/TSV table annotated with spaCy (English, French) or unitok + TreeTagger, or Sketch Engine exports, optionally with USAS semantic tags (PyMUSAS); a corpus moves to another computer as a checked `.zip` archive. It ships with a demo corpus of 83 Bush and Obama speeches. See [docs/windows-app.md](docs/windows-app.md).
+
+**On Linux and macOS:** the same application runs from the source code and opens in your web browser, with the same features (corpus creation from the *Corpora* page included). See [docs/manual/linux-macos.md](docs/manual/linux-macos.md).
 
 **User manual:** every tool, its options, how to read its output and its statistics (formulas and references), in the app (*Help* page, and the **?** next to each page title), as a PDF with each release, and as Markdown in [docs/manual/](docs/manual/introduction.md). `python docs/manual/build.py` rebuilds the in-app page from the Markdown (`--check` tells whether it is up to date), `python docs/manual/screenshots.py` retakes the screenshots on the demo corpus, and `python docs/manual/pdf.py` prints the PDF. A chapter can also be edited on GitHub: on every push that changes `docs/manual/`, the `manual` workflow rebuilds the page, commits it to the same branch and runs the tests on that commit. Its style (colours, fonts, PDF cover and margins) is in `app/static/manual/manual.css`, which needs no rebuild.
 
