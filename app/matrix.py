@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Export of a lexical matrix (items x parts of the corpus) for R, Python or a spreadsheet.
 
 The table is Corpus.contingency's, the one correspondence analysis uses. The zip holds:

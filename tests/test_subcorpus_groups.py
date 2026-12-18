@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Subcorpora as groups in Patterns, Shell nouns, Similar words, Lexicons, Collocations by group,
 Lexical diversity and the bands of Over time.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Coding projects: a reproducible sample of concordance lines, a coding scheme (several dimensions,
 one category per line and dimension), the codes of one or more coders, and analyses of the codes."""
 from __future__ import annotations

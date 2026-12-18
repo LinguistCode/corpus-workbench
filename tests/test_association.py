@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Association measures of Brezina, McEnery & Wattam (2015) and Gries (2013), computed by hand from 2×2
 tables, and the collocation parameters notation (CPN) of the Collocations page."""
 import json

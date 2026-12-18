@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """app/sampling.py (Cochran's sample size) against closed forms, published tables and exact
 hypergeometric coverage; and the Cochran option of the concordance sample and coding projects."""
 import math

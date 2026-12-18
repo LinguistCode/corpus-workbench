@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Correspondence analysis (CA) of a contingency table and Ward hierarchical clustering of its
 factor coordinates. Pure numpy; app/corpus.py builds the table (Corpus.contingency).
 

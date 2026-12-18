@@ -1,4 +1,5 @@
 @echo off
+@REM SPDX-License-Identifier: GPL-3.0-or-later
 rem Start the corpus app on this PC, then open http://localhost:8765
 cd /d "%~dp0"
 where uv >nul 2>nul || (echo uv is not installed. See https://docs.astral.sh/uv/ & pause & exit /b 1)

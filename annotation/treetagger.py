@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Local approximation of Sketch Engine's annotation: unitok tokenisation + TreeTagger tagging
 and lemmatisation, followed by the post-processing that Sketch Engine applies.
 

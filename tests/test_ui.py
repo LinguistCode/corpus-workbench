@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Browser test of the interface: every page and main view, in the light and the dark theme,
 must load and run without a JavaScript error, and every visible text must reach the WCAG 2.1 AA
 contrast ratio (SC 1.4.3: 4.5:1, or 3:1 for large text). Runs the real app on the random test
@@ -384,6 +385,46 @@ def test_frequency_progression_views(server, browser):
     assert page.locator("svg.prog-plot line[stroke-dasharray]").count() == 3     # each query's mean rate
     page.select_option("#fr-pview", "barcode")
     page.wait_for_selector("#fr-plot svg text.lab")
+    assert errors == []
+    ctx.close()
+
+
+def test_info_page_layout(server, browser):
+    """Corpus info: one attribute at a time (first 20 values, Show all, find a value), wrapped values
+    and no box that scrolls sideways; then Metadata, then the exports."""
+    ctx = browser.new_context(viewport={"width": 1024, "height": 800})
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+    page.goto(server + "/#info")
+    page.wait_for_selector("#page-info.on .info-sizes-card")
+    sizes = page.evaluate("S.info.sizes")
+    tabs = page.locator(".info-attrs button")
+    assert tabs.count() == len(sizes) >= 2
+    assert page.locator(".info-attrs button[aria-selected=true]").count() == 1
+    for i, attr in enumerate(sizes):
+        tabs.nth(i).click()
+        n = len(sizes[attr])
+        assert page.locator(".info-size-table tbody tr").count() == min(n, 20), attr
+        assert page.locator(".info-filter").count() == (1 if n > 20 else 0)
+        if n > 20:
+            page.click(".info-sizes .row button")
+            assert page.locator(".info-size-table tbody tr").count() == n
+            page.click(".info-sizes .row button")
+            assert page.locator(".info-size-table tbody tr").count() == 20
+            v = sizes[attr][-1]["value"]
+            page.fill(".info-filter", v)
+            vals = page.eval_on_selector_all(".info-size-table td.val", "tds => tds.map(t => t.textContent)")
+            assert vals and v in vals and all(v.lower() in x.lower() for x in vals)
+            assert page.is_hidden(".info-sizes .row button")
+            page.fill(".info-filter", "zzz-no-such-value")
+            assert "No value" in page.inner_text(".info-size-table tbody")
+    # order of the cards, and nothing that scrolls sideways inside the page
+    order = page.evaluate("[...document.querySelectorAll('#page-info .card h2')].map(h => h.textContent)")
+    assert order.index("Documents and tokens by attribute") < order.index("Metadata") < order.index("Export the corpus")
+    sideways = page.evaluate("""() => [...document.querySelectorAll('#page-info *')].filter(e => e.scrollWidth > e.clientWidth + 1
+        && ['auto', 'scroll'].includes(getComputedStyle(e).overflowX)).map(e => e.id || e.className)""")
+    assert sideways == []
     assert errors == []
     ctx.close()
 
@@ -2109,6 +2150,23 @@ def test_settings_page(server, browser):
     page.wait_for_selector("#page-settings.on")
     page.wait_for_selector("#st-server:not([hidden]) #mg-save")
     assert page.is_visible("#up-check")
+    # About: version, copyright, GPL (version 3 or later) and the manual's licence
+    about = page.inner_text("#st-about")
+    version = page.get_attribute("meta[name=app-version]", "content")
+    assert f"Lexidion Lab {version}" in about and "Copyright © 2026 Aurélien Amet" in about and "ABSOLUTELY NO WARRANTY" in about
+    assert "version 3 or (at your option) any later version" in about
+    links = page.eval_on_selector_all("#st-about a", "as => as.map(a => a.href)")
+    assert "https://www.gnu.org/licenses/gpl-3.0.html" in links and "https://creativecommons.org/licenses/by/4.0/" in links
+    # the cards flow in columns: none overlaps another, and each column is filled from the top
+    boxes = page.eval_on_selector_all("#page-settings .card", "cs => cs.filter(c => c.offsetParent).map(c => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
+    assert len(boxes) == 7
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert a[2] <= b[0] + 1 or b[2] <= a[0] + 1 or a[3] <= b[1] + 1 or b[3] <= a[1] + 1, (a, b)
+    tops = {}
+    for left, top, _, _ in boxes:
+        tops.setdefault(round(left), []).append(top)
+    assert len(tops) >= 2 and len({round(min(v)) for v in tops.values()}) == 1
     assert page.is_checked("input[name=st-scheme][value=green]") and page.is_checked("input[name=st-mode][value=system]")
 
     # appearance: applied at once, kept after a reload, followed by the manual

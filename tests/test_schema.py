@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Corpus-agnostic metadata: schema inference and persistence, time axes of any century,
 aligned bins, file-name dates and the vertical import of nested structures."""
 from __future__ import annotations

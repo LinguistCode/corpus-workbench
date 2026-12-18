@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """USAS semantic tags (Rayson et al. 2004) added to an existing index, with PyMUSAS (Moore et al.
 2026) and its rule-based models for English and French.
 

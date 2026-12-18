@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Progression of queries along the selection (Corpus.progression, POST /api/progression): the
 positions and cumulative counts against a brute-force recount, Silverman's bandwidth against R's
 bw.nrd0, and the reflected kernel estimate against a direct sum over the reflections."""

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Take the manual's screenshots from the real app, with the demo corpus.
 
     python docs/manual/screenshots.py            # all of them

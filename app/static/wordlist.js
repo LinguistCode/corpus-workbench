@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Word list: every item, n-gram or skip-gram of the corpus or subcorpus, with frequency, range,
 // dispersion (DP) and ARF. Sorted, filtered and paged by the server (/api/wordlist), because a list
 // can have hundreds of thousands of rows; CSV = the whole filtered list (/api/wordlist.csv).

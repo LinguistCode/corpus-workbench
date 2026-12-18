@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // Corpora page: list of corpora, creating and importing corpora (background tasks run by the
 // server, app/manage.py), comparing two annotations; and the annotation tools / data folder card

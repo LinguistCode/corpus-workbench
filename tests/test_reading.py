@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Reading projects: coding segments of whole documents (app/reading.py) and their endpoints."""
 import csv
 import io

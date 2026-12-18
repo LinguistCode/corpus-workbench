@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Export a corpus as a portable .zip archive, or import such an archive (app/archive.py).
 

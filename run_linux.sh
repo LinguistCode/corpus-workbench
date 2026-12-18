@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Start the corpus app on this PC, then open http://localhost:8765
 set -e
 cd "$(dirname "$0")"

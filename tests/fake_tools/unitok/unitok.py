@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Stand-in for unitok in tests: passes markup lines through, splits text at spaces and
 punctuation and marks tokens not preceded by a space with <g/>. Not the real unitok."""
 import re

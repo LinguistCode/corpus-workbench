@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The desktop launcher (app/desktop.py), run as the Windows app runs it but without a window
 (--server-only): per-user folders, demo corpus copied once, local-only server with corpus
 management, Quit, single instance."""

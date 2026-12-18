@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Subcorpus definitions: validation and the documents they select.
 
 A subcorpus is a set of documents, saved in <corpus>/subcorpora.json as a definition of one of

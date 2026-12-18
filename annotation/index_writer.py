@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Collect tokens and write an index in the format read by app/corpus.py (format 1).
 
 Same files as build_corpus.py: <attr>.npy (int32 ids) + <attr>.lex.json for word, lc, lemma,

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """FastAPI server: JSON API + static single-page interface, several corpora."""
 from __future__ import annotations
 

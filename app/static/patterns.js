@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // ------------------------------------------------------------------ patterns and duplicates
 // Depends on app.js / coding.js globals.

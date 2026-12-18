@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 // Subcorpora page: list of subcorpora and the editor (text types, documents ticked one by one,
 // documents of a concordance). Definitions and their semantics: app/subcorpora.py.

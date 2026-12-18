@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Portable corpus archives: an indexed corpus in one .zip file, to move it to another computer
 or to keep it with a publication, and its import.
 

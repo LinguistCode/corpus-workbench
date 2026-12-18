@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Works on arm64 (UGREEN DH4300 Plus) and amd64.
 FROM python:3.12-slim
 WORKDIR /srv

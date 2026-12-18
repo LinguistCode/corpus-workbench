@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Corpus loading, subcorpora and the analyses behind each API endpoint."""
 from __future__ import annotations
 

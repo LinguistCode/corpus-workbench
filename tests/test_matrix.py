@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Export of lexical matrices (app/matrix.py, POST /api/export/matrix)."""
 import csv
 import io

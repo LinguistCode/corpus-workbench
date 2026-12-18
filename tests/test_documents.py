@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Documents other than .txt (annotation/documents.py) and web pages (annotation/web.py): the text
 read from Word, PowerPoint, Excel, PDF and HTML files, the download of pages (depth 1, robots.txt,
 same site), build_corpus.py with such sources, and the Corpora page's endpoints."""

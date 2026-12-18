@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Export an annotated corpus (or a subcorpus) for other tools.
 
 Formats

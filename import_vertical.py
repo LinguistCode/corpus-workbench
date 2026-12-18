@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Build a corpus index from vertical files, e.g. a Sketch Engine user corpus exported with
 Manage corpus > Download > vertical. Tokens, tags and lemmas are kept exactly as in the file,

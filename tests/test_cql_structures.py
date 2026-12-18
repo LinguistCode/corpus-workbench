@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """CQL structures and MU queries: <s/>|<doc/> containing / !containing, !within, within (<s/> containing ...),
 (meet A B lo hi | s | doc), (union A B). Hand counts on the hand corpus (see test_cql.py for its token
 positions) and brute-force comparisons on the random corpus."""

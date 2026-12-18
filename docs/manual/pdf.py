@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Print the user manual to a standalone PDF.
 
     python docs/manual/build.py        # first: the HTML page

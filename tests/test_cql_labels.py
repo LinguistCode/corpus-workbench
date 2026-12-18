@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Labels and global conditions in the CQL engine (app/cql.py)."""
 import numpy as np
 import pytest

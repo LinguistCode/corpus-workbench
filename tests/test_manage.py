@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Corpus management from the interface (app/manage.py): jobs that build, import, index and
 compare corpora through the real scripts, settings, rename, delete, and the desktop guard."""
 from __future__ import annotations

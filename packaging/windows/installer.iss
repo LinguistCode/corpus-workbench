@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
 ; Inno Setup 6 script for the Windows app. Compiled by build.py --installer:
 ;   ISCC /DAppVersion=1.0.0 /DSourceDir=<build>\app /DOutputDir=<build> installer.iss
 ; Per-user install (no administrator rights), in %LOCALAPPDATA%\Programs\Lexidion Lab.

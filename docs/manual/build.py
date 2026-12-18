@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Build the user manual: docs/manual/*.md -> app/static/manual/index.html (one offline page).
 
     python docs/manual/build.py           # write the page

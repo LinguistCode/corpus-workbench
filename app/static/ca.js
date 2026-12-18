@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Correspondence analysis of a lexical table (items × parts of the corpus) and Ward clustering of
 // its factor coordinates (/api/ca; maths in app/ca.py). Functions only: loaded before app.js,
 // bound by caBind() from init(); caOptions() fills the column choices when a corpus is loaded.

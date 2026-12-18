@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Update of an install made before the app was renamed (Corpus Workbench <= 1.3.1 -> Lexidion Lab),
 on a Windows CI runner. Uses only the standard library.

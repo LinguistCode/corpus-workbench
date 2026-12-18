@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Map Sketch Engine / TreeTagger / FreeLing tags to Universal POS (UPOS).
 
 The app needs a `pos` column with UPOS values (Petrov, Das & McDonald 2012; de Marneffe et al.

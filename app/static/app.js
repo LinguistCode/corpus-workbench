@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 "use strict";
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -1933,13 +1934,55 @@ async function loadInfo() {
         .flatMap(([k, v]) => [el("span", { class: "k" }, k), el("span", {}, String(v ?? "–"))])),
       el("p", { class: "hint" }, el("b", {}, "Words"), " = tokens excluding punctuation and symbols (numbers and clitics such as 's, n't included). ",
         el("b", {}, "Letter-only words"), ` = tokens made only of letters, as spaCy's token.is_alpha: excludes 's, n't, Mr., U.S., numbers in digits, but includes number words such as "one".`)),
-    exportCard(),
-    matrixCard(),
-    el("div", { class: "info-tables" }, ...Object.entries(I.sizes).map(([attr, rows]) => el("div", { class: "card table-card" },
-      el("table", { class: "data" }, el("thead", {}, el("tr", {}, el("th", {}, attrLabel(attr)), el("th", { class: "num" }, "Documents"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "%"))),
-        el("tbody", {}, rows.map(r => el("tr", {}, el("td", {}, r.value || "(none)"), el("td", { class: "num" }, fmtInt(r.docs)),
-          el("td", { class: "num" }, fmtInt(r.tokens)), el("td", { class: "num" }, fmtNum(100 * r.tokens / I.tokens, 1))))))))));
+    sizesCard());
   $("#info-meta").replaceChildren(metadataCard());
+  $("#info-export").replaceChildren(el("h2", { class: "info-h" }, "Exports"), exportCard(), matrixCard());
+}
+
+// documents and tokens for each value of one attribute at a time: a list of the attributes, then a
+// table that wraps its values (no scrolling inside the page) and shows the first rows of a long list
+const SIZES_FIRST = 20;
+function sizesCard() {
+  const I = S.info, attrs = Object.keys(I.sizes || {});
+  if (!attrs.length) return "";
+  const pick = el("div", { class: "info-attrs", role: "tablist", "aria-label": "Attribute" });
+  const box = el("div", { class: "info-sizes", role: "tabpanel" });
+  const row = (r, maxShare) => el("tr", {}, el("td", { class: "val" }, r.value || "(none)"), el("td", { class: "num" }, fmtInt(r.docs)),
+    el("td", { class: "num" }, fmtInt(r.tokens)),
+    el("td", { class: "num share" }, el("span", { class: "bar", style: `--w:${(100 * r.tokens / I.tokens / maxShare).toFixed(1)}%` }), fmtNum(100 * r.tokens / I.tokens, 1)));
+  const show = attr => {
+    for (const b of pick.children) b.setAttribute("aria-selected", b.dataset.attr === attr);
+    const rows = I.sizes[attr], long = rows.length > SIZES_FIRST;
+    const maxShare = Math.max(...rows.map(r => r.tokens)) / I.tokens || 1;
+    const perDoc = rows.length > 1 && rows.every(r => r.docs === 1);
+    const tbody = el("tbody");
+    const filt = long ? el("input", { type: "search", class: "info-filter", placeholder: `Find a value among ${fmtInt(rows.length)}`, "aria-label": "Find a value" }) : null;
+    const more = long ? el("button", { type: "button", class: "btn small" }) : null;
+    let all = false;
+    const fill = () => {
+      const f = filt ? filt.value.trim().toLowerCase() : "";
+      const hit = f ? rows.filter(r => (r.value || "").toLowerCase().includes(f)) : rows;
+      const shown = all || f ? hit : hit.slice(0, SIZES_FIRST);
+      tbody.replaceChildren(...(shown.length ? shown.map(r => row(r, maxShare)) : [el("tr", {}, el("td", { colspan: 4, class: "hint" }, "No value contains this text."))]));
+      if (more) {
+        more.hidden = !!f;
+        more.textContent = all ? `Show the first ${SIZES_FIRST} only` : `Show all ${fmtInt(rows.length)} values`;
+      }
+    };
+    filt?.addEventListener("input", fill);
+    more?.addEventListener("click", () => { all = !all; fill(); });
+    box.replaceChildren(
+      el("p", { class: "hint" }, `${fmtInt(rows.length)} ${rows.length === 1 ? "value" : "values"}` + (perDoc ? ", one per document" : "")),
+      ...(filt ? [filt] : []),
+      el("table", { class: "data info-size-table" },
+        el("thead", {}, el("tr", {}, el("th", {}, attrLabel(attr)), el("th", { class: "num" }, "Documents"), el("th", { class: "num" }, "Tokens"), el("th", { class: "num" }, "% of tokens"))),
+        tbody),
+      ...(more ? [el("div", { class: "row" }, more)] : []));
+    fill();
+  };
+  for (const a of attrs) pick.append(el("button", { type: "button", role: "tab", "data-attr": a, onclick: () => show(a) }, attrLabel(a)));
+  show(attrs.includes(I.default_group) ? I.default_group : attrs[0]);
+  return el("div", { class: "card pad info-sizes-card" }, el("h2", {}, "Documents and tokens by attribute"), pick, box);
 }
 
 // ------------------------------------------------------------------ export (app/export.py)
@@ -1992,7 +2035,7 @@ function metadataCard() {
   const levels = sch.levels || [];
   const rows = I.doc_attrs.map(a => el("tr", { "data-attr": a.name },
     el("td", {}, el("code", {}, a.name)),
-    el("td", {}, el("input", { class: "md-label", value: a.label, style: "width:8em" })),
+    el("td", {}, el("input", { class: "md-label", value: a.label })),
     el("td", {}, el("select", { class: "md-type", title: TYPE_HELP[a.type] }, ["category", "number", "date", "text"].map(t => el("option", { value: t, selected: t === a.type, title: TYPE_HELP[t] }, t)))),
     el("td", { class: "num" }, fmtInt(a.n_values)),
     el("td", { class: "num", title: "Documents without a value / with a value that does not fit the type (left out of time and numeric analyses)" },
@@ -2000,7 +2043,7 @@ function metadataCard() {
     el("td", {}, a.precision || ""),
     el("td", {}, el("input", { type: "radio", name: "md-group", value: a.name, checked: I.default_group === a.name, disabled: !a.groupable })),
     el("td", {}, el("input", { type: "radio", name: "md-time", value: a.name, checked: (I.time_attrs || [])[0] === a.name, disabled: !(I.time_attrs || []).includes(a.name) })),
-    el("td", {}, el("input", { type: "number", class: "md-level", min: 0, max: 9, style: "width:4em", value: levels.includes(a.name) ? levels.indexOf(a.name) + 1 : "",
+    el("td", {}, el("input", { type: "number", class: "md-level", min: 0, max: 9, style: "width:3.6em", value: levels.includes(a.name) ? levels.indexOf(a.name) + 1 : "",
       title: "Position in the hierarchy of documents (1 = outermost, e.g. author; 2 = work …). Empty = not a level." }))));
   const save = async () => {
     const attributes = {}, lv = [];

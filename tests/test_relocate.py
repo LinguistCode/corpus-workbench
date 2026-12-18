@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Corpora in the wrong place after the data folder was changed (app/relocate.py and
 /api/manage/relocate): the layouts users end up with, moving them into place without overwriting
 anything, and the desktop flow (setting saved, app restarted)."""

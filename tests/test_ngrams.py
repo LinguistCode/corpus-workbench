@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Word lists, n-grams, skip-grams and key n-grams (app/ngrams.py, Corpus.wordlist, Corpus.keywords
 with n > 1): values computed by hand, Guthrie et al.'s (2006) skip-gram example, and a brute-force
 re-implementation compared on random corpora (every unit, n, number of skipped tokens, sentence

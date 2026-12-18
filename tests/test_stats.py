@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """app/stats.py against independent computations (scipy, brute force, closed forms) and published values."""
 import math
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Statistics. All functions are vectorised over numpy arrays.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // User manual: search over the sections and highlighting of the current chapter in the contents.
 // The search index (one entry per heading of level 1-3: id, title, chapter, text) is embedded in
 // the page by docs/manual/build.py, so everything works offline.

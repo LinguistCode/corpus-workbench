@@ -959,6 +959,7 @@
     <h1>Corpus info</h1>
     <div id="info-body"></div>
     <div id="info-meta"></div>
+    <div id="info-export"></div>
   </section>
 
   <!-- ================================================================ CORPORA (management) -->
@@ -1142,8 +1143,7 @@
         <div class="row"><button type="button" class="btn" id="st-reset">Reset display preferences</button></div>
         <p class="hint" id="st-reset-msg" role="status"></p>
       </div>
-    </div>
-    <div id="st-server" class="st-grid st-server" hidden>
+    <div id="st-server" class="st-server" hidden>
       <div class="card pad mg-settings">
         <h2>Annotation tools and data folder</h2>
         <label class="block">TreeTagger folder <span class="opt">for Sketch Engine-like annotation</span>
@@ -1194,6 +1194,13 @@
         </div>
         <p class="hint" id="up-how"></p>
         <label class="check" data-desktop hidden><input type="checkbox" id="up-auto"> Check for updates when the app starts</label>
+      </div>
+    </div>
+      <div class="card pad st-card" id="st-about">
+        <h2>About Lexidion Lab</h2>
+        <p><b id="st-version">Lexidion Lab</b><br>Copyright © 2026 Aurélien Amet</p>
+        <p class="hint">This program comes with ABSOLUTELY NO WARRANTY. It is free software: you can redistribute it and/or modify it under the terms of the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU General Public License</a>, version 3 or (at your option) any later version. The user manual is under the <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Creative Commons Attribution 4.0</a> licence.</p>
+        <p class="hint"><a href="https://github.com/LinguistCode/lexidion" target="_blank" rel="noopener">Source code</a> · <a href="https://github.com/LinguistCode/lexidion/blob/main/LICENSE.md" target="_blank" rel="noopener">Licence text</a> · <a href="https://github.com/LinguistCode/lexidion/blob/main/docs/windows-app.md#7-what-is-inside" target="_blank" rel="noopener">Third-party components and their licences</a></p>
       </div>
     </div>
   </section>

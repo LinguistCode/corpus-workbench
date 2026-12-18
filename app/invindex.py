@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 Inverted index: for each attribute value (lexicon id), the sorted corpus positions
 where it occurs.

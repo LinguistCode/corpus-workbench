@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Corpus-level analyses on the synthetic corpora: sizes, frequency, diversity, duplicates, memory."""
 import gc
 import weakref

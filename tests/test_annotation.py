@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Sketch Engine vertical import, Universal POS mapping and the unitok + TreeTagger pipeline.
 
 The vertical fixtures copy the layout of real Sketch Engine exports (English TreeTagger
