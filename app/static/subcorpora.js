@@ -49,7 +49,7 @@ function subcUpdated(list) {
 }
 
 // ------------------------------------------------------------------ table of subcorpora
-const pctOf = (x, total) => total ? `${(100 * x / total).toLocaleString("en-US", { maximumFractionDigits: 1 })}%` : "–";
+const pctOf = (x, total) => total ? `${(100 * x / total).toLocaleString(NUM.locale, { maximumFractionDigits: 1 })}%` : "–";
 function renderSubcTable() {
   const scs = S.info?.subcorpora || [];
   const cur = $("#subc").value;

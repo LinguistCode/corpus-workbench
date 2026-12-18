@@ -233,7 +233,7 @@ function caMap() {
   for (const q of [...drawn].sort((a, b) => b.w - a.w)) {
     const px = X(q.xy[0]), py = Y(q.xy[1]);
     const color = q.cluster ? caCat(q.cluster) : q.kind === "col" ? "var(--primary)" : "var(--node)";
-    const title = `${q.p.label}${q.sup ? " (supplementary)" : ""}: (${fmtNum(q.xy[0], 3)}, ${fmtNum(q.xy[1], 3)})` +
+    const title = `${q.p.label}${q.sup ? " (supplementary)" : ""}: (${fmtNum(q.xy[0], 3)}${NUM.locale === "fr-FR" ? " ; " : ", "}${fmtNum(q.xy[1], 3)})` +
       (q.p.ctr ? ` · ctr ${fmtNum(q.p.ctr[ax], 1)}% / ${fmtNum(q.p.ctr[ay], 1)}%` : "") + ` · quality ${fmtNum(caQuality(q.p, ax, ay), 2)}`;
     const m = q.kind === "col"
       ? svgEl(marks, "rect", { x: px - 5, y: py - 5, width: 10, height: 10, rx: 1.5, fill: q.sup ? "none" : color, stroke: color, "stroke-width": q.sup ? 2 : 1 })
@@ -312,7 +312,7 @@ function caDendro() {
   const tick = [1, 2, 2.5, 5, 10].map(m => m * step).find(t => hmax / t <= 6) || step * 10;
   const axisY = T + n * rowH + 6;
   svgEl(svg, "line", { x1: L, x2: W - R, y1: axisY, y2: axisY, stroke: "var(--outline-variant)" });
-  for (let v = 0; v <= hmax + 1e-15; v += tick) svgEl(svg, "text", { x: X(v), y: axisY + 15, "text-anchor": "middle" }, fmtNum(v, tickDec(tick)));
+  for (let v = 0; v <= hmax + 1e-15; v += tick) svgEl(svg, "text", { x: X(v), y: axisY + 15, "text-anchor": "middle" }, numFmt(v, tickDec(tick)));
   svgEl(svg, "text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle" }, "Increase in within-cluster inertia (Ward)");
   $("#cor-dendro").replaceChildren(svg);
   const sizes = Array.from({ length: cl.k }, (_, c) => cl.clusters.filter(x => x === c + 1).length);

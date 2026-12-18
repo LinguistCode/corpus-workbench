@@ -7,7 +7,7 @@ command line. Versions up to 1.3.1 were called *Corpus Workbench*.
 
 This manual explains every tool of the application: what it does, when to use it, how to use it
 step by step, what each option changes, how to read the results, the statistics behind them, and
-their limits. It is the same text in the application (the **Help** page) and in the PDF version.
+their limits. It is the same text in the application (**Help**, at the top right) and in the PDF version.
 
 Lexidion Lab was conceived by **Aurélien Amet**, who also supervised the project: the choice of
 its tools, the statistical methods and their documentation.
@@ -46,7 +46,7 @@ Everything runs on your computer: your texts are never sent anywhere.
 ## Conventions
 
 - Names of pages, buttons and options are in **bold** (**Collocations**, **Go**); menus are written
-  with › (**Corpora › Settings**).
+  with › (**Settings › Save settings**).
 - Queries and values to type are in `code`.
 - Examples come from the demo corpus that is installed with the application: 83 speeches by
   George W. Bush and Barack Obama (see [the tour](tour.md)).

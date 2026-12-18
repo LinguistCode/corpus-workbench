@@ -718,8 +718,8 @@ function renderAgreement(res) {
   $("#ca-out").replaceChildren(...res.dims.map(d => {
     const head = el("p", {}, d.n < 2 ? `Only ${d.n} lines coded by both on this dimension.` :
       el("span", {}, `${fmtInt(d.n)} lines coded by both · agreement ${pct(d.agreement)} · Cohen's κ = `, el("b", {}, fmtNum(d.kappa, 3)),
-        d.kappa_ci ? ` [${fmtNum(d.kappa_ci[0], 3)}, ${fmtNum(d.kappa_ci[1], 3)}]` : "", " · Krippendorff's α = ", el("b", {}, fmtNum(d.alpha, 3)),
-        d.alpha_ci ? ` [${fmtNum(d.alpha_ci[0], 3)}, ${fmtNum(d.alpha_ci[1], 3)}]` : ""));
+        d.kappa_ci ? ` ${ivl(fmtNum(d.kappa_ci[0], 3), fmtNum(d.kappa_ci[1], 3))}` : "", " · Krippendorff's α = ", el("b", {}, fmtNum(d.alpha, 3)),
+        d.alpha_ci ? ` ${ivl(fmtNum(d.alpha_ci[0], 3), fmtNum(d.alpha_ci[1], 3))}` : ""));
     const conf = d.confusion ? el("table", { class: "data ct" },
       el("thead", {}, el("tr", {}, el("th", {}, `${res.coder} ↓ / ${res.coder2} →`), ...d.categories.map(c => el("th", { class: "num" }, c)))),
       el("tbody", {}, d.categories.map((c, r) => el("tr", {}, el("td", {}, el("b", {}, c)), ...d.categories.map((_, k) => el("td", { class: "num" + (r === k ? " diag" : d.confusion[r][k] ? " off" : "") }, fmtInt(d.confusion[r][k]))))))) : "";

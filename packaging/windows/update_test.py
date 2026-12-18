@@ -8,7 +8,7 @@ Uses only the standard library.
 A fake GitHub on this computer publishes a release v99.0.0 whose installer is the one just built
 (with its SHA-256 digest, as GitHub gives it). The installed app is started as the Start-menu
 shortcut starts it, but without a window (--server-only) and with its own configuration folder;
-then, through the same requests as the Updates box of the Corpora page:
+then, through the same requests as the Updates box of the Settings page:
   - the check finds v99.0.0 and says that this app can install it;
   - the installer is downloaded and verified;
   - Install and restart starts the installer and stops the app;

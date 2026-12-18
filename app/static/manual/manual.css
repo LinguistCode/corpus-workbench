@@ -1,5 +1,6 @@
 /* User manual (app/static/manual/index.html, built by docs/manual/build.py). Same palette as
-   style.css; light and dark themes follow the system setting, like the app. */
+   style.css; colour scheme, light or dark theme and text size follow the app's Settings (prefs.js
+   sets data-scheme, data-mode and --ui-scale on <html>). */
 :root {
   --primary: #024127; --tint: #29695b; --surface: #f9f9f9; --surface-lowest: #ffffff; --surface-low: #f3f3f3;
   --surface-high: #e8e8e8; --on-surface: #1a1c1c; --on-surface-variant: #3f4945; --outline-variant: #bfc9c4;
@@ -10,18 +11,21 @@
   --font-head: "Newsreader", Georgia, "Times New Roman", serif;
   --font-mono: "Fira Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --toc-w: 290px;
-  color-scheme: light; font-size: 16px;
+  color-scheme: light; font-size: calc(16px * var(--ui-scale, 1));
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --primary: #94d3c1; --tint: #94d3c1; --surface: #0d1117; --surface-lowest: #161b22; --surface-low: #161b22;
-    --surface-high: #21262d; --on-surface: #e6edf3; --on-surface-variant: #a5afb9; --outline-variant: #30363d;
-    --note-bg: #12251f; --note-bar: #94d3c1; --tip-bg: #18261a; --tip-bar: #9fd08a; --warn-bg: #2b2213; --warn-bar: #f0b55a;
-    --mark: #4d3f12; --code-bg: #1c222a;
-    --link: #7cc7f2; --link-line: rgba(124, 199, 242, .5); --link-bg: #15293a; --toc-on-bg: #183229;
-    color-scheme: dark;
-  }
+:root[data-mode=dark] {
+  --primary: #94d3c1; --tint: #94d3c1; --surface: #0d1117; --surface-lowest: #161b22; --surface-low: #161b22;
+  --surface-high: #21262d; --on-surface: #e6edf3; --on-surface-variant: #a5afb9; --outline-variant: #30363d;
+  --note-bg: #12251f; --note-bar: #94d3c1; --tip-bg: #18261a; --tip-bar: #9fd08a; --warn-bg: #2b2213; --warn-bar: #f0b55a;
+  --mark: #4d3f12; --code-bg: #1c222a;
+  --link: #7cc7f2; --link-line: rgba(124, 199, 242, .5); --link-bg: #15293a; --toc-on-bg: #183229;
+  color-scheme: dark;
 }
+/* colour schemes of the app (Settings) */
+:root[data-scheme=purple] { --primary: #3d1f66; --tint: #6a4c9c; --note-bg: #f1ecf8; --note-bar: #6a4c9c; --toc-on-bg: #e7ddf6; }
+:root[data-mode=dark][data-scheme=purple] { --primary: #cfbcf5; --tint: #cfbcf5; --note-bg: #221c2e; --note-bar: #cfbcf5; --toc-on-bg: #2d2540; }
+:root[data-scheme=orange] { --primary: #8a3500; --tint: #9e4510; --note-bg: #fbefe7; --note-bar: #9e4510; --toc-on-bg: #fbdccb; }
+:root[data-mode=dark][data-scheme=orange] { --primary: #ffb68d; --tint: #ffb68d; --note-bg: #2a1d15; --note-bar: #ffb68d; --toc-on-bg: #3b2a20; }
 * { box-sizing: border-box; }
 html { scroll-padding-top: 16px; }
 body { margin: 0; background: var(--surface); color: var(--on-surface); font-family: var(--font-body); line-height: 1.6; }
@@ -105,6 +109,8 @@ blockquote p { margin: 6px 0; }
 .callout.warning, .callout.important { background: var(--warn-bg); border-left-color: var(--warn-bar); }
 .callout-title { margin-right: 4px; }
 .generated { color: var(--on-surface-variant); font-size: .85em; margin-top: 32px; }
+.credit { color: var(--on-surface-variant); font-size: .85em; margin-top: 4px; }
+@media print { .credit { margin-top: 12mm; } }
 
 @media (max-width: 900px) {
   .toc { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--outline-variant); max-height: 45vh; }

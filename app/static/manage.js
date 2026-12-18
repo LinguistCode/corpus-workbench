@@ -1,6 +1,7 @@
 "use strict";
 // Corpora page: list of corpora, creating and importing corpora (background tasks run by the
-// server, app/manage.py), settings, comparing two annotations. Uses $, $$, el, api, fmtInt,
+// server, app/manage.py), comparing two annotations; and the annotation tools / data folder card
+// of the Settings page. Uses $, $$, el, api, fmtInt,
 // showError, loadCorpora, loadInfo, switchCorpus and setPage from app.js.
 
 const MG = { status: null, jobs: [], timer: null, open: new Set(), logs: {}, tab: "text", inspectTimers: {}, known: {}, filled: false };
@@ -16,9 +17,10 @@ async function mgRefresh() {
   const st = MG.status;
   $("#mg-on").hidden = !st.enabled;
   $("#mg-off").hidden = st.enabled;
-  $$("#page-corpora [data-desktop]").forEach(x => { x.hidden = !st.desktop; });
+  $("#st-server").hidden = !st.enabled;
+  $$("#page-corpora [data-desktop], #page-settings [data-desktop]").forEach(x => { x.hidden = !st.desktop; });
   $("#mg-quit").hidden = !(st.desktop && !hasBridge());
-  $$("#page-corpora .browse").forEach(b => { b.hidden = !hasBridge(); });
+  $$("#page-corpora .browse, #page-settings .browse").forEach(b => { b.hidden = !hasBridge(); });
   $("#mg-first").hidden = S.corpora.length > 0 || !!(st.misplaced || []).length;
   mgRenderMisplaced();
   mgFillSettings();
@@ -513,7 +515,7 @@ function mgInit() {
   $("#mg-web-depth").addEventListener("change", () => { $("#mg-web-max-l").hidden = !$("#mg-web-depth").checked; });
   $("#mg-meta").addEventListener("input", () => mgInspect("csv", "#mg-meta", "#mg-inspect-meta"));
   $$("input[name=mg-lang]").forEach(r => r.addEventListener("change", mgFillSettings));
-  $$("#page-corpora .browse").forEach(b => b.addEventListener("click", () => mgBrowse(b)));
+  $$("#page-corpora .browse, #page-settings .browse").forEach(b => b.addEventListener("click", () => mgBrowse(b)));
   $("#mg-save").addEventListener("click", mgSaveSettings);
   $("#mg-misplaced-all").addEventListener("click", () => mgRelocate(null));
   $("#mg-open").addEventListener("click", async () => { try { await api("/api/manage/open", {}); } catch (e) { showError(e.message); } });
@@ -540,7 +542,7 @@ function mgInit() {
       msg.textContent = r.messages.join("\n");
     } catch (err) { msg.textContent = err.message; msg.classList.add("bad"); }
   });
-  window.addEventListener("pywebviewready", () => { if (S.page === "corpora") mgRefresh(); else $$("#page-corpora .browse").forEach(b => { b.hidden = false; }); });
+  window.addEventListener("pywebviewready", () => { if (S.page === "corpora" || S.page === "settings") mgRefresh(); else $$("#page-corpora .browse, #page-settings .browse").forEach(b => { b.hidden = false; }); });
   mgSetTab("text");
 }
 mgInit();

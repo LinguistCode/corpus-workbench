@@ -240,17 +240,21 @@ def browser():
         b.close()
 
 
+@pytest.mark.parametrize("colours", ["green", "purple", "orange"])
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_manual_is_legible_and_works_offline(browser, scheme):
+def test_manual_is_legible_and_works_offline(browser, scheme, colours):
     audit = "\n".join(line for line in (ROOT / "tests" / "ui" / "contrast.js").read_text(encoding="utf-8").splitlines()
                       if not line.startswith("//"))
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme=scheme)
+    # the colour scheme chosen in the app's Settings (localStorage, read by app/static/prefs.js)
+    ctx.add_init_script(f'localStorage.setItem("corpus.scheme", JSON.stringify("{colours}"))')
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
     page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
     page.on("request", lambda r: errors.append(f"external request {r.url}") if not r.url.startswith("file:") else None)
     page.goto(PAGE.as_uri())
+    assert page.evaluate("[document.documentElement.dataset.scheme, document.documentElement.dataset.mode]") == [colours, scheme]
     page.evaluate("document.querySelectorAll('img').forEach(i => i.loading = 'eager')")
     # the lazy images start loading now: wait for them (a broken image never gets a natural width)
     page.wait_for_function("[...document.images].every(i => i.complete)", timeout=30_000)
@@ -273,11 +277,15 @@ def test_manual_is_legible_and_works_offline(browser, scheme):
 
 def test_print_layout(browser):
     """The PDF is printed from the page (docs/manual/pdf.py): cover and contents only in print,
-    every chapter in the printed contents."""
+    every chapter in the printed contents; the project credit at the end, on screen and in print."""
     page = browser.new_page()
     page.goto(PAGE.as_uri())
     assert not page.locator(".cover").is_visible()
+    credit = page.locator("main > p.credit")
+    assert credit.inner_text() == "© Project by LinguistCode." and credit.is_visible()
+    assert page.evaluate("document.querySelector('main').lastElementChild.className") == "credit"
     page.emulate_media(media="print")
+    assert credit.is_visible() and not page.locator(".generated").is_visible()
     assert page.locator(".cover").is_visible() and not page.locator("#toc").is_visible()
     chapters = page.eval_on_selector_all("section.chapter > h1[id]", "hs => hs.map(h => h.id)")
     printed = page.eval_on_selector_all(".print-toc a", "as => as.map(a => a.getAttribute('href').slice(1))")

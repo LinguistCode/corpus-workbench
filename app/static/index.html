@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' rx='40' fill='%23024127'/%3E%3Cpath transform='translate(41.75 229.87) scale(0.13766 -0.13766)' fill='%23e8c06a' d='M1243 152Q1153 85 1063.0 27.5Q973 -30 887 -30Q847 -30 817.0 0.5Q787 31 755.0 113.5Q723 196 680.0 348.0Q637 500 572 743Q517 946 473.0 1057.5Q429 1169 395.5 1217.0Q362 1265 337.5 1275.0Q313 1285 297 1285Q277 1285 237.5 1270.5Q198 1256 136 1214L95 1294Q147 1347 212.5 1396.5Q278 1446 343.5 1478.0Q409 1510 461 1510Q501 1510 529.5 1497.5Q558 1485 584.0 1445.0Q610 1405 639.5 1324.5Q669 1244 710.0 1108.5Q751 973 812 768Q895 487 957.5 333.5Q1020 180 1068 180Q1100 180 1132.0 193.5Q1164 207 1213 237ZM568 872Q498 662 457.5 465.0Q417 268 379 47Q360 45 315.0 35.0Q270 25 217.5 11.5Q165 -2 121.0 -13.5Q77 -25 59 -30L10 32Q90 134 163.5 268.5Q237 403 299.5 548.0Q362 693 410.0 829.0Q458 965 487 1070Q498 1061 511.0 1032.0Q524 1003 536.5 969.0Q549 935 557.5 907.5Q566 880 568 872Z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/prefs.js"></script>
 </head>
 <body>
 <header class="appbar">
@@ -20,7 +21,7 @@
     <span class="dim" id="corpus-size"></span>
   </label>
   <span class="grow"></span>
-  <a class="update-pill" id="update-pill" href="#corpora" hidden title="A newer version of Lexidion Lab is available: see Updates on the Corpora page"></a>
+  <a class="update-pill" id="update-pill" href="#settings" hidden title="A newer version of Lexidion Lab is available: see Updates in Settings"></a>
   <label class="subc-chip" title="All searches, frequencies and collocations use this subcorpus">
     <i data-icon="subc"></i><span class="dim subc-lab">Subcorpus</span>
     <select id="subc" aria-label="Subcorpus"></select>
@@ -39,6 +40,7 @@
       <option value="alpha">letters only (is_alpha)</option>
     </select>
   </div>
+  <a class="help-btn" id="help-btn" href="#help" title="User manual"><i data-icon="help"></i><span>Help</span></a>
 </header>
 
 <nav class="sidebar" id="sidebar">
@@ -63,7 +65,7 @@
   <a href="#dup" data-page="dup" data-short="Duplicates"><i data-icon="dup"></i><span>Duplicates</span></a>
   <a href="#info" data-page="info" data-short="Info"><i data-icon="info"></i><span>Corpus info</span></a>
   <a href="#corpora" data-page="corpora" data-short="Corpora"><i data-icon="db"></i><span>Corpora</span></a>
-  <a href="#help" data-page="help" data-short="Help"><i data-icon="help"></i><span>Help</span></a>
+  <a href="#settings" data-page="settings" data-short="Settings"><i data-icon="gear"></i><span>Settings</span></a>
 </nav>
 
 <main id="main">
@@ -88,7 +90,8 @@
       <a class="tile" href="#time"><i data-icon="time"></i><b>Over time</b><span>Frequency by period of a date or number (<span class="ex-time">year</span>): trend, peaks and troughs, and how the collocates shift.</span></a>
       <a class="tile" href="#subc"><i data-icon="subc"></i><b>Subcorpora</b><span>Define parts of the corpus by metadata or by ticking documents.</span></a>
       <a class="tile" href="#info"><i data-icon="info"></i><b>Corpus info</b><span>Sizes, documents per attribute, and the metadata settings.</span></a>
-      <a class="tile" href="#corpora"><i data-icon="db"></i><b>Corpora</b><span>Create a corpus from documents, web pages or a Sketch Engine export, rename or delete corpora, settings.</span></a>
+      <a class="tile" href="#corpora"><i data-icon="db"></i><b>Corpora</b><span>Create a corpus from documents, web pages or a Sketch Engine export, rename or delete corpora.</span></a>
+      <a class="tile" href="#settings"><i data-icon="gear"></i><b>Settings</b><span>Colours, theme, text size, number format, default options, annotation tools and updates.</span></a>
       <a class="tile" href="#help"><i data-icon="help"></i><b>Help</b><span>The user manual: every tool, its options and its statistics.</span></a>
     </div>
     <h2 class="section-title">Recent searches</h2>
@@ -1081,57 +1084,6 @@
         </div>
 
         <div>
-          <div class="card pad mg-settings">
-            <h2>Settings</h2>
-            <label class="block">TreeTagger folder <span class="opt">for Sketch Engine-like annotation</span>
-              <span class="path-row"><input id="mg-tt" placeholder="e.g. C:\TreeTagger" spellcheck="false">
-              <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-tt">Browse…</button></span></label>
-            <p class="hint" id="mg-tt-msg"></p>
-            <label class="block">unitok folder
-              <span class="path-row"><input id="mg-ut" placeholder="e.g. C:\tools\unitok-4.0" spellcheck="false">
-              <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-ut">Browse…</button></span></label>
-            <p class="hint" id="mg-ut-msg"></p>
-            <div class="mg-tools">
-              <p class="hint mg-tools-lead">TreeTagger and unitok cannot be included in this app (licences). Download them yourself, then add the downloaded files here, without unpacking them:</p>
-              <ul class="hint mg-tools-list">
-                <li><a href="https://www.cis.uni-muenchen.de/~schmid/tools/TreeTagger/" target="_blank" rel="noopener">TreeTagger page</a>: the Windows package (<code>tree-tagger-windows-….zip</code>) and the parameter files <code>english.par.gz</code> and/or <code>french.par.gz</code>;</li>
-                <li><a href="https://corpus.tools/wiki/Downloads" target="_blank" rel="noopener">corpus.tools</a>: <code>unitok-4.0.tar.gz</code>.</li>
-              </ul>
-              <label class="btn small mg-file"><i data-icon="upload"></i> Add downloaded files…
-                <input type="file" id="mg-tools-files" multiple accept=".zip,.gz,.tgz,.tar,.par"></label>
-              <p class="hint" id="mg-tools-msg"></p>
-              <p class="hint">Or, if they are already unpacked, give their folders above.</p>
-            </div>
-            <label class="block">spaCy worker processes <input type="number" id="mg-nproc" min="0" max="64"> <span class="dim small" id="mg-nproc-auto"></span></label>
-            <div data-desktop hidden>
-              <label class="block">Data folder (corpora, subcorpora, lexicons)
-                <span class="path-row"><input id="mg-data" spellcheck="false">
-                <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-data">Browse…</button></span></label>
-              <p class="hint" id="mg-data-msg"></p>
-            </div>
-            <div class="row"><button type="button" class="btn primary" id="mg-save">Save settings</button>
-              <button type="button" class="btn" id="mg-open" data-desktop hidden>Open data folder</button>
-              <button type="button" class="btn" id="mg-quit" hidden>Quit the app</button></div>
-            <p class="hint" id="mg-version"></p>
-          </div>
-          <div class="card pad mg-update" id="mg-update">
-            <h2>Updates</h2>
-            <p class="hint" id="up-msg" role="status"></p>
-            <div id="up-release" hidden>
-              <p class="up-title"><b id="up-title"></b> <span class="dim" id="up-date"></span></p>
-              <details id="up-notes-box"><summary>What is new</summary><div class="up-notes" id="up-notes"></div></details>
-            </div>
-            <div class="cd-progress up-progress" id="up-progress" hidden><span class="bar"><span id="up-bar"></span></span><span id="up-pct"></span></div>
-            <div class="row">
-              <button type="button" class="btn primary" id="up-get" hidden>Download the update</button>
-              <button type="button" class="btn primary" id="up-install" hidden>Install and restart</button>
-              <button type="button" class="btn" id="up-cancel" hidden>Cancel</button>
-              <button type="button" class="btn" id="up-check">Check for updates</button>
-              <a class="btn" id="up-page" target="_blank" rel="noopener" hidden>Release page</a>
-            </div>
-            <p class="hint" id="up-how"></p>
-            <label class="check" data-desktop hidden><input type="checkbox" id="up-auto"> Check for updates when the app starts</label>
-          </div>
           <details class="card pad mg-advanced">
             <summary>Compare two annotations</summary>
             <p class="hint">Token, tag, lemma and sentence agreement between a corpus and another annotation of the same texts (another corpus, or a Sketch Engine vertical file), as <code>compare_indexes.py</code>.</p>
@@ -1146,6 +1098,106 @@
       </div>
     </div>
   </section>
+
+  <!-- ================================================================ SETTINGS -->
+  <section class="page" id="page-settings">
+    <h1>Settings</h1>
+    <div class="st-grid">
+      <div class="card pad st-card" id="st-look">
+        <h2>Appearance</h2>
+        <fieldset class="mg-fs st-schemes"><legend>Colour scheme</legend>
+          <label><input type="radio" name="st-scheme" value="green"><span class="st-sw" data-sw="green"></span> Green</label>
+          <label><input type="radio" name="st-scheme" value="purple"><span class="st-sw" data-sw="purple"></span> Purple</label>
+          <label><input type="radio" name="st-scheme" value="orange"><span class="st-sw" data-sw="orange"></span> Orange</label>
+        </fieldset>
+        <fieldset class="mg-fs"><legend>Theme</legend>
+          <label><input type="radio" name="st-mode" value="system"> As the system</label>
+          <label><input type="radio" name="st-mode" value="light"> Light</label>
+          <label><input type="radio" name="st-mode" value="dark"> Dark</label>
+        </fieldset>
+        <label class="block">Text size <select id="st-text">
+          <option value="0.9">Small (90%)</option><option value="1">Normal (100%)</option><option value="1.15">Large (115%)</option><option value="1.3">Larger (130%)</option></select></label>
+      </div>
+      <div class="card pad st-card" id="st-numbers">
+        <h2>Numbers</h2>
+        <fieldset class="mg-fs"><legend>Number format</legend>
+          <label><input type="radio" name="st-num" value="en"> English: 12,345.67</label>
+          <label><input type="radio" name="st-num" value="fr"> French: 12&#8239;345,67</label>
+        </fieldset>
+        <label class="block">Decimal places of scores and test statistics <select id="st-dec"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+        <label class="block">Decimal places of p-values <select id="st-pdec"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+        <p class="hint" id="st-num-example"></p>
+        <p class="hint">Only the numbers shown in the app change: CSV and Excel exports keep every decimal, with a decimal point. Measures usually shown with more decimals (MATTR, Spearman's ρ, agreement coefficients) keep one or two more than the scores; p-values smaller than the last decimal are written in scientific notation.</p>
+      </div>
+      <div class="card pad st-card" id="st-defaults">
+        <h2>Default analysis options</h2>
+        <label class="block">Collocations: counting <select id="st-exp"><option value="ske">Sketch Engine</option><option value="span">span-based (Evert 2008)</option></select></label>
+        <label class="block">Collocations: sort by (association measure) <select id="st-measure"></select></label>
+        <label class="block">Concordance: context <input id="st-ctx" type="number" min="1" max="60"> tokens on each side</label>
+        <p class="hint">Set on the Collocations, Over time and Concordance pages when the app opens and when you change them here; you can still change them on each page for one analysis.</p>
+      </div>
+      <div class="card pad st-card" id="st-display">
+        <h2>Display preferences</h2>
+        <p class="hint">The app remembers how you arranged it: widths of the concordance and coding columns, shaded alternate lines, line details, the concordance view (layout, attribute shown, lines per page, sort) and the context of coding lines.</p>
+        <div class="row"><button type="button" class="btn" id="st-reset">Reset display preferences</button></div>
+        <p class="hint" id="st-reset-msg" role="status"></p>
+      </div>
+    </div>
+    <div id="st-server" class="st-grid st-server" hidden>
+      <div class="card pad mg-settings">
+        <h2>Annotation tools and data folder</h2>
+        <label class="block">TreeTagger folder <span class="opt">for Sketch Engine-like annotation</span>
+          <span class="path-row"><input id="mg-tt" placeholder="e.g. C:\TreeTagger" spellcheck="false">
+          <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-tt">Browse…</button></span></label>
+        <p class="hint" id="mg-tt-msg"></p>
+        <label class="block">unitok folder
+          <span class="path-row"><input id="mg-ut" placeholder="e.g. C:\tools\unitok-4.0" spellcheck="false">
+          <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-ut">Browse…</button></span></label>
+        <p class="hint" id="mg-ut-msg"></p>
+        <div class="mg-tools">
+          <p class="hint mg-tools-lead">TreeTagger and unitok cannot be included in this app (licences). Download them yourself, then add the downloaded files here, without unpacking them:</p>
+          <ul class="hint mg-tools-list">
+            <li><a href="https://www.cis.uni-muenchen.de/~schmid/tools/TreeTagger/" target="_blank" rel="noopener">TreeTagger page</a>: the Windows package (<code>tree-tagger-windows-….zip</code>) and the parameter files <code>english.par.gz</code> and/or <code>french.par.gz</code>;</li>
+            <li><a href="https://corpus.tools/wiki/Downloads" target="_blank" rel="noopener">corpus.tools</a>: <code>unitok-4.0.tar.gz</code>.</li>
+          </ul>
+          <label class="btn small mg-file"><i data-icon="upload"></i> Add downloaded files…
+            <input type="file" id="mg-tools-files" multiple accept=".zip,.gz,.tgz,.tar,.par"></label>
+          <p class="hint" id="mg-tools-msg"></p>
+          <p class="hint">Or, if they are already unpacked, give their folders above.</p>
+        </div>
+        <label class="block">spaCy worker processes <input type="number" id="mg-nproc" min="0" max="64"> <span class="dim small" id="mg-nproc-auto"></span></label>
+        <div data-desktop hidden>
+          <label class="block">Data folder (corpora, subcorpora, lexicons)
+            <span class="path-row"><input id="mg-data" spellcheck="false">
+            <button type="button" class="btn small browse" data-browse="folder" data-target="#mg-data">Browse…</button></span></label>
+          <p class="hint" id="mg-data-msg"></p>
+        </div>
+        <div class="row"><button type="button" class="btn primary" id="mg-save">Save settings</button>
+          <button type="button" class="btn" id="mg-open" data-desktop hidden>Open data folder</button>
+          <button type="button" class="btn" id="mg-quit" hidden>Quit the app</button></div>
+        <p class="hint" id="mg-version"></p>
+      </div>
+      <div class="card pad mg-update" id="mg-update">
+        <h2>Updates</h2>
+        <p class="hint" id="up-msg" role="status"></p>
+        <div id="up-release" hidden>
+          <p class="up-title"><b id="up-title"></b> <span class="dim" id="up-date"></span></p>
+          <details id="up-notes-box"><summary>What is new</summary><div class="up-notes" id="up-notes"></div></details>
+        </div>
+        <div class="cd-progress up-progress" id="up-progress" hidden><span class="bar"><span id="up-bar"></span></span><span id="up-pct"></span></div>
+        <div class="row">
+          <button type="button" class="btn primary" id="up-get" hidden>Download the update</button>
+          <button type="button" class="btn primary" id="up-install" hidden>Install and restart</button>
+          <button type="button" class="btn" id="up-cancel" hidden>Cancel</button>
+          <button type="button" class="btn" id="up-check">Check for updates</button>
+          <a class="btn" id="up-page" target="_blank" rel="noopener" hidden>Release page</a>
+        </div>
+        <p class="hint" id="up-how"></p>
+        <label class="check" data-desktop hidden><input type="checkbox" id="up-auto"> Check for updates when the app starts</label>
+      </div>
+    </div>
+  </section>
+
 
   <!-- ================================================================ HELP -->
   <section class="page" id="page-help">
@@ -1180,5 +1232,6 @@
 <script src="/static/lexthes.js"></script>
 <script src="/static/manage.js"></script>
 <script src="/static/update.js"></script>
+<script src="/static/settings.js"></script>
 </body>
 </html>
