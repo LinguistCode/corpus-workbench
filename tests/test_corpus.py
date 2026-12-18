@@ -5,6 +5,8 @@ import weakref
 import numpy as np
 import pytest
 
+from app import stats
+
 approx = pytest.approx
 
 
@@ -288,3 +290,24 @@ def test_frequency_documents_without_hits(random_corpus):
     none = c.frequency('[lemma="zzzz"]', by="doc", zero_docs=True)
     assert none["summary"]["total"] == 0 and all(l["bins"] == [] for l in none["plot"]["lanes"])
     json.dumps(none, allow_nan=False)
+
+
+def test_over_time_interval_never_collapses_with_no_hits(random_corpus):
+    """With no hit in a period, the percentile bootstrap gives [0, 0]; the interval is widened to the
+    exact Poisson interval of the count (Garwood 1936): [0, 3.689 / Z], so a period without hits is not
+    shown as known exactly, nor as a trough merely because its interval has no width."""
+    r = random_corpus.over_time('[lemma="zzz"]', time_attr="year", n_boot=200)
+    rows = [x for x in r["rows"] if x["ci_lo"] is not None]
+    assert rows
+    for x in rows:
+        assert x["ci_lo"] == 0.0
+        assert x["ci_hi"] == pytest.approx(3.6888794541139363 / x["size"] * 1e6)
+        assert x["ci_poisson"] and x["status"] == ""
+    # with hits: each bound is at least as wide as the Poisson bound of the pooled count
+    r = random_corpus.over_time('[lemma="fear"]', time_attr="year", n_boot=200)
+    for x in r["rows"]:
+        if x["ci_lo"] is None:
+            continue
+        lo, hi = stats.poisson_ci(x["hits"])
+        assert x["ci_lo"] <= lo / x["size"] * 1e6 + 1e-9 and x["ci_hi"] >= hi / x["size"] * 1e6 - 1e-9
+        assert x["ci_lo"] <= x["pm"] <= x["ci_hi"]

@@ -116,7 +116,7 @@ Validated against FactoMineR ([Lê, Josse & Husson 2008](references.md#le2008)) 
 | Method | Reference |
 |---|---|
 | LOWESS | [Cleveland 1979](references.md#cleveland1979) |
-| Bootstrap percentile intervals | [Efron & Tibshirani 1993](references.md#efron1993) |
+| Bootstrap percentile intervals, widened to the exact Poisson interval | [Efron & Tibshirani 1993](references.md#efron1993); [Garwood 1936](references.md#garwood1936) |
 | Mann–Kendall test (Kendall's τ<sub>b</sub>) | [Mann 1945](references.md#mann1945); [Kendall 1938](references.md#kendall1938) |
 | Theil–Sen slope | [Theil 1950](references.md#theil1950); [Sen 1968](references.md#sen1968) |
 | Spearman's ρ | [Spearman 1904](references.md#spearman1904) |

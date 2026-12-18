@@ -382,6 +382,17 @@ def log_ratio_ci(a, b, c, d, z=1.959964):
     return float(lr), float(lr - z * se), float(lr + z * se)
 
 
+def poisson_ci(k, conf=0.95):
+    """Exact two-sided interval for the mean of a Poisson count k (Garwood 1936):
+    [chi2_{a/2}(2k) / 2, chi2_{1-a/2}(2k + 2) / 2], a = 1 - conf, the lower bound 0 when k = 0.
+    For k = 0 the upper bound is 3.689 at 95%.
+    - Garwood, F. (1936). Fiducial limits for the Poisson distribution. Biometrika 28(3-4), 437-442."""
+    k = float(k)
+    a = 1.0 - conf
+    lo = chi2.ppf(a / 2, 2 * k) / 2 if k > 0 else 0.0
+    return float(lo), float(chi2.ppf(1 - a / 2, 2 * k + 2) / 2)
+
+
 def bootstrap_rel(hits, sizes, n_boot, rng):
     """Resample texts with replacement; returns n_boot corpus-level relative frequencies."""
     hits = np.asarray(hits, float)
