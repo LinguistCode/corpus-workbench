@@ -43,7 +43,7 @@ Documents without a valid value of the time attribute are left out; the summary 
 ## Reading the results
 
 **Chart.** Points: the pooled relative frequency of each period (all its hits / its size). Bars: the
-bootstrap 95% confidence interval. Thick line: the LOWESS trend. ▲ and ▼ mark peaks and troughs.
+95% confidence interval (see [Intervals](#intervals)). Thick line: the LOWESS trend. ▲ and ▼ mark peaks and troughs.
 Hover a point for its figures.
 
 **Table.** For each period: documents (and units), hits, size, relative frequency, its 95%
@@ -59,19 +59,29 @@ interval, the trend value, and *peak* or *trough*.
 | **Peaks / troughs** | periods whose 95% interval lies entirely above or below the trend |
 
 For *freedom* by year in the demo corpus (2001–2017, 17 periods; 5 speeches per year, 3 in 2017): peaks in
-2002 and 2005; troughs in 2010, 2012, 2014 and 2016; Kendall's τ = −0.36 (p = .04); Theil–Sen slope
+2002 and 2005; troughs in 2010, 2012 and 2014 (2012 and 2014 have no hit: their intervals are
+[0, 235] and [0, 297] per million); Kendall's τ = −0.36 (p = .04); Theil–Sen slope
 −99 per million per year [−201, 0]; Spearman ρ over the 83 speeches = −0.45 (p < .001). With
 **Bands** by president, the chart shows high values in the Bush years and low ones in the Obama
 years: a step rather than a gradual decline, which a monotonic trend test cannot tell apart.
 
 ## Statistics
 
-### Bootstrap intervals
+### Intervals
 
 In each period, the units (documents, or the units chosen) are resampled with replacement and the
-pooled frequency $\sum h_i^*/\sum z_i^*$ of each replicate is computed (seed 7); the interval is the
-2.5th–97.5th percentiles ([Efron & Tibshirani 1993](references.md#efron1993)). A period with a single
-unit has no interval.
+pooled frequency $\sum h_i^*/\sum z_i^*$ of each replicate is computed (seed 7); the bootstrap
+interval is the 2.5th–97.5th percentiles ([Efron & Tibshirani 1993](references.md#efron1993)).
+With few hits this interval collapses: when no unit of the period has a hit, every replicate is 0
+and the interval is [0, 0], as if a frequency of 0 were known exactly. Each bound is therefore
+the wider of the bootstrap bound and the bound of the exact Poisson interval of the period's
+$H$ hits in $Z$ tokens ([Garwood 1936](references.md#garwood1936)):
+
+$$\left[\frac{\chi^2_{0.025}(2H)}{2Z},\ \frac{\chi^2_{0.975}(2H+2)}{2Z}\right]$$
+
+(lower bound 0 when $H = 0$; upper bound $3.689/Z$ then). The Poisson interval is the sampling
+uncertainty of a count when the tokens are independent; the bootstrap adds the variation between
+units, but cannot show it when the hits are too few. A period with a single unit has no interval.
 
 ### LOWESS trend
 
@@ -81,7 +91,7 @@ when there are at least 10 periods ([Cleveland 1979](references.md#cleveland1979
 
 ### Peaks and troughs
 
-A period is a **peak** if the lower bound of its 95% interval is above the trend, a **trough** if
+A period is a **peak** if the lower bound of its 95% interval ([Intervals](#intervals)) is above the trend, a **trough** if
 the upper bound is below it. Periods with fewer than 5 units are not classified (their intervals
 are unreliable). This is a descriptive device, in the spirit of the peaks-and-troughs approach of
 [Gabrielatos et al. (2012)](references.md#gabrielatos2012b) and

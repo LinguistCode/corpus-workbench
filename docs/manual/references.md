@@ -64,6 +64,8 @@ References follow the [Unified Style Sheet for Linguistics](https://www.linguist
 
 <a id="gabrielatos2012b"></a>Gabrielatos, Costas, Tony McEnery, Peter J. Diggle & Paul Baker. 2012. The peaks and troughs of corpus-based contextual analysis. *International Journal of Corpus Linguistics* 17(2). 151–175.
 
+<a id="garwood1936"></a>Garwood, Frank. 1936. Fiducial limits for the Poisson distribution. *Biometrika* 28(3–4). 437–442.
+
 <a id="greenacre1984"></a>Greenacre, Michael J. 1984. *Theory and applications of correspondence analysis*. London: Academic Press.
 
 <a id="greenacre2017"></a>Greenacre, Michael. 2017. *Correspondence analysis in practice*, 3rd edn. Boca Raton, FL: CRC Press.

@@ -2453,9 +2453,16 @@ class Corpus:
                    "units": int(len(hu)), "hits": H, "size": Z, "pm": H / Z * 1e6 if Z else 0.0}
             if n_boot and len(hu) > 1:
                 bs = stats.bootstrap_rel(hu, zu, n_boot, rng) * 1e6
-                row["ci_lo"], row["ci_hi"] = (float(v) for v in np.percentile(bs, [2.5, 97.5]))
+                b_lo, b_hi = (float(v) for v in np.percentile(bs, [2.5, 97.5]))
+                # the percentile bootstrap collapses with few hits (all units at 0 hits: [0, 0]); the
+                # exact Poisson interval of the pooled count is the least uncertainty a count has, so
+                # the interval is the wider of the two at each end
+                p_lo, p_hi = (v / Z * 1e6 for v in stats.poisson_ci(H))
+                row["ci_lo"], row["ci_hi"] = min(b_lo, p_lo), max(b_hi, p_hi)
+                row["ci_poisson"] = p_lo < b_lo or p_hi > b_hi
             else:
                 row["ci_lo"] = row["ci_hi"] = None
+                row["ci_poisson"] = False
             if band_masks:
                 cnt = {l: int(m[idx].sum()) for l, m in band_masks}
                 rest = int((~np.any([m[idx] for _, m in band_masks], axis=0)).sum())
