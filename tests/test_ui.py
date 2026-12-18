@@ -945,6 +945,10 @@ def test_subcorpus_editor(server, browser, scheme):
         t = page.text_content("#sc-size")
         return [int(x.replace(",", "")) for x in re.findall(r"([\d,]+) (?:documents?|tokens)", t)]
 
+    def saved(n):
+        """Wait for the message of this save (not one left from an earlier save)."""
+        page.wait_for_selector(f'#sc-size .sc-status:has-text("“{n}”")')
+
     # "+" in the top bar opens an empty editor
     page.goto(server + "/#dash")
     page.wait_for_load_state("networkidle")
@@ -964,7 +968,7 @@ def test_subcorpus_editor(server, browser, scheme):
     assert (docs, tokens) == (want["docs"], want["tokens"]) and docs > 0
     audit("subcorpus text types")
     page.click("#sc-save")
-    page.wait_for_selector("#sc-size .sc-status")
+    saved(name)
     sc = subcorpora()[name]
     assert (sc["kind"], sc["docs"], sc["tokens"], sc["dates"]) == ("text_types", docs, tokens, {"date": ["2004", "2011-06"]})
     audit("subcorpus saved")
@@ -985,7 +989,7 @@ def test_subcorpus_editor(server, browser, scheme):
     lname = f"B ticked {scheme}"
     page.fill("#sc-name", lname)
     page.click("#sc-save")
-    page.wait_for_selector("#sc-size .sc-status")
+    saved(lname)
     sc = subcorpora()[lname]
     assert (sc["kind"], sc["docs"], sc["tokens"]) == ("documents", 19, tokens)
 
@@ -1007,17 +1011,18 @@ def test_subcorpus_editor(server, browser, scheme):
     cname = f"hope {scheme}"
     page.fill("#sc-name", cname)
     page.click("#sc-save")
-    page.wait_for_selector("#sc-size .sc-status")
+    saved(cname)
     assert subcorpora()[cname]["docs"] == n_docs
 
     # 4. edit: a new name only keeps the definition; "Use" selects it; Delete asks, then deletes
     page.click(f"#sc-table td.link:has-text('{name}')")
     page.wait_for_function("t => document.querySelector('#sc-form-title').textContent.includes(t)", arg=name)
+    assert page.query_selector("#sc-size .sc-status") is None   # the message of the last save is not left over
     assert page.input_value("#sc-fields [data-attr=date] .hi") == "2011-06"
     assert page.is_checked("#sc-fields [data-attr=speaker] input[value=A]")
     page.fill("#sc-name", name + " renamed")
     page.click("#sc-save")
-    page.wait_for_selector("#sc-size .sc-status")
+    saved(name + " renamed")
     sc = subcorpora()[name + " renamed"]
     assert sc["dates"] == {"date": ["2004", "2011-06"]} and sc["filters"] == {"speaker": ["A"]}
     page.click("#sc-size .sc-status button")          # Use it now
@@ -1165,7 +1170,7 @@ def test_first_run_create_corpus(browser, tmp_path, scheme):
 
         page.goto(server + "/#kwic")
         page.wait_for_selector("#page-corpora.on")          # redirected: there is no corpus
-        assert page.is_visible("#mg-first")
+        page.wait_for_selector("#mg-first", state="visible")   # shown once the page has the server's status
         audit("first run")
         page.click("[data-mgtab=vertical]")
         page.fill("#mg-in-vert", str(bad))
@@ -1244,6 +1249,26 @@ def test_window_self_test_check(browser, tmp_path):
     assert st["page"] == "page-corpora" and st["corpora"] == 0 and st["fonts"] == "loaded"
 
 
+def _wait_corpora_page(page, server, selector, errors, timeout=30000):
+    """Wait for `selector` on the Corpora page; on a timeout, fail with what the page and the
+    server show (the page's error line, its copy of /api/manage, the server's answer now, page
+    errors), so that a failure seen once in CI can be understood from its log."""
+    try:
+        page.wait_for_selector(selector, timeout=timeout)
+    except sync_api.TimeoutError:
+        seen = page.evaluate("""() => ({page: S.page, corpora: S.corpora && S.corpora.length,
+            error: document.querySelector('#error').textContent,
+            status: MG.status && {enabled: MG.status.enabled, data_dir: MG.status.data_dir,
+                                  misplaced: (MG.status.misplaced || []).length}})""")
+        try:
+            r = page.request.get(server + "/api/manage", timeout=10000)
+            now = {"http": r.status, "misplaced": len(r.json().get("misplaced", [])) if r.ok else r.text()[:300]}
+        except Exception as e:                         # the server itself does not answer
+            now = repr(e)
+        raise AssertionError(f"{selector} not shown after {timeout} ms; page: {seen}; server now: {now}; "
+                             f"page errors: {errors}") from None
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_misplaced_corpus_is_explained_and_moved(browser, tmp_path, scheme):
     """The old data folder moved *inside* the new one (<data>/data/corpora/<id>): the app shows no
@@ -1259,7 +1284,7 @@ def test_misplaced_corpus_is_explained_and_moved(browser, tmp_path, scheme):
         page.on("console", lambda m: errors.append(f"console: {m.text}") if m.type == "error" else None)
         page.goto(server + "/")
         page.wait_for_selector("#page-corpora.on")
-        page.wait_for_selector("#mg-misplaced:not([hidden])")
+        _wait_corpora_page(page, server, "#mg-misplaced:not([hidden])", errors)
         assert page.inner_text("#corpus-size") == "no corpus yet"
         assert _outside_appbar(page) == []
         assert page.is_hidden("#mg-first")
