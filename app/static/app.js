@@ -1921,6 +1921,7 @@ async function loadInfo() {
         el("td", {}, c.built || "–"),
         el("td", {}, c.id === S.corpus ? el("span", { class: "chip" }, "current") : el("button", { class: "btn small", onclick: () => { $("#corpus").value = c.id; switchCorpus(c.id); } }, "Switch"))))))) : null;
   $("#info-body").replaceChildren(
+    metadataTableCard(),
     ex.docs ? el("p", { class: "hint" }, `${fmtInt(ex.docs)} documents (${fmtInt(ex.tokens)} tokens) are excluded (see Duplicates) and left out of the figures below, except the tables by attribute.`) : "",
     el("div", { class: "info-stats" }, ...[["Tokens", I.tokens - ex.tokens], ["Words (no punctuation)", I.units.words - (ex.units?.words || 0)], ["Words, no numbers", I.units.nopunctnum - (ex.units?.nopunctnum || 0)],
       ["Letter-only words (is_alpha)", I.units.alpha - (ex.units?.alpha || 0)], ["Documents", I.docs - ex.docs], ["Sentences", I.sentences]]
@@ -1937,6 +1938,22 @@ async function loadInfo() {
     sizesCard());
   $("#info-meta").replaceChildren(metadataCard());
   $("#info-export").replaceChildren(el("h2", { class: "info-h" }, "Exports"), exportCard(), matrixCard());
+}
+
+// documents left without a row of the metadata table and rows that matched no document, as
+// recorded at the build (meta.json metadata_table, annotation/metadata.py match_report)
+function metadataTableCard() {
+  const t = S.info.metadata_table;
+  const docs = t?.documents_without_row || [], rows = t?.rows_without_document || [];
+  if (!docs.length && !rows.length) return "";
+  const list = (xs, what) => el("details", { open: xs.length <= 20 }, el("summary", {}, what),
+    el("ul", { class: "info-unmatched-list" }, xs.map(x => el("li", {}, el("code", {}, x || "(empty)")))));
+  return el("div", { class: "card pad info-unmatched", role: "note" },
+    el("h2", {}, `Metadata table ${t.name}: some names do not match`),
+    el("p", { class: "hint" }, "A row of the table applies to a document only when its ", el("code", {}, "file"),
+      " value is the document's file name exactly (with or without its extension, or its path in the folder). Correct the table or the file names and build the corpus again."),
+    ...(docs.length ? [list(docs, `${fmtInt(docs.length)} ${docs.length === 1 ? "document has" : "documents have"} no row: their table attributes are empty, shown as (none)`)] : []),
+    ...(rows.length ? [list(rows, `${fmtInt(rows.length)} ${rows.length === 1 ? "row matches" : "rows match"} no document (file values)`)] : []));
 }
 
 // documents and tokens for each value of one attribute at a time: a list of the attributes, then a

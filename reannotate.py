@@ -113,6 +113,8 @@ def main(argv=None):
         "text": "exact" if it.spacing == "exact" else "approximate",
         "date": time.strftime("%Y-%m-%d %H:%M"),
     }
+    # the documents keep their metadata, so the source's report on its metadata table still holds
+    kept = {"metadata_table": old["metadata_table"]} if old.get("metadata_table") else {}
     print(f"Source: {counts(old)} ({old.get('model') or 'unknown annotation'})", flush=True)
     if a.pipeline == "spacy":
         try:
@@ -122,14 +124,14 @@ def main(argv=None):
         from build_corpus import annotate_spacy, write_spacy_index
         res = annotate_spacy(it.paragraphs, it.n_docs, a.model or SPACY_MODELS[lang], a.n_process,
                              a.batch_size, a.split_hyphens)
-        meta = write_spacy_index(a.output, res, it.docs, {"name": a.name, "reannotated_from": origin},
+        meta = write_spacy_index(a.output, res, it.docs, {"name": a.name, "reannotated_from": origin, **kept},
                                  inverted_index=not a.no_inverted_index)
     else:
         if not a.treetagger or not a.unitok:
             sys.exit("--pipeline treetagger needs --treetagger DIR and --unitok DIR")
         from annotation.treetagger import build
         b, extra = build((it.paragraphs(d) for d in range(it.n_docs)), it.docs, lang, a.treetagger, a.unitok)
-        meta = b.write(a.output, {"name": a.name, **extra, "reannotated_from": origin},
+        meta = b.write(a.output, {"name": a.name, **extra, "reannotated_from": origin, **kept},
                        inverted_index=not a.no_inverted_index)
     if meta["n_docs"] != old["n_docs"]:
         sys.exit(f"Internal error: {meta['n_docs']} documents written for {old['n_docs']}")

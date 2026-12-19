@@ -83,6 +83,15 @@ named `file`, which holds the file name (with or without its extension, or its p
 the folder). Every other column becomes an attribute. A `date` column in the form YYYY, YYYY-MM or
 YYYY-MM-DD also sets `year`. Empty cells are ignored.
 
+A row applies to a document only when its `file` value is the document's name exactly, apart from
+the extension: `pickman_s_model` does not match `pickmans_model.txt`, nor `Abc` `abc.txt`. The only
+tolerance is Unicode normalisation (NFC), so that a letter typed precomposed (`ï`) matches the same
+letter stored as a base letter plus a combining accent (`i` + `¨`), as macOS writes file names. After
+the build, **Corpus info** lists the documents that found no row (their table attributes are empty,
+shown as *(none)*) and the rows that found no document; the task's log names them too. Correct the
+table or the file names, then build the corpus again (**Re-annotate…** keeps the documents'
+metadata and does not read the table again).
+
 ```
 file,author,work,year,genre
 ch01.txt,Hugo,Les Misérables,1862,novel

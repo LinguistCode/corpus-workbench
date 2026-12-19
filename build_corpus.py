@@ -45,6 +45,8 @@ from pathlib import Path
 
 import numpy as np
 
+from annotation.metadata import load_metadata_csv, match_report, print_match_report, row_for
+
 ATTRS = ["word", "lc", "lemma", "tag", "pos"]
 # same rules as annotation/metadata.py (tests/test_schema.py checks that the two agree)
 DATE_RE = re.compile(r"(?<![^\W_])(1\d{3}|20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)")
@@ -102,20 +104,6 @@ def parse_args():
     return p.parse_args()
 
 
-def load_metadata_csv(path: Path) -> dict[str, dict]:
-    with open(path, newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
-    if not rows or "file" not in rows[0]:
-        sys.exit(f"{path}: the CSV needs a header row with a `file` column")
-    out = {}
-    for r in rows:
-        key = r.pop("file").strip()
-        clean = {k.strip(): (v or "").strip() for k, v in r.items() if k}
-        for variant in {key, Path(key).name, Path(key).stem}:
-            out[variant] = clean
-    return out
-
-
 def _valid_date(y, m, d) -> bool:
     try:
         datetime.date(int(y), int(m), int(d))
@@ -153,10 +141,9 @@ def doc_metadata(path: Path, root: Path, folder_attr: str, csv_meta: dict, filen
             meta["date"] = date
         elif year:
             meta["year"] = year
-    for key in (str(rel), path.name, path.stem):
-        if key in csv_meta:
-            meta.update({k: v for k, v in csv_meta[key].items() if v != ""})
-            break
+    row = row_for(rel.as_posix(), csv_meta)
+    if row is not None:
+        meta.update({k: v for k, v in row.items() if v != ""})
     if meta.get("date") and year_of_date(meta["date"]):
         meta["year"] = year_of_date(meta["date"])
     return meta
@@ -278,10 +265,10 @@ def main():
         sys.exit(f"No documents ({', '.join(SUFFIXES)}) found under {a.input}")
     csv_meta = load_metadata_csv(a.metadata) if a.metadata else {}
     docs_meta = [doc_metadata(p, a.input, a.folder_attr, csv_meta, not a.no_filename_dates) for p in files]
-    if csv_meta:
-        unmatched = sum(1 for d in docs_meta if not any(k in csv_meta for k in (d["file"], Path(d["file"]).name, Path(d["file"]).stem)))
-        if unmatched:
-            print(f"warning: {unmatched} file(s) have no row in {a.metadata.name}", file=sys.stderr)
+    if a.metadata:
+        rep = match_report(docs_meta, csv_meta)
+        print_match_report(rep)
+        a.metadata_table = rep
 
     if a.pipeline == "treetagger":
         return build_treetagger(a, files, docs_meta)
@@ -416,12 +403,13 @@ def write_spacy_index(out: Path, res: dict, docs_meta: list[dict], meta_extra: d
 
 
 def source_meta(a) -> dict:
-    """meta.json: where the documents came from."""
+    """meta.json: where the documents came from, and how the metadata table matched them."""
+    table = {"metadata_table": a.metadata_table} if getattr(a, "metadata_table", None) else {}
     if a.urls:
         return {"source": "web", "web_depth": a.depth}
     if a.table:
         return {"source": "table", "table": a.table.name}
-    return {}
+    return table
 
 
 def semantic_tags(a):

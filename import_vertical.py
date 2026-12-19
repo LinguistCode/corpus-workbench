@@ -24,7 +24,7 @@ import unicodedata
 from pathlib import Path
 
 from annotation.index_writer import IndexBuilder
-from annotation.metadata import load_metadata_csv
+from annotation.metadata import load_metadata_csv, match_report, print_match_report
 from annotation.tagsets import TAGSETS
 from annotation.vertical import VerticalReader, language_of, parse_columns, sniff
 
@@ -113,11 +113,10 @@ def main(argv=None):
         print(f"warning: {r.outside_struct:,} document(s) made of tokens outside <{a.doc_struct}>", file=sys.stderr)
     for ex in r.examples:
         print(f"  {ex}", file=sys.stderr)
-    if csv_meta:
-        unmatched = sum(1 for d in b.docs_meta if not any(k in csv_meta for k in
-                                                          (d["file"], Path(d["file"]).name, Path(d["file"]).stem)))
-        if unmatched:
-            print(f"warning: {unmatched} document(s) have no row in {a.metadata.name}", file=sys.stderr)
+    table = {}
+    if a.metadata:
+        table = {"metadata_table": match_report(b.docs_meta, csv_meta)}
+        print_match_report(table["metadata_table"])
 
     if (a.output / "meta.json").exists():
         print(f"Note: replacing the existing index in {a.output} (its subcorpora are kept)")
@@ -133,6 +132,7 @@ def main(argv=None):
         "hyphenated_words": "kept",
         # whether the file says where the spaces were (<g/>): needed to rebuild the text (reannotate.py)
         "spacing": "glue" if r.glue else "none",
+        **table,
     }, inverted_index=not a.no_inverted_index)
     if a.semantic_tags:
         from annotation.usas import add_after_build
