@@ -1603,6 +1603,42 @@ def test_reannotate_corpus(browser, tmp_path, scheme):
     assert not low, "low contrast:\n" + "\n".join(f"{k} on {', '.join(sorted(set(v)))}" for k, v in low.items())
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_info_lists_unmatched_metadata_names(browser, tmp_path, scheme):
+    """Corpus info: documents without a row of the metadata table and rows without a document
+    (meta.json metadata_table, written at the build) are listed, legibly; none when all matched."""
+    data = tmp_path / "data"
+    write_index(data / "corpora" / "lov", random_docs(), "Lovecraft")
+    idx = data / "corpora" / "lov" / "index"
+    meta = json.loads((idx / "meta.json").read_text(encoding="utf-8"))
+    meta["metadata_table"] = {"name": "metadata.csv", "rows": 105, "rows_without_document": ["pm_pickman_s_model"],
+                              "documents_without_row": ["pm_pickmans_model.txt", "mc_medusas_coil.txt"]}
+    (idx / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    write_index(data / "corpora" / "ok", random_docs(seed=3), "Matched")
+    with serve(data) as url:
+        ctx = browser.new_context(viewport={"width": 1024, "height": 800}, color_scheme=scheme)
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.goto(url + "/#info")
+        page.wait_for_selector("#corpus option[value=lov]", state="attached")
+        if page.input_value("#corpus") != "lov":
+            page.select_option("#corpus", "lov")
+        page.wait_for_selector("#page-info.on .info-unmatched")
+        text = page.inner_text(".info-unmatched")
+        assert "metadata.csv" in text and "2 documents have no row" in text and "1 row matches no document" in text
+        assert page.locator(".info-unmatched li").all_inner_texts() == ["pm_pickmans_model.txt", "mc_medusas_coil.txt",
+                                                                        "pm_pickman_s_model"]
+        page.mouse.move(5, 795)
+        for o in page.evaluate(AUDIT):
+            raise AssertionError(f"low contrast: {o}")
+        page.select_option("#corpus", "ok")
+        page.wait_for_function("() => S.info && S.info.id === 'ok'")
+        assert page.locator(".info-unmatched").count() == 0
+        assert errors == []
+        ctx.close()
+
+
 def test_semantic_tags_in_the_interface(browser, tmp_path):
     """A corpus with a sem attribute: the sem options, the Meaning column, the token tooltip and
     the Corpora table's Semantic tags column."""

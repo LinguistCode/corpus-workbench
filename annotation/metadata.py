@@ -9,6 +9,13 @@ File-name dates: years 1000-2099, not glued to a preceding letter or digit (so `
 year), optionally followed by month and day (1862-04-03, 1862_04_03, 18620403); the date must
 exist in the calendar. `filename_dates=False` (--no-filename-dates) turns this off.
 A `date` (from the CSV or the vertical file) in the form YYYY, YYYY-MM or YYYY-MM-DD sets `year`.
+
+A CSV row applies to a document when its `file` value equals the document's path, file name or
+file name without extension, after Unicode NFC normalisation of both sides (a name typed with a
+precomposed "ï" matches a file name stored with "i" + combining diaeresis, as macOS writes it).
+No other tolerance (case, apostrophes...): match_report() lists the documents left without a row
+and the rows that match no document, and build_corpus.py / import_vertical.py print them and keep
+them in meta.json (`metadata_table`), shown in Corpus info.
 """
 from __future__ import annotations
 
@@ -16,6 +23,7 @@ import csv
 import datetime
 import re
 import sys
+import unicodedata
 from pathlib import PurePosixPath
 
 DATE_RE = re.compile(r"(?<![^\W_])(1\d{3}|20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)")
@@ -50,19 +58,77 @@ def year_of_date(v):
     return m.group(1)
 
 
-def load_metadata_csv(path) -> dict[str, dict]:
+class MetadataTable(dict):
+    """{name variant (NFC): the row's attributes}, plus the table's name and its rows in order
+    as (file value, attributes), the same dict objects as the values."""
+    def __init__(self, name: str = ""):
+        super().__init__()
+        self.name = name
+        self.rows: list[tuple[str, dict]] = []
+
+
+def _nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
+
+
+def name_variants(file: str) -> list[str]:
+    """The keys a document or a row is known by: path, file name, file name without extension (NFC)."""
+    key = _nfc(file.strip()).replace("\\", "/")
+    p = PurePosixPath(key)
+    return list(dict.fromkeys((key, p.name, p.stem)))
+
+
+def load_metadata_csv(path) -> MetadataTable:
     with open(path, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     if not rows or "file" not in rows[0]:
         sys.exit(f"{path}: the CSV needs a header row with a `file` column")
-    out = {}
+    out = MetadataTable(PurePosixPath(str(path).replace("\\", "/")).name)
     for r in rows:
-        key = r.pop("file").strip()
+        key = (r.pop("file") or "").strip()
         clean = {k.strip(): (v or "").strip() for k, v in r.items() if k}
-        p = PurePosixPath(key.replace("\\", "/"))
-        for variant in {key, p.name, p.stem}:
+        out.rows.append((key, clean))
+        for variant in name_variants(key):
             out[variant] = clean
     return out
+
+
+def row_for(file: str, csv_meta: dict):
+    """The CSV row (attributes) for a document's `file`, or None."""
+    for key in name_variants(file):
+        if key in csv_meta:
+            return csv_meta[key]
+    return None
+
+
+def match_report(docs_meta: list[dict], csv_meta: MetadataTable) -> dict:
+    """For meta.json: the documents with no row in the table and the rows that match no document
+    (by their `file` value, in table order)."""
+    used = set()
+    missing = []
+    for d in docs_meta:
+        row = row_for(d["file"], csv_meta)
+        if row is None:
+            missing.append(d["file"])
+        else:
+            used.add(id(row))
+    unused = [key for key, row in csv_meta.rows if id(row) not in used]
+    return {"name": csv_meta.name, "rows": len(csv_meta.rows), "documents_without_row": missing,
+            "rows_without_document": unused}
+
+
+def print_match_report(rep: dict, limit: int = 20):
+    """Warnings naming the unmatched documents and rows (the first `limit` of each)."""
+    def names(xs):
+        return ", ".join(xs[:limit]) + (f" ... (+{len(xs) - limit:,})" if len(xs) > limit else "")
+    if rep["documents_without_row"]:
+        n = len(rep["documents_without_row"])
+        print(f"warning: {n:,} document(s) have no row in {rep['name']}: {names(rep['documents_without_row'])}",
+              file=sys.stderr)
+    if rep["rows_without_document"]:
+        n = len(rep["rows_without_document"])
+        print(f"warning: {n:,} row(s) of {rep['name']} match no document: {names(rep['rows_without_document'])}",
+              file=sys.stderr)
 
 
 def enrich(meta: dict, folder_attr: str | None, csv_meta: dict, filename_dates: bool = True) -> dict:
@@ -79,10 +145,9 @@ def enrich(meta: dict, folder_attr: str | None, csv_meta: dict, filename_dates: 
             meta["date"] = date
         elif year and "year" not in meta:
             meta["year"] = year
-    for key in (meta["file"], p.name, p.stem):
-        if key in csv_meta:
-            meta.update({k: v for k, v in csv_meta[key].items() if v != ""})
-            break
+    row = row_for(meta["file"], csv_meta)
+    if row is not None:
+        meta.update({k: v for k, v in row.items() if v != ""})
     if meta.get("date") and year_of_date(meta["date"]):
         meta["year"] = year_of_date(meta["date"])
     return meta

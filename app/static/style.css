@@ -367,6 +367,10 @@ table.sc-doc-table tr.sc-excl td { cursor: default; color: var(--on-surface-vari
 .info-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .info-stats .stat { min-width: 0; }
 .info-about { margin-bottom: 16px; }
+.info-unmatched { margin-bottom: 16px; border-left: 4px solid var(--error); }
+.info-unmatched h2 { margin: 0 0 6px; font-size: 1.05em; overflow-wrap: anywhere; }
+.info-unmatched summary { cursor: pointer; font-weight: 600; margin-top: 8px; }
+.info-unmatched-list { columns: 18em auto; margin: 6px 0 0; padding-left: 1.2em; overflow-wrap: anywhere; }
 .info-export { margin-bottom: 16px; }
 .info-export h2 { margin-top: 0; }
 a.btn { text-decoration: none; }
